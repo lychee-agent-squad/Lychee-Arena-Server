@@ -16,6 +16,7 @@ import com.huawei.game.message.inquire.PostStationInquire;
 import com.huawei.game.model.GameActions;
 import com.huawei.game.model.GameReady;
 import com.huawei.game.model.GameRegistration;
+import com.huawei.game.replay.ReplayMachine;
 import com.huawei.game.utils.BattleRecorder;
 import com.huawei.game.utils.JsonUtils;
 import com.huawei.game.utils.MessageUtils;
@@ -486,8 +487,18 @@ public class Director {
         return new GameOverMessage(gameOver);
     }
 
-    //TODO 结束回放
     private void replayFinish(GameOver gameOver) {
+        GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
+        for (CampType campType : CampType.values()) {
+            if (campType == CampType.NEUTRAL) {
+                continue;
+            }
+            // 如果不进行视野调测，则不生成双方阵营的Replay
+            if (!gameConfig.isDebugWithViewRange() && campType != CampType.NONE) {
+                continue;
+            }
+            ReplayMachine.INSTANCE.finish(replayFinish -> replayFinish.setPlayers(gameOver.getPlayers()), campType);
+        }
     }
 
     private GameInquire inquire(int round) {
