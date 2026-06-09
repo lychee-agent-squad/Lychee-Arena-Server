@@ -99,25 +99,23 @@ export function ReplayViewerApp() {
 
   const loadRepoSample = async () => {
     try {
-      const sampleMapUrl = new URL("../../../../ui_map_config_unity_full_coverage_v2.json", import.meta.url).href;
       const sampleReplyUrl = new URL("../../../../reply_full_coverage_unity_v2.txt", import.meta.url).href;
-      const [mapResponse, replyResponse] = await Promise.all([fetch(sampleMapUrl), fetch(sampleReplyUrl)]);
-      if (!mapResponse.ok || !replyResponse.ok) {
-        throw new Error("仓库样例文件读取失败。");
+      const replyResponse = await fetch(sampleReplyUrl);
+      if (!replyResponse.ok) {
+        throw new Error("内置样例文件读取失败。");
       }
-      const nextMap = parseMapText(await mapResponse.text());
       const parsed = parseReplayText(await replyResponse.text());
-      setMapConfig(nextMap);
-      setReplay(normalizeReplay(parsed, nextMap));
+      setMapConfig(undefined);
+      setReplay(normalizeReplay(parsed));
       setLoadedFiles({
-        mapName: "ui_map_config_unity_full_coverage_v2.json",
+        mapName: "来自 reply start",
         replyName: "reply_full_coverage_unity_v2.txt",
       });
       setCurrentFrameIndex(0);
       setPlaying(false);
       setError(undefined);
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : "仓库样例加载失败。");
+      setError(loadError instanceof Error ? loadError.message : "内置样例加载失败。");
     }
   };
 
@@ -144,21 +142,21 @@ export function ReplayViewerApp() {
       <header className="top-bar">
         <div>
           <h1>Lychee Replay Viewer</h1>
-          <p>{replay ? `${replay.start.matchId ?? "未命名比赛"} · ${frameCount} 帧` : "加载地图和 reply 后开始复盘"}</p>
+          <p>{replay ? `${replay.start.matchId ?? "未命名比赛"} · ${frameCount} 帧` : "选择 reply 即可复盘，地图 JSON 只是可选补全"}</p>
         </div>
         <div className="file-actions">
           <button className="sample-button" onClick={loadRepoSample} type="button">
             内置样例
           </button>
-          <label className="file-button">
-            <FileJson size={16} />
-            <span>{loadedFiles.mapName ?? "地图 JSON"}</span>
-            <input accept=".json,application/json" type="file" onChange={loadMap} />
-          </label>
-          <label className="file-button">
+          <label className="file-button primary-file">
             <FileJson size={16} />
             <span>{loadedFiles.replyName ?? "Reply JSONL"}</span>
             <input accept=".txt,.jsonl,application/json" type="file" onChange={loadReply} />
+          </label>
+          <label className="file-button">
+            <FileJson size={16} />
+            <span>{loadedFiles.mapName ?? "可选地图 JSON"}</span>
+            <input accept=".json,application/json" type="file" onChange={loadMap} />
           </label>
         </div>
       </header>

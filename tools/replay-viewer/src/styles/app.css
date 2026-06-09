@@ -97,6 +97,11 @@ input {
   color: #ffffff;
 }
 
+.primary-file {
+  border-color: #4f9cff;
+  box-shadow: inset 0 0 0 1px #4f9cff;
+}
+
 .file-button span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -243,7 +248,7 @@ input {
 
 .map-panel {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 8px;
   min-height: 0;
   padding: 12px;
@@ -258,9 +263,12 @@ input {
 .layer-pills {
   display: flex;
   gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 360px;
 }
 
-.layer-pills span {
+.layer-toggle {
   display: inline-flex;
   align-items: center;
   height: 24px;
@@ -269,7 +277,14 @@ input {
   border-radius: 999px;
   background: #ffffff;
   color: #435266;
+  cursor: pointer;
   font-size: 12px;
+}
+
+.layer-toggle.active {
+  border-color: #4f9cff;
+  background: #eef6ff;
+  color: #1f4ead;
 }
 
 .map-svg {
@@ -286,6 +301,62 @@ input {
   stroke-linecap: round;
   stroke-linejoin: round;
   opacity: 0.86;
+  cursor: pointer;
+}
+
+.terrain-tile {
+  fill: #9caf88;
+  opacity: 0.34;
+}
+
+.terrain-tile.road {
+  fill: #d6e4cf;
+}
+
+.terrain-tile.water {
+  fill: #6eb4d8;
+}
+
+.terrain-tile.mountain {
+  fill: #8f8a75;
+}
+
+.terrain-tile.branch {
+  fill: #d8bc6e;
+}
+
+.weather-region-tile {
+  fill: #7a5af8;
+  opacity: 0.16;
+}
+
+.weather-region-tile.hot {
+  fill: #e66a44;
+}
+
+.weather-region-tile.heavy_rain {
+  fill: #3279d6;
+}
+
+.weather-region-tile.mountain_fog {
+  fill: #8a94a6;
+}
+
+.object-tile {
+  fill: #243447;
+  opacity: 0.18;
+}
+
+.active-weather-banner rect {
+  fill: #f59e0b;
+  opacity: 0.08;
+}
+
+.active-weather-banner text {
+  fill: #9a3412;
+  font-weight: 800;
+  pointer-events: none;
+  text-anchor: middle;
 }
 
 .map-node {
@@ -318,8 +389,49 @@ input {
   text-anchor: middle;
 }
 
+.node-type-label {
+  fill: #516173;
+  font-weight: 650;
+  pointer-events: none;
+  text-anchor: middle;
+}
+
 .guard-badge {
   fill: #2f3a45;
+}
+
+.guard-badge-text {
+  fill: #ffffff;
+  font-weight: 800;
+  pointer-events: none;
+  text-anchor: middle;
+}
+
+.resource-badge {
+  pointer-events: none;
+}
+
+.resource-badge circle {
+  fill: #0f9f6e;
+  stroke: #ffffff;
+  stroke-width: 0.28;
+}
+
+.resource-badge text {
+  fill: #ffffff;
+  font-weight: 800;
+  text-anchor: middle;
+}
+
+.window-marker {
+  fill: #f6c453;
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.window-marker.active {
+  fill: #7a5af8;
+  opacity: 1;
 }
 
 .player-marker {
@@ -354,6 +466,51 @@ input {
   stroke: #111820 !important;
   transform: rotate(-90deg);
   opacity: 0.9;
+}
+
+.map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  min-height: 28px;
+  color: #516173;
+  font-size: 12px;
+}
+
+.map-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.legend-chip {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.legend-chip.terrain {
+  background: #8ca87e;
+}
+
+.legend-chip.weather {
+  background: #7a5af8;
+}
+
+.legend-chip.resource {
+  border-radius: 50%;
+  background: #0f9f6e;
+}
+
+.legend-chip.guard {
+  background: #2f3a45;
+}
+
+.legend-chip.window {
+  transform: rotate(45deg);
+  background: #f6c453;
 }
 
 .right-rail {

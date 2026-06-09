@@ -4,16 +4,16 @@
 
 Replay Viewer 用于根据地图 JSON 文件和服务端生成的 reply 文件重现一场对战流程。它面向裁判、Demo 开发者和参赛选手，核心目标不是重新计算游戏规则，而是以较好的 UI 播放服务端已经产出的权威状态，帮助定位移动、验核、交付、资源、天气、设卡、窗口争夺等流程是否符合预期。
 
-第一版做成独立前端工具，建议放在后端仓库的 `tools/replay-viewer` 目录。用户打开页面后选择 map JSON 和 reply txt，浏览器本地完成解析、索引和播放。该方式不依赖服务端在线，不改变当前 TCP 裁判服务，后续可以平滑扩展为服务端内置页面或单文件 HTML 复盘报告。
+第一版做成独立前端工具，建议放在后端仓库的 `tools/replay-viewer` 目录。用户打开页面后选择 reply txt，浏览器本地完成解析、索引和播放；外部 map JSON 只作为可选补全。该方式不依赖服务端在线，不改变当前 TCP 裁判服务，后续可以平滑扩展为服务端内置页面或单文件 HTML 复盘报告。
 
 ## 2. 使用方式
 
 初版使用流程：
 
 1. 打开 Replay Viewer 页面。
-2. 选择地图文件，例如 `ui_map_config_unity_full_coverage_v2.json`。
-3. 选择 reply 文件，例如 `reply.txt` 或 `reply_full_coverage_unity_v2.txt`。
-4. 页面解析文件并显示比赛基本信息、总帧数、双方队伍和地图。
+2. 选择 reply 文件，例如 `reply.txt` 或 `reply_full_coverage_unity_v2.txt`。
+3. 页面从 reply 的 `start` 帧还原地图，并显示比赛基本信息、总帧数和双方队伍。
+4. 如果 reply 的 `start` 帧地图信息不完整，可以再选择外部地图 JSON 作为可选补全。
 5. 用户通过播放器控制条播放、暂停、倍速、前进、后退、拖动时间轴或点击事件跳转。
 
 后续增强：
@@ -49,6 +49,8 @@ Viewer 初版必须消费：
 - `edges/routePaths`：绘制道路、移动路径和车辆沿路线的插值位置。
 
 `assetMapping` 和 `dynamicRenderContract` 初版可以作为样式提示读取；如果字段缺失，Viewer 使用内置默认样式。
+
+第一版以 reply 为主输入。完整 reply 的 `start` 帧应携带 `map/nodes/edges/routePaths`；外部地图 JSON 只作为补全或调试入口。
 
 ### 3.2 Reply 文件
 
@@ -135,6 +137,15 @@ UI Views
 - 移动中车辆的路线、目标节点和进度。
 - 资源点、设卡、障碍、窗口争夺、天气区域等动态覆盖层。
 - 当前选中对象的高亮，例如选中玩家、节点、事件或窗口。
+
+地图区提供图层开关：
+
+- 地形：来自 `map.layers.terrainData`。
+- 对象：来自 `map.layers.objectData`。
+- 天气区：来自 `map.layers.weatherRegionData`，兼容 reply 中的 `map.layers.weatherData`。
+- 资源：来自当前 round 的 `nodes[].resourceVisible/resourceStock`。
+- 设卡：来自当前 round 的 `nodes[].guard`。
+- 窗口：来自当前 round 的 `contests[]` 和 `nodes[].canWindow`。
 
 地图实现建议使用 Canvas 或 SVG。初版地图节点数量较少，SVG 开发效率更高，便于 hover、click 和 tooltip；如果后续地图变大或需要大量动画，再切到 Canvas。
 

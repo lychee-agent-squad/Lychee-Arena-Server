@@ -77,6 +77,11 @@ export type ReplayContest = {
   contestId?: string;
   contestType?: string;
   targetNodeId?: string;
+  roundIndex?: number;
+  totalRounds?: number;
+  redPoint?: number;
+  bluePoint?: number;
+  deadlineRound?: number;
   [key: string]: unknown;
 };
 
