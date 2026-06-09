@@ -21,11 +21,11 @@ public class RuntimeSettings {
 
     private int maxTimeoutRound = 10;
 
-    private long roundMaxTimeout = 500;
+    private long roundMaxTimeout = 1000;
 
     private long maxRegisterTimeout = 30000;
 
-    private long maxReadyTimeout = 500;
+    private long maxReadyTimeout = 30000;
 
     private int serialKillPeriod = 10;
 

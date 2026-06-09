@@ -161,10 +161,10 @@ public class GameRoundManager {
     }
 
     /**
-     * 检查当前回合是否超过了最大允许时间
+     * 检查当前回合窗口是否已经到期；窗口到期前，即使双方动作到齐也不提前结算。
      *
      * @param gameConfig 游戏配置
-     * @return 如果当前回合超时，返回true；否则返回false
+     * @return 如果当前回合窗口到期，返回true；否则返回false
      */
     public boolean exceedMaxRoundTime(GameConfig gameConfig) {
         Long roundStartTimeStamp = roundTimeStampRecord.get(round.get());

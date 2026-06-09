@@ -16,6 +16,14 @@ import lombok.Setter;
 @Getter
 @Setter
 public class GameConfig {
+    private String matchId = "match_001";
+
+    private String rulesVersion = "4.1";
+
+    private String seedHash = "sha256_dev_seed";
+
+    private long seed = 20260609L;
+
     private boolean debugWithViewRange = false;
 
     private boolean debugWithoutPlayers = false;

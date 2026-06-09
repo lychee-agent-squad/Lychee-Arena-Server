@@ -17,30 +17,40 @@ import com.huawei.game.Game.GameStartMap;
 import com.huawei.game.Game.GameStartPlayer;
 import com.huawei.game.Game.GameStatus;
 import com.huawei.game.Game.GenericGameContext;
+import com.huawei.game.Game.LycheeBountyState;
+import com.huawei.game.Game.LycheeContestState;
 import com.huawei.game.Game.LycheeGameRoleKeeper;
+import com.huawei.game.Game.LycheeMatchState;
+import com.huawei.game.Game.LycheeNodeState;
 import com.huawei.game.Game.LycheeReplayEvent;
 import com.huawei.game.Game.LycheeRoundEvents;
+import com.huawei.game.Game.LycheeScoreDetail;
 import com.huawei.game.Game.LycheeTeamState;
+import com.huawei.game.Game.LycheeWeatherEvent;
 import com.huawei.game.action.ActionType;
 import com.huawei.game.action.RoleAction;
 import com.huawei.game.config.GameConfig;
 import com.huawei.game.config.GameConfigurer;
+import com.huawei.game.config.GameMapLoader;
+import com.huawei.game.config.GameOutput;
+import com.huawei.game.config.LycheeRuleSet;
 import com.huawei.game.config.MapConfig;
 import com.huawei.game.config.PlayerConfig;
 import com.huawei.game.config.RuntimeSettings;
 import com.huawei.game.message.GameInquireMessage;
 import com.huawei.game.message.GameOverMessage;
 import com.huawei.game.message.GameStartMessage;
+import com.huawei.game.message.inquire.ActionResult;
 import com.huawei.game.message.inquire.GameInquire;
 import com.huawei.game.message.inquire.PlayerInquire;
 import com.huawei.game.message.inquire.PostStationInquire;
+import com.huawei.game.message.inquire.ProcessInquire;
 import com.huawei.game.model.GameActions;
 import com.huawei.game.model.GameReady;
 import com.huawei.game.model.GameRegistration;
 import com.huawei.game.replay.ReplayMachine;
 import com.huawei.game.replay.ReplayPlayer;
 import com.huawei.game.utils.BattleRecorder;
-import com.huawei.game.utils.JsonUtils;
 import com.huawei.game.utils.MessageUtils;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
@@ -50,6 +60,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -69,10 +80,6 @@ import java.util.stream.StreamSupport;
 @Slf4j
 public class Director {
     public static final Director INSTANCE = new Director();
-
-    public static final int COMPUTER_PLAYER_ID = Integer.MAX_VALUE;
-
-    private static final String SIMPLE_COMPUTER = "Computer";
 
     private final Map<Integer, Consumer<String>> gameMessageConsumers = new HashMap<>();
 
@@ -102,6 +109,7 @@ public class Director {
         GameContexts.setGameContext(gameContext);
 
         GameConfig gameConfig = GameConfigurer.bindAndCreate("game", GameConfig.class);
+        requireTwoPlayers(gameConfig);
         gameContext.putBean(gameConfig);
         gameContext.putBean(new GameBattlefield());
         gameContext.putBean(new GameRoundManager());
@@ -110,6 +118,9 @@ public class Director {
         Optional.ofNullable(gameConfig.getOutput())
                 .map(output -> output.getReplayFilePath())
                 .ifPresent(ReplayMachine.INSTANCE::setReplayFilePath);
+        Optional.ofNullable(gameConfig.getOutput())
+                .map(GameOutput::getDebugReplayFilePath)
+                .ifPresent(ReplayMachine.INSTANCE::setDebugReplayFilePath);
         ReplayMachine.INSTANCE.reset();
         log.info("等待玩家接入，playerNumber={}", gameConfig.getPlayer().getNumber());
     }
@@ -155,19 +166,17 @@ public class Director {
         if (gameContext.getBeansOfType(GamePlayerMetadata.class).size() > playerNumber) {
             throw new GameException(String.format(Locale.ENGLISH, "Only support %d players.", playerNumber));
         }
-        if (playerNumber == 1) {
-            addComputerPlayer();
-        }
         startMatch();
     }
 
-    private void addComputerPlayer() {
-        GamePlayerMetadata computer = new GamePlayerMetadata(COMPUTER_PLAYER_ID);
-        computer.setPlayerName(SIMPLE_COMPUTER);
-        computer.setVersion("v1.0");
-        computer.setOnline(true);
-        gameContext.putBean(COMPUTER_PLAYER_ID, computer);
-        log.info("单玩家模式补充电脑蓝方。");
+    private void requireTwoPlayers(GameConfig gameConfig) {
+        int playerNumber = Optional.ofNullable(gameConfig.getPlayer())
+                .map(PlayerConfig::getNumber)
+                .orElse(2);
+        // 赛制固定为一服一局、红蓝两个真实客户端；这里阻断旧版单人调试/电脑补位配置。
+        if (playerNumber != 2) {
+            throw new GameException("Lychee arena server supports exactly 2 players per match.");
+        }
     }
 
     private void startMatch() {
@@ -194,13 +203,50 @@ public class Director {
     private void replayStart(GameStart gameStart) {
         ReplayMachine.INSTANCE.start(replayStart -> {
             GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
+            replayStart.setMatchId(gameConfig.getMatchId());
+            replayStart.setRulesVersion(gameConfig.getRulesVersion());
+            replayStart.setSeed(gameConfig.getSeed());
             replayStart.setMap(gameStart.getMap());
-            replayStart.setMapId(gameConfig.getMap() == null ? 0 : gameConfig.getMap().getMapId());
+            // Reply v2 把地图渲染契约拆到顶层，前端可以不解析内部 map 也能初始化场景。
+            replayStart.setMapId(resolveReplayMapId(gameConfig, gameStart.getMap()));
+            replayStart.setMapConfigFile(resolveMapConfigFile(gameConfig, gameStart.getMap()));
+            replayStart.setNodes(gameStart.getNodes());
+            replayStart.setEdges(gameStart.getEdges());
+            replayStart.setRoutePaths(gameStart.getRoutePaths());
             replayStart.setPlayers(LycheeGameRoleKeeper.toReplayPlayers(gameContext));
+            gameContext.getBean(LycheeMatchState.class)
+                    .ifPresent(matchState -> {
+                        replayStart.setWeatherEvents(matchState.getWeatherEvents());
+                        replayStart.setWeatherSchedule(matchState.getWeatherEvents());
+                    });
             Optional.ofNullable(gameConfig.getRuntimeSettings())
                     .map(RuntimeSettings::getMaxTime)
                     .ifPresent(replayStart::setDurationRound);
         }, CampType.NONE);
+    }
+
+    private Object resolveReplayMapId(GameConfig gameConfig, GameStartMap map) {
+        if (map != null && map.getMapId() != null && !map.getMapId().trim().isEmpty()) {
+            return map.getMapId();
+        }
+        return gameConfig.getMap() == null ? 0 : gameConfig.getMap().getMapId();
+    }
+
+    private String resolveMapConfigFile(GameConfig gameConfig, GameStartMap map) {
+        if (map != null && map.getMapConfigFile() != null && !map.getMapConfigFile().trim().isEmpty()) {
+            return map.getMapConfigFile();
+        }
+        String path = gameConfig.getMap() == null ? "" : gameConfig.getMap().getPath();
+        String normalized = path == null ? "" : path;
+        int slashIndex = normalized.lastIndexOf('/');
+        if (slashIndex >= 0) {
+            normalized = normalized.substring(slashIndex + 1);
+        }
+        if (normalized.startsWith("classpath:")) {
+            normalized = normalized.substring("classpath:".length());
+        }
+        int queryIndex = normalized.indexOf('?');
+        return queryIndex >= 0 ? normalized.substring(0, queryIndex) : normalized;
     }
 
     public synchronized void playerReady(GameReady gameReady, Consumer<String> inquireMessageConsumer) {
@@ -219,7 +265,7 @@ public class Director {
         battlefield.setStatus(GameStatus.RUNNING);
         initTaskTimer();
         gameMessageConsumers.forEach((id, consumer) -> {
-            consumer.accept(MessageUtils.format(new GameInquireMessage(inquire(1))));
+            consumer.accept(MessageUtils.format(new GameInquireMessage(inquire(1, id))));
             gameContext.getRequiredBean(GameRoundManager.class).recordTimeStamp(1);
             log.info("下发第 1 回合询问帧，playerId={}", id);
         });
@@ -242,11 +288,8 @@ public class Director {
         roundManager.appendActions(gameActions);
         roundManager.recordClientActionInfo(gameActions.getRound(), playerId);
         gameMessageConsumers.putIfAbsent(playerId, actionResultMessageConsumer);
-
-        int playerNumber = gameContext.getRequiredBean(GameConfig.class).getPlayer().getNumber();
-        if (roundManager.canAction(playerNumber)) {
-            directPlay();
-        }
+        // 回合窗口是固定时长：即使双方都提前提交，也要等 roundMaxTimeout 到期后统一结算。
+        log.info("已收到玩家动作，等待回合窗口到期后结算。round={}, playerId={}", gameActions.getRound(), playerId);
     }
 
     private void clearGameActions(GameActions gameActions) {
@@ -329,6 +372,7 @@ public class Director {
             GameActions wait = new GameActions();
             wait.setRound(round);
             wait.setPlayerId(playerId);
+            wait.setServerGeneratedMissingAction(true);
             wait.getActions().add(RoleAction.builder().action(ActionType.WAIT).build());
             roundManager.appendActions(wait);
             log.info("玩家本回合未提交动作，按 WAIT 处理。round={}, playerId={}", round, playerId);
@@ -368,7 +412,7 @@ public class Director {
 
         int nextRound = roundManager.nextRound();
         gameMessageConsumers.forEach((id, consumer) -> {
-            consumer.accept(MessageUtils.format(new GameInquireMessage(inquire(nextRound))));
+            consumer.accept(MessageUtils.format(new GameInquireMessage(inquire(nextRound, id))));
             roundManager.recordTimeStamp(nextRound);
             log.info("下发询问帧，playerId={}, round={}", id, nextRound);
         });
@@ -382,58 +426,330 @@ public class Director {
         ReplayMachine.INSTANCE.round(replayRound -> {
             replayRound.setRound(round);
             replayRound.setTick(round - 1);
+            replayRound.setPhase(phase(round));
             replayRound.setMessages(events);
             replayRound.setPlayers(LycheeGameRoleKeeper.toReplayPlayers(gameContext));
+            gameContext.getBean(LycheeMatchState.class).ifPresent(matchState -> {
+                replayRound.setNodes(new ArrayList<>(matchState.getNodes().values()));
+                replayRound.setWeather(generateWeather(round));
+                replayRound.setTasks(new ArrayList<>(matchState.getTasks()));
+                replayRound.setBounties(new ArrayList<>(matchState.getBounties()));
+                replayRound.setContests(matchState.getActiveContests()
+                        .stream()
+                        .filter(contest -> !contest.isResolved())
+                        .collect(Collectors.toList()));
+            });
             for (ReplayPlayer player : replayRound.getPlayers()) {
                 replayRound.getScores().put(player.getTeamId(), player.getTotalScore());
             }
         }, CampType.NONE);
+        replayDebugRound(round, events);
+    }
+
+    private void replayDebugRound(int round, List<LycheeReplayEvent> events) {
+        GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
+        GameRoundManager roundManager = gameContext.getRequiredBean(GameRoundManager.class);
+        List<GameActions> actions = roundManager.getCurrentRoundActions()
+                .values()
+                .stream()
+                .sorted(Comparator.comparingInt(GameActions::getPlayerId))
+                .collect(Collectors.toList());
+        ReplayMachine.INSTANCE.debug(frame -> {
+            frame.put("type", "debug_round");
+            frame.put("matchId", gameConfig.getMatchId());
+            frame.put("round", round);
+            frame.put("tick", round - 1);
+            frame.put("phase", phase(round));
+            // debug_reply 是裁判审计文件，可以记录原始提交动作；公开 reply.txt 不写这些输入。
+            frame.put("actions", actions);
+            frame.put("events", events);
+        });
     }
 
     public GameOverMessage gameOverMessage() {
+        GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
+        int overRound = gameContext.getRequiredBean(GameRoundManager.class).getRound();
         GameOver gameOver = new GameOver();
+        gameOver.setMatchId(gameConfig.getMatchId());
+        gameOver.setOverRound(overRound);
         Map<Integer, LycheeTeamState> stateMap = gameContext.getBeansOfType(LycheeTeamState.class)
                 .values()
                 .stream()
                 .collect(Collectors.toMap(LycheeTeamState::getPlayerId, state -> state));
         for (GamePlayerMetadata metadata : gameContext.getRequiredBean(GameBattlefield.class).getGamePlayers().values()) {
             LycheeTeamState state = stateMap.get(metadata.getPlayerId());
+            if (state != null && !state.isDelivered()) {
+                applyUnfinishedScore(state);
+            }
             gameOver.addPlayer(GameOverPlayer.builder()
                     .playerId(metadata.getPlayerId())
                     .playerName(metadata.getPlayerName())
                     .online(metadata.isOnline())
                     .camp(state == null ? metadata.getCamp().getId() : state.getCamp().getId())
                     .delivered(state != null && state.isDelivered())
+                    .retired(state != null && state.isRetired())
                     .deliverRound(state == null ? 0 : state.getDeliverRound())
                     .freshness(state == null ? 0.0D : state.getFreshness())
                     .goodFruit(state == null ? 0 : state.getGoodFruit())
                     .badFruit(state == null ? 0 : state.getBadFruit())
+                    .taskScore(state == null ? 0 : state.getTaskScore())
+                    .bountyScore(state == null ? 0 : state.getBountyScore())
                     .totalScore(state == null ? 0 : state.getTotalScore())
+                    .penaltyScore(state == null ? 0 : state.getPenaltyScore())
                     .totalGold(state == null ? 0 : state.getTotalScore())
                     .scoreDetail(state == null ? null : state.getScoreDetail())
                     .build());
         }
+        gameOver.getPlayers()
+                .stream()
+                .max(Comparator.comparingInt(GameOverPlayer::getTotalScore))
+                .ifPresent(player -> gameOver.setWinnerPlayerId(player.getPlayerId()));
         replayFinish(gameOver);
         return new GameOverMessage(gameOver);
     }
 
+    private void applyUnfinishedScore(LycheeTeamState state) {
+        LycheeRuleSet.ScoringRules scoring = LycheeGameRoleKeeper.ruleSet(gameContext).getScoring();
+        int taskScore = Math.min(Math.max(0, scoring.getUnfinishedTaskScoreCap()),
+                Math.max(0, state.getTaskScore()));
+        LycheeScoreDetail scoreDetail = new LycheeScoreDetail();
+        // 未交付时，交付、果量、鲜度、用时分全部归零，只保留封顶后的任务分和罚分。
+        scoreDetail.setTasks(taskScore);
+        scoreDetail.setBounty(state.getBountyScore());
+        scoreDetail.setPenalty(state.getPenaltyScore());
+        scoreDetail.setTotal(Math.max(0, scoreDetail.getTasks() + scoreDetail.getBounty() - scoreDetail.getPenalty()));
+        state.setScoreDetail(scoreDetail);
+        state.setTotalScore(scoreDetail.getTotal());
+    }
+
     private void replayFinish(GameOver gameOver) {
         ReplayMachine.INSTANCE.finish(replayFinish -> {
-            replayFinish.setOverRound(gameContext.getRequiredBean(GameRoundManager.class).getRound());
+            replayFinish.setMatchId(gameOver.getMatchId());
+            replayFinish.setOverRound(gameOver.getOverRound());
             replayFinish.setPlayers(gameOver.getPlayers());
-            gameOver.getPlayers()
-                    .stream()
-                    .max(Comparator.comparingInt(GameOverPlayer::getTotalScore))
-                    .ifPresent(player -> replayFinish.setWinnerPlayerId(player.getPlayerId()));
+            replayFinish.setWinnerPlayerId(gameOver.getWinnerPlayerId());
         }, CampType.NONE);
     }
 
     private GameInquire inquire(int round) {
+        return inquire(round, null);
+    }
+
+    private GameInquire inquire(int round, Integer viewerPlayerId) {
+        GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
+        GameStartMap map = LycheeGameRoleKeeper.getStartMap(gameContext);
+        LycheeMatchState matchState = gameContext.getBean(LycheeMatchState.class)
+                .orElseGet(() -> staticMatchState(map));
         GameInquire gameInquire = new GameInquire();
+        gameInquire.setMatchId(gameConfig.getMatchId());
+        gameInquire.setRulesVersion(gameConfig.getRulesVersion());
         gameInquire.setRound(round);
+        gameInquire.setTick(Math.max(0, round - 1));
+        gameInquire.setPhase(phase(round));
         gameInquire.setPlayers(generateInquirePlayers());
         gameInquire.setPostStationInquires(generatePostStation());
+        gameInquire.setNodes(generateNodeView(matchState, viewerPlayerId));
+        gameInquire.setEdges(map.getEdges());
+        gameInquire.setWeather(generateWeather(round));
+        gameInquire.setTasks(matchState.getTasks());
+        gameInquire.setBounties(generateBountyView(matchState));
+        gameInquire.setContests(matchState.getActiveContests()
+                .stream()
+                .filter(contest -> !contest.isResolved())
+                .collect(Collectors.toList()));
+        gameInquire.setEvents(gameContext.getBean(LycheeRoundEvents.class)
+                .map(events -> generateEventView(events.getEvents()))
+                .orElse(Collections.emptyList()));
+        gameInquire.setActionResults(generateActionResults(round));
+        gameInquire.setScorePreview(generateScorePreview());
         return gameInquire;
+    }
+
+    private List<LycheeNodeState> generateNodeView(LycheeMatchState matchState, Integer viewerPlayerId) {
+        LycheeTeamState viewer = viewerPlayerId == null ? null
+                : gameContext.getBean(LycheeTeamState.class, viewerPlayerId).orElse(null);
+        return matchState.getNodes().values()
+                .stream()
+                .map(node -> toNodeView(node, viewer))
+                .collect(Collectors.toList());
+    }
+
+    private LycheeNodeState toNodeView(LycheeNodeState node, LycheeTeamState viewer) {
+        LycheeNodeState view = new LycheeNodeState();
+        view.setNodeId(node.getNodeId());
+        view.setName(node.getName());
+        view.setX(node.getX());
+        view.setY(node.getY());
+        view.setNodeType(node.getNodeType());
+        view.setProcessType(node.getProcessType());
+        view.setProcessRound(node.getProcessRound());
+        view.setStart(node.isStart());
+        view.setTerminal(node.isTerminal());
+        view.setVisible(node.isVisible());
+        view.setGuard(node.getGuard());
+        view.setEffectiveCombatCount(node.getEffectiveCombatCount());
+        view.setGuardBlockCount(node.getGuardBlockCount());
+        view.setKeyPassCombatCount(node.getKeyPassCombatCount());
+        view.setHasObstacle(node.isHasObstacle());
+        view.setObstacleType(node.getObstacleType());
+        view.setCanWindow(node.isCanWindow());
+        boolean revealResource = resourceVisibleTo(node, viewer);
+        view.setResourceVisible(revealResource);
+        view.setResourceStock(revealResource ? new LinkedHashMap<>(node.getResourceStock()) : null);
+        return view;
+    }
+
+    private boolean resourceVisibleTo(LycheeNodeState node, LycheeTeamState viewer) {
+        if (node.getResourceStock() == null || node.getResourceStock().isEmpty()) {
+            return true;
+        }
+        if (node.isResourceVisible()) {
+            return true;
+        }
+        return viewer != null && viewer.getScoutedNodeIds().contains(node.getNodeId());
+    }
+
+    private List<LycheeBountyState> generateBountyView(LycheeMatchState matchState) {
+        return matchState.getBounties()
+                .stream()
+                .map(this::toBountyView)
+                .collect(Collectors.toList());
+    }
+
+    private LycheeBountyState toBountyView(LycheeBountyState bounty) {
+        LycheeBountyState view = new LycheeBountyState();
+        view.setBountyId(bounty.getBountyId());
+        view.setBountyType(bounty.getBountyType());
+        view.setNodeId(bounty.getNodeId());
+        view.setOwnerTeamId(bounty.getOwnerTeamId());
+        view.setTriggerReason(bounty.getTriggerReason());
+        view.setTriggerRound(bounty.getTriggerRound());
+        view.setCooldownUntilRound(bounty.getCooldownUntilRound());
+        view.setRewardScore(bounty.getRewardScore());
+        view.setRewardResourceType(bounty.isActive() && !bounty.isCompleted() ? null : bounty.getRewardResourceType());
+        view.setActive(bounty.isActive());
+        view.setCompleted(bounty.isCompleted());
+        view.setWinnerPlayerId(bounty.getWinnerPlayerId());
+        return view;
+    }
+
+    private List<LycheeReplayEvent> generateEventView(List<LycheeReplayEvent> events) {
+        return events.stream()
+                .map(this::toEventView)
+                .collect(Collectors.toList());
+    }
+
+    private LycheeReplayEvent toEventView(LycheeReplayEvent event) {
+        LycheeReplayEvent view = new LycheeReplayEvent();
+        view.setEventId(event.getEventId());
+        view.setType(event.getType());
+        view.setRound(event.getRound());
+        view.setPayload(new LinkedHashMap<>(event.getPayload()));
+        if ("BOUNTY_CREATE".equals(view.getType())) {
+            view.getPayload().remove("rewardResourceType");
+        }
+        return view;
+    }
+
+    private LycheeMatchState staticMatchState(GameStartMap map) {
+        LycheeMatchState matchState = new LycheeMatchState();
+        map.getNodes().forEach(node -> matchState.getNodes().put(node.getNodeId(), LycheeNodeState.fromNode(node)));
+        return matchState;
+    }
+
+    private Map<String, Object> generateWeather(int round) {
+        Map<String, Object> weather = new LinkedHashMap<>();
+        int forecastLeadRound = LycheeGameRoleKeeper.ruleSet(gameContext).getWeatherPolicy().getWindows()
+                .stream()
+                .mapToInt(LycheeRuleSet.WeatherWindow::getWarningRound)
+                .max()
+                .orElse(30);
+        List<LycheeWeatherEvent> weatherEvents = gameContext.getBean(LycheeMatchState.class)
+                .map(LycheeMatchState::getWeatherEvents)
+                .orElse(Collections.emptyList());
+        List<LycheeWeatherEvent> active = weatherEvents
+                .stream()
+                .filter(event -> event.isActive(round))
+                .collect(Collectors.toList());
+        List<LycheeWeatherEvent> forecast = weatherEvents
+                .stream()
+                .filter(event -> event.isForecastVisible(round, forecastLeadRound))
+                .collect(Collectors.toList());
+        weather.put("active", active);
+        weather.put("forecast", forecast);
+        return weather;
+    }
+
+    private String phase(int round) {
+        GameBattlefield battlefield = gameContext.getBean(GameBattlefield.class).orElse(null);
+        if (battlefield != null && battlefield.isGameOver()) {
+            return "ENDED";
+        }
+        return LycheeGameRoleKeeper.isRushPhase(gameContext, round) ? "RUSH" : "NORMAL";
+    }
+
+    private Map<String, Object> generateScorePreview() {
+        Map<String, Object> scorePreview = new LinkedHashMap<>();
+        for (LycheeTeamState state : LycheeGameRoleKeeper.getTeamStates(gameContext)) {
+            scorePreview.put(state.getCamp().name(), state.getTotalScore());
+        }
+        return scorePreview;
+    }
+
+    private List<ActionResult> generateActionResults(int round) {
+        int settledRound = round - 1;
+        if (settledRound <= 0) {
+            return Collections.emptyList();
+        }
+        GameRoundManager roundManager = gameContext.getRequiredBean(GameRoundManager.class);
+        Map<Integer, GameActions> actionsByPlayer = roundManager.getPlayerGameActions()
+                .getOrDefault(settledRound, Collections.emptyMap());
+        if (actionsByPlayer.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        Map<Integer, String> invalidErrors = gameContext.getBean(LycheeRoundEvents.class)
+                .map(LycheeRoundEvents::getEvents)
+                .orElse(Collections.emptyList())
+                .stream()
+                .filter(event -> "INVALID_ACTION".equals(event.getType()))
+                // actionResults 是“上一 Tick”结算，历史非法动作不能污染当前轮反馈。
+                .filter(event -> event.getRound() == settledRound)
+                .filter(event -> event.getPayload().get("playerId") instanceof Number)
+                .collect(Collectors.toMap(
+                        event -> ((Number) event.getPayload().get("playerId")).intValue(),
+                        event -> Objects.toString(event.getPayload().get("errorCode"), "ACTION_REJECTED"),
+                        (left, right) -> left,
+                        LinkedHashMap::new));
+
+        return actionsByPlayer.values()
+                .stream()
+                .sorted(Comparator.comparingInt(GameActions::getPlayerId))
+                .map(actions -> toActionResult(settledRound, actions, invalidErrors.get(actions.getPlayerId())))
+                .collect(Collectors.toList());
+    }
+
+    private ActionResult toActionResult(int round, GameActions actions, String errorCode) {
+        ActionResult result = new ActionResult();
+        result.setRound(round);
+        result.setPlayerId(actions.getPlayerId());
+        result.setAction(firstActionName(actions));
+        result.setAccepted(errorCode == null);
+        if (errorCode == null) {
+            result.setResult("ACCEPTED");
+        } else {
+            result.setErrorCode(errorCode);
+            result.setMessage("ACTION_REJECTED");
+        }
+        return result;
+    }
+
+    private String firstActionName(GameActions actions) {
+        if (actions.getActions() == null || actions.getActions().isEmpty()
+                || actions.getActions().get(0).getAction() == null) {
+            return ActionType.WAIT.name();
+        }
+        return actions.getActions().get(0).getAction().name();
     }
 
     private List<PostStationInquire> generatePostStation() {
@@ -458,22 +774,58 @@ public class Director {
         inquire.setCurrentNodeId(state.getCurrentNodeId());
         inquire.setNextNodeId(state.getNextNodeId());
         inquire.setRouteEdgeId(state.getRouteEdgeId());
+        inquire.setRouteType(state.getRouteType());
         inquire.setMoveProgress(state.getMoveProgress());
+        inquire.setMoveProgressRound(state.getMoveProgressRound());
+        inquire.setCurrentEdgeCost(state.getCurrentEdgeCost());
         inquire.setFreshness(state.getFreshness());
         inquire.setGoodFruit(state.getGoodFruit());
         inquire.setBadFruit(state.getBadFruit());
         inquire.setVerified(state.isVerified());
         inquire.setDelivered(state.isDelivered());
+        inquire.setRetired(state.isRetired());
+        inquire.setRetiredRound(state.getRetiredRound());
+        inquire.setMissingActionRounds(state.getMissingActionRounds());
+        inquire.setIllegalActionCount(state.getIllegalActionCount());
+        inquire.setPenaltyScore(state.getPenaltyScore());
+        inquire.setBreakOrderReady(state.isBreakOrderReady());
+        inquire.setRushTacticUsedCount(state.getRushTacticUsedCount());
+        inquire.setCurrentProcess(toProcessInquire(state));
+        inquire.setFrozenGoodFruit(state.getFrozenGoodFruit());
+        inquire.setSquadAvailable(state.getSquadAvailable());
+        inquire.setSquadInFlight(state.getSquadInFlight());
+        inquire.setGuardActionPoint(state.getGuardActionPoint());
+        inquire.setResources(state.getResources());
+        inquire.setBuffs(state.getBuffs());
         inquire.setTotalScore(state.getTotalScore());
+        inquire.setTaskScore(state.getTaskScore());
+        inquire.setBountyScore(state.getBountyScore());
         inquire.setScoreDetail(state.getScoreDetail());
         inquire.setSupplies(state.getTotalScore());
         inquire.setMorale(state.getGoodFruit());
         return inquire;
     }
 
+    private ProcessInquire toProcessInquire(LycheeTeamState state) {
+        if (state.getCurrentProcessType() == null) {
+            return null;
+        }
+        ProcessInquire process = new ProcessInquire();
+        process.setType(state.getCurrentProcessType());
+        process.setTargetNodeId(state.getProcessTargetNodeId());
+        process.setRemainingRound(state.getProcessRemainingRound());
+        process.setTotalRound(state.getProcessTotalRound());
+        if (state.getProcessTotalRound() <= 0) {
+            process.setProgress(0.0D);
+        } else {
+            process.setProgress(1.0D - state.getProcessRemainingRound() / (double) state.getProcessTotalRound());
+        }
+        return process;
+    }
+
     private GameStart startGame() {
         MapConfig mapConfig = gameContext.getRequiredBean(GameConfig.class).getMap();
-        GameStartMap gameStartMap = JsonUtils.readObject(mapConfig.getPath(), GameStartMap.class);
+        GameStartMap gameStartMap = GameMapLoader.load(mapConfig.getPath());
         if (gameStartMap == null) {
             throw new GameException("Failed to load map: " + mapConfig.getPath());
         }
@@ -489,7 +841,16 @@ public class Director {
         }
         GameStartPlayer red = bindCampAndCreateStartPlayer(CampType.RED, redPlayerId, ids.get(0));
         GameStartPlayer blue = bindCampAndCreateStartPlayer(CampType.BLUE, bluePlayerId, ids.get(ids.size() - 1));
-        return GameStart.withPlayers(red, blue).playOnMap(gameStartMap);
+        GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
+        GameStart gameStart = GameStart.withPlayers(red, blue).playOnMap(gameStartMap);
+        gameStart.setMatchId(gameConfig.getMatchId());
+        gameStart.setRulesVersion(gameConfig.getRulesVersion());
+        gameStart.setSeedHash(gameConfig.getSeedHash());
+        Optional.ofNullable(gameConfig.getRuntimeSettings())
+                .map(RuntimeSettings::getMaxTime)
+                .ifPresent(gameStart::setDurationRound);
+        // 实时 start 只下发地图和公开元数据；资源库存、任务候选、完整天气都留在权威状态/replay 中。
+        return gameStart;
     }
 
     private GameStartPlayer bindCampAndCreateStartPlayer(CampType campType, int presetPlayerId, int defaultPlayerId) {
@@ -497,7 +858,11 @@ public class Director {
         GameStartPlayer startPlayer = new GameStartPlayer();
         startPlayer.setCamp(campType.getId());
         startPlayer.setPlayerId(playerId);
-        gameContext.getBean(GamePlayerMetadata.class, playerId).ifPresent(metadata -> metadata.setCamp(campType));
+        startPlayer.setTeamId(campType.name());
+        gameContext.getBean(GamePlayerMetadata.class, playerId).ifPresent(metadata -> {
+            metadata.setCamp(campType);
+            startPlayer.setName(metadata.getPlayerName());
+        });
         return startPlayer;
     }
 

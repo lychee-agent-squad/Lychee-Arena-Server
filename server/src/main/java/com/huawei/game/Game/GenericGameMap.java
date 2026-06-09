@@ -5,8 +5,15 @@ import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Queue;
+import java.util.Set;
 /**
  * @FileName GenericGameMap
  * @Description
@@ -47,6 +54,7 @@ public class GenericGameMap implements GameMap {
 
     @Override
     public void loadMap(GameStartMap map) {
+        validateMap(map);
         this.gameStartMap = map;
         redBase.clear();
         blueBase.clear();
@@ -76,6 +84,102 @@ public class GenericGameMap implements GameMap {
                 blueBase.add(new Position(x, y));
             }
         }
+    }
+
+    private void validateMap(GameStartMap map) {
+        if (map == null) {
+            throw new GameException("Map can't be null.");
+        }
+        if (map.getMaxX() <= 0 || map.getMaxY() <= 0) {
+            throw new GameException("Map size must be positive.");
+        }
+        int total = map.getMaxX() * map.getMaxY();
+        if (map.getData() == null || map.getData().split(",").length != total) {
+            throw new GameException(String.format("Map data length must be %d.", total));
+        }
+        if (map.getLayers() != null) {
+            map.getLayers().forEach((name, data) -> {
+                if (data != null && !data.trim().isEmpty() && data.split(",").length != total) {
+                    throw new GameException(String.format("Map layer %s length must be %d.", name, total));
+                }
+            });
+        }
+        validateRouteGraph(map);
+    }
+
+    private void validateRouteGraph(GameStartMap map) {
+        List<GameMapNode> nodes = map.getNodes() == null ? Collections.emptyList() : map.getNodes();
+        List<GameMapEdge> edges = map.getEdges() == null ? Collections.emptyList() : map.getEdges();
+        if (nodes.isEmpty()) {
+            throw new GameException("Map nodes can't be empty.");
+        }
+
+        Set<String> nodeIds = new HashSet<>();
+        String startNodeId = null;
+        String terminalNodeId = null;
+        for (GameMapNode node : nodes) {
+            String nodeId = node == null ? null : node.getNodeId();
+            if (nodeId == null || nodeId.trim().isEmpty()) {
+                throw new GameException("Map node id can't be empty.");
+            }
+            if (!nodeIds.add(nodeId)) {
+                throw new GameException("Map node id duplicated: " + nodeId);
+            }
+            if (node.isStart()) {
+                if (startNodeId != null) {
+                    throw new GameException("Map start node must be unique.");
+                }
+                startNodeId = nodeId;
+            }
+            if (node.isTerminal()) {
+                if (terminalNodeId != null) {
+                    throw new GameException("Map terminal node must be unique.");
+                }
+                terminalNodeId = nodeId;
+            }
+        }
+        if (startNodeId == null || terminalNodeId == null) {
+            throw new GameException("Map must contain one start node and one terminal node.");
+        }
+
+        Map<String, List<String>> adjacency = new HashMap<>();
+        for (String nodeId : nodeIds) {
+            adjacency.put(nodeId, new ArrayList<>());
+        }
+        for (GameMapEdge edge : edges) {
+            if (edge == null) {
+                throw new GameException("Map edge can't be null.");
+            }
+            if (!nodeIds.contains(edge.getFromNode()) || !nodeIds.contains(edge.getToNode())) {
+                throw new GameException("Map edge references unknown node: " + edge.getEdgeId());
+            }
+            adjacency.get(edge.getFromNode()).add(edge.getToNode());
+            if (edge.isBidirectional()) {
+                adjacency.get(edge.getToNode()).add(edge.getFromNode());
+            }
+        }
+        if (!canReach(adjacency, startNodeId, terminalNodeId)) {
+            throw new GameException("Map terminal is not reachable from start.");
+        }
+    }
+
+    private boolean canReach(Map<String, List<String>> adjacency, String startNodeId, String terminalNodeId) {
+        Queue<String> queue = new ArrayDeque<>();
+        Set<String> visited = new HashSet<>();
+        queue.add(startNodeId);
+        visited.add(startNodeId);
+        while (!queue.isEmpty()) {
+            String nodeId = queue.poll();
+            if (Objects.equals(nodeId, terminalNodeId)) {
+                return true;
+            }
+            for (String nextNodeId : adjacency.getOrDefault(nodeId, Collections.emptyList())) {
+                if (visited.add(nextNodeId)) {
+                    queue.add(nextNodeId);
+                }
+            }
+        }
+        return false;
     }
 
     @Override

@@ -1,10 +1,14 @@
 package com.huawei.game.server;
 import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONException;
 
+import com.huawei.game.message.GameError;
+import com.huawei.game.message.GameErrorMessage;
 import com.huawei.game.message.MessageDecoder;
 import com.huawei.game.model.GameActions;
 import com.huawei.game.model.GameReady;
 import com.huawei.game.model.GameRegistration;
+import com.huawei.game.utils.MessageUtils;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.SimpleChannelInboundHandler;
@@ -52,11 +56,11 @@ class GameServerHandler extends SimpleChannelInboundHandler<String> {
 
     @Override
     protected void channelRead0(ChannelHandlerContext ctx, String msg) {
-        messageDecoder.receive(msg);
-        if (!messageDecoder.isFinished() || messageDecoder.isExpired()) {
-            return;
-        }
         try {
+            messageDecoder.receive(msg);
+            if (!messageDecoder.isFinished() || messageDecoder.isExpired()) {
+                return;
+            }
             String messageName = messageDecoder.getMessageName();
             SocketAddress remoteAddress = ctx.channel().remoteAddress();
             if (GAME_REGISTRATION.equals(messageName)) {
@@ -98,10 +102,26 @@ class GameServerHandler extends SimpleChannelInboundHandler<String> {
                 }
                 log.info("Player {} do action with {}",playerId, JSON.toJSONString(gameActions));
                 Director.INSTANCE.playerAction(gameActions, ctx::writeAndFlush);
+            } else {
+                writeError(ctx, "ACTION_REJECTED", "Unsupported message type.");
             }
+        } catch (NumberFormatException ex) {
+            log.warn("Invalid message length prefix: {}", msg);
+            messageDecoder.reset();
+            writeError(ctx, "INVALID_LENGTH_PREFIX", "Invalid message length prefix.");
+        } catch (JSONException ex) {
+            log.warn("Invalid json message: {}", msg);
+            messageDecoder.reset();
+            writeError(ctx, "INVALID_JSON", "Invalid message format.");
         } catch (Exception ex) {
             log.error("Failed to play game cause by {}", ExceptionUtils.getStackTrace(ex));
+            messageDecoder.reset();
+            writeError(ctx, "ACTION_REJECTED", "Message rejected.");
         }
+    }
+
+    private void writeError(ChannelHandlerContext ctx, String errorCode, String message) {
+        ctx.writeAndFlush(MessageUtils.format(new GameErrorMessage(GameError.of(errorCode, message))));
     }
 
     private SocketAddress getPlayerAddress(int playerId) {

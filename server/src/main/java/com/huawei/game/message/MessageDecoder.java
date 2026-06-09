@@ -2,6 +2,7 @@ package com.huawei.game.message;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 
 import lombok.Getter;
@@ -35,16 +36,23 @@ public class MessageDecoder {
      * @return 结束返回{@code true}，未结束返回{@code false}
      */
     public boolean isFinished() {
+        if (receivingMessage.length() < 5) {
+            return false;
+        }
         if (length == -1) {
             String prefix = receivingMessage.substring(0, 5);
             length = Integer.parseInt(prefix);
         }
-        String jsonString = receivingMessage.substring(5);
-        int realLength = jsonString.length();
+        String body = receivingMessage.substring(5);
+        int realLength = body.getBytes(StandardCharsets.UTF_8).length;
         // 如果接收够了
         if (realLength >= length) {
+            int bodyEndIndex = findBodyEndIndex(body, length);
+            if (bodyEndIndex < 0) {
+                return false;
+            }
             // 这是第一部分消息
-            finalMessage = receivingMessage.substring(0, length + 5);
+            finalMessage = receivingMessage.substring(0, bodyEndIndex + 5);
             jsonObject = JSON.parseObject(getReceivingMessage());
             length = -1;
             // 剩余的接上缓存上
@@ -58,6 +66,23 @@ public class MessageDecoder {
             return true;
         }
         return false;
+    }
+
+    private int findBodyEndIndex(String body, int byteLength) {
+        int bytes = 0;
+        int index = 0;
+        while (index < body.length()) {
+            int codePoint = body.codePointAt(index);
+            bytes += new String(Character.toChars(codePoint)).getBytes(StandardCharsets.UTF_8).length;
+            index += Character.charCount(codePoint);
+            if (bytes == byteLength) {
+                return index;
+            }
+            if (bytes > byteLength) {
+                return -1;
+            }
+        }
+        return -1;
     }
 
     /**
@@ -80,5 +105,13 @@ public class MessageDecoder {
 
     public String getReceivingMessage() {
         return finalMessage.substring(5);
+    }
+
+    public void reset() {
+        receivingMessage = new StringBuffer();
+        finalMessage = "";
+        jsonObject = null;
+        length = -1;
+        expired = false;
     }
 }

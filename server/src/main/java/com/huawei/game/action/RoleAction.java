@@ -38,6 +38,49 @@ public class RoleAction {
     private String targetNodeId;
 
     /**
+     * Phase3 资源动作使用的资源类型，例如 ICE_BOX。
+     */
+    private String resourceType;
+
+    /**
+     * Phase3 窗口争夺 ID。
+     */
+    private String contestId;
+
+    /**
+     * Phase3 窗口牌，例如 BING_ZHENG。
+     */
+    private String card;
+
+    /**
+     * 终局急策绑定参数，Phase3 中仅保留协议字段。
+     */
+    private String rushTactic;
+
+    /**
+     * 皇榜任务 ID，用于 CLAIM_TASK 领取/处理当前公开任务。
+     */
+    private String taskId;
+
+    /**
+     * SET_GUARD 额外投入好果。
+     */
+    @lombok.Builder.Default
+    private int extraGoodFruit = 0;
+
+    /**
+     * BREAK_GUARD 投入好果。
+     */
+    @lombok.Builder.Default
+    private int goodFruit = 0;
+
+    /**
+     * BREAK_GUARD 投入坏果。
+     */
+    @lombok.Builder.Default
+    private int badFruit = 0;
+
+    /**
      * PICK选择主车队，必选
      */
     private List<Integer> roles;

@@ -38,3 +38,10 @@ build/
 ### Mac OS ###
 .DS_Store
 /.idea/
+
+### Runtime outputs ###
+/reply.txt
+/debug_reply.txt
+/result.json
+/server/debug_reply.txt
+/server/dependency-reduced-pom.xml

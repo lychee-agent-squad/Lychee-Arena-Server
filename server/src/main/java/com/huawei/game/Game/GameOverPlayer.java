@@ -26,6 +26,8 @@ public class GameOverPlayer {
 
     private boolean delivered;
 
+    private boolean retired;
+
     private int deliverRound;
 
     private double progress;
@@ -38,7 +40,11 @@ public class GameOverPlayer {
 
     private int taskScore;
 
+    private int bountyScore;
+
     private int totalScore;
+
+    private int penaltyScore;
 
     private Object scoreDetail;
 

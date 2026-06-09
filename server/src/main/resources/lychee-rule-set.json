@@ -1,0 +1,228 @@
+{
+  "initial": {
+    "goodFruit": 100,
+    "badFruit": 0,
+    "freshness": 100.0,
+    "squadAvailable": 8,
+    "guardActionPoint": 4
+  },
+  "freshness": {
+    "thresholds": [90, 80, 70, 60, 50, 40, 30, 20, 10]
+  },
+  "scoring": {
+    "deliveryScore": 300,
+    "goodFruitScore": 220,
+    "freshnessScore": 220,
+    "timeScore": 140,
+    "taskScoreCap": 120,
+    "unfinishedTaskScoreCap": 40
+  },
+  "routeCost": {
+    "ROAD": 1.4,
+    "OFFICIAL_ROAD": 1.4,
+    "WATER": 1.2,
+    "MOUNTAIN": 1.8,
+    "BRANCH": 1.6,
+    "PALACE_ROAD": 1.4
+  },
+  "routeFreshnessLoss": {
+    "ROAD": 0.06,
+    "OFFICIAL_ROAD": 0.06,
+    "WATER": 0.04,
+    "MOUNTAIN": 0.08,
+    "BRANCH": 0.07,
+    "PALACE_ROAD": 0.06,
+    "DEFAULT_MOVE": 0.5,
+    "PROCESSING": 0.05,
+    "WAITING": 0.05,
+    "RESTING": 0.05,
+    "FORCED_PASSING": 0.05
+  },
+  "resources": [
+    {"nodeId": "S03", "resourceType": "ICE_BOX", "count": 1, "claimRound": 3},
+    {"nodeId": "S03", "resourceType": "PASS_TOKEN", "count": 1, "claimRound": 3},
+    {"nodeId": "S03", "resourceType": "INTEL", "count": 1, "claimRound": 3},
+    {"nodeId": "S04", "resourceType": "SHORT_HORSE", "count": 1, "claimRound": 3},
+    {"nodeId": "S04", "resourceType": "BOAT_RIGHT", "count": 1, "claimRound": 3},
+    {"nodeId": "S04", "resourceType": "INTEL", "count": 1, "claimRound": 3},
+    {"nodeId": "S07", "resourceType": "ICE_BOX", "count": 1, "claimRound": 3},
+    {"nodeId": "S07", "resourceType": "FAST_HORSE", "count": 1, "claimRound": 3},
+    {"nodeId": "S07", "resourceType": "INTEL", "count": 1, "claimRound": 3},
+    {"nodeId": "S09", "resourceType": "FAST_HORSE", "count": 1, "claimRound": 3},
+    {"nodeId": "S09", "resourceType": "OFFICIAL_PERMIT", "count": 1, "claimRound": 3},
+    {"nodeId": "S09", "resourceType": "INTEL", "count": 1, "claimRound": 3},
+    {"nodeId": "S13", "resourceType": "PASS_TOKEN", "count": 1, "claimRound": 3},
+    {"nodeId": "S13", "resourceType": "OFFICIAL_PERMIT", "count": 1, "claimRound": 3},
+    {"nodeId": "S13", "resourceType": "INTEL", "count": 1, "claimRound": 3}
+  ],
+  "weatherEvents": [
+    {"weatherId": "W_01", "type": "HOT", "startRound": 80, "durationRound": 60, "freshnessMultiplier": 1.5},
+    {"weatherId": "W_02", "type": "HEAVY_RAIN", "startRound": 200, "durationRound": 60, "freshnessMultiplier": 1.3, "routeCostMultiplier": {"WATER": 1.3}, "processRoundAdd": {"BOARD": 3, "WATER_TRANSFER": 3}},
+    {"weatherId": "W_03", "type": "MOUNTAIN_FOG", "startRound": 320, "durationRound": 60, "freshnessMultiplier": 1.3, "routeCostMultiplier": {"MOUNTAIN": 1.2}},
+    {"weatherId": "W_04", "type": "HOT", "startRound": 440, "durationRound": 60, "freshnessMultiplier": 1.5}
+  ],
+  "weatherPolicy": {
+    "pool": ["HOT", "HOT", "HEAVY_RAIN", "MOUNTAIN_FOG"],
+    "avoidConsecutiveSame": true,
+    "windows": [
+      {"eventIndex": 1, "startMin": 80, "startMax": 120, "durationRound": 60, "warningRound": 30},
+      {"eventIndex": 2, "startMin": 200, "startMax": 240, "durationRound": 60, "warningRound": 30},
+      {"eventIndex": 3, "startMin": 320, "startMax": 360, "durationRound": 60, "warningRound": 30},
+      {"eventIndex": 4, "startMin": 440, "startMax": 480, "durationRound": 60, "warningRound": 30}
+    ]
+  },
+  "process": {
+    "claimResourceRound": 3,
+    "setGuardRound": 4,
+    "verifyGateRound": 6
+  },
+  "processNodes": [
+    {"nodeId": "S02", "processType": "TRANSFER", "processRound": 4, "canWindow": true},
+    {"nodeId": "S04", "processType": "BOARD", "processRound": 6, "canWindow": true},
+    {"nodeId": "S05", "processType": "WATER_TRANSFER", "processRound": 5, "canWindow": true},
+    {"nodeId": "S11", "processType": "PASS_TRANSFER", "processRound": 5, "canWindow": true},
+    {"nodeId": "S13", "processType": "PALACE_TRANSFER", "processRound": 5, "canWindow": true},
+    {"nodeId": "S14", "processType": "VERIFY", "processRound": 6, "canWindow": true}
+  ],
+  "guard": {
+    "baseGoodFruitCost": 1,
+    "baseDefense": 2,
+    "extraDefensePerGoodFruit": 2,
+    "maxGuardPerTeam": 2,
+    "weatheringIntervalRound": 30,
+    "weatheringDefenseLoss": 1,
+    "maxDefenseByNodeType": {
+      "NORMAL": 6,
+      "KEY_PASS": 7,
+      "GATE": 4,
+      "OBSTACLE": 5
+    }
+  },
+  "forcedPass": {
+    "defenseTax": 5,
+    "taxByNodeType": {
+      "NORMAL": {"baseTax": 10, "cap": 40},
+      "KEY_PASS": {"baseTax": 15, "cap": 50},
+      "GATE": {"baseTax": 12, "cap": 32},
+      "OBSTACLE": {"baseTax": 10, "cap": 35}
+    }
+  },
+  "window": {
+    "totalRounds": 3,
+    "dockProcessTypes": ["BOARD", "WATER_TRANSFER"],
+    "beats": {
+      "YAN_DIE": ["QIANG_XING", "XIAN_GONG"],
+      "QIANG_XING": ["XIAN_GONG"],
+      "BING_ZHENG": ["YAN_DIE", "QIANG_XING"],
+      "XIAN_GONG": ["BING_ZHENG"]
+    },
+    "extremeTie": {
+      "RESOURCE": "RESOURCE_DESTROY_REST_3",
+      "TASK": "TASK_FAILED",
+      "PASS": "REST_5_BOTH_PASS_RIGHT",
+      "DOCK": "REST_5_DOCK_CANCEL",
+      "GATE": "REST_5_GATE_CANCEL",
+      "OBSTACLE": "REST_5_CLEAR_FAILED"
+    }
+  },
+  "resourceEffects": {
+    "ICE_BOX": {"effectType": "FRESHNESS_ADD", "freshnessAdd": 8},
+    "FAST_HORSE": {"effectType": "MOVE_BUFF", "durationRound": 12, "moveMultiplier": 0.8},
+    "SHORT_HORSE": {"effectType": "MOVE_BUFF", "durationRound": 8, "moveMultiplier": 0.85},
+    "PASS_TOKEN": {"effectType": "WINDOW_COST"},
+    "OFFICIAL_PERMIT": {"effectType": "WINDOW_COST"},
+    "INTEL": {"effectType": "REVEAL_NODE"},
+    "BOAT_RIGHT": {"effectType": "DOCK_RIGHT", "dockContestPointBonus": 1}
+  },
+  "squad": {
+    "maxActionsPerRound": 1,
+    "delayMinRound": 3,
+    "delayDivisor": 3,
+    "delayMaxRound": 15,
+    "mountainFogScoutExtraRound": 3,
+    "resolveOrder": ["SQUAD_REINFORCE", "SQUAD_WEAKEN", "SQUAD_CLEAR", "SQUAD_SCOUT"],
+    "tactics": {
+      "SQUAD_SCOUT": {"manpowerCost": 1, "effectType": "SCOUT"},
+      "SQUAD_CLEAR": {"manpowerCost": 1, "effectType": "CLEAR_OBSTACLE"},
+      "SQUAD_REINFORCE": {"manpowerCost": 2, "effectType": "GUARD_DEFENSE_DELTA", "defenseDelta": 2},
+      "SQUAD_WEAKEN": {"manpowerCost": 2, "effectType": "GUARD_DEFENSE_DELTA", "defenseDelta": -2}
+    }
+  },
+  "tasks": {
+    "maxInstances": 8,
+    "maxActive": 3,
+    "minTheoreticalArrivalRound": 10,
+    "maxTheoreticalArrivalDiffRound": 20,
+    "refreshes": [
+      {"round": 1, "count": 2, "expireRound": 180},
+      {"round": 180, "count": 2, "expireRound": 180},
+      {"round": 360, "count": 2, "expireRound": 150},
+      {"round": 390, "count": 2, "expireRound": 210, "rush": true}
+    ],
+    "templates": [
+      {"taskTemplateId": "T01", "name": "限时过关", "candidateNodeIds": ["S03", "S10", "S11"], "processType": "PASS_NODE", "processRound": 3, "score": 15},
+      {"taskTemplateId": "T02", "name": "抵驿催运", "candidateNodeIds": ["S02", "S07", "S09", "S13"], "processType": "STATION_PROCESS", "processRound": 4, "score": 15},
+      {"taskTemplateId": "T03", "name": "比鲜验收", "candidateNodeIds": ["S07", "S09", "S14"], "processType": "FRESHNESS_CHECK", "processRound": 4, "requiredFreshness": 80.0, "score": 15},
+      {"taskTemplateId": "T04", "name": "清障任务", "candidateNodeIds": ["S06", "S08"], "processType": "CLEAR_OBSTACLE", "processRound": 8, "score": 15},
+      {"taskTemplateId": "T05", "name": "争柜取冰", "candidateNodeIds": ["S03", "S07"], "processType": "WIN_RESOURCE_WINDOW", "processRound": 4, "requiredResourceTypes": ["ICE_BOX"], "score": 15},
+      {"taskTemplateId": "T06", "name": "争马换乘", "candidateNodeIds": ["S04", "S07", "S09"], "processType": "WIN_HORSE_WINDOW", "processRound": 4, "requiredResourceTypes": ["FAST_HORSE", "SHORT_HORSE"], "score": 15},
+      {"taskTemplateId": "T07", "name": "官凭验牒", "candidateNodeIds": ["S03", "S10", "S14"], "processType": "PERMIT_PROCESS", "processRound": 4, "requiredResourceTypes": ["OFFICIAL_PERMIT", "PASS_TOKEN"], "score": 15},
+      {"taskTemplateId": "T08", "name": "码头争船", "candidateNodeIds": ["S04", "S05"], "processType": "WIN_DOCK_WINDOW", "processRound": 6, "score": 15},
+      {"taskTemplateId": "T09", "name": "宫门催运", "candidateNodeIds": ["S14"], "processType": "RUSH_VERIFY_GATE", "processRound": 6, "score": 20},
+      {"taskTemplateId": "T10", "name": "御前验鲜", "candidateNodeIds": ["S15"], "processType": "DELIVER_FRESHNESS_CHECK", "processRound": 0, "requiredFreshness": 80.0, "score": 20}
+    ]
+  },
+  "bounty": {
+    "fullDefenseHoldRound": 30,
+    "sameOwnerHoldRound": 60,
+    "blockTriggerCount": 2,
+    "keyPassCombatTriggerCount": 3,
+    "cooldownRound": 120,
+    "randomRewardPool": ["ICE_BOX", "SHORT_HORSE", "PASS_TOKEN", "OFFICIAL_PERMIT"],
+    "rewards": {
+      "NORMAL_BOUNTY": {"score": 10, "resourcePool": ["INTEL", "SHORT_HORSE"]},
+      "KEY_BOUNTY": {"score": 15, "resourcePool": ["ICE_BOX", "PASS_TOKEN", "OFFICIAL_PERMIT", "SHORT_HORSE"]}
+    }
+  },
+  "rush": {
+    "trigger": {
+      "minRound": 390,
+      "forceRound": 450,
+      "gateNodeId": "S14",
+      "gateChebyshevDistance": 15,
+      "remainingDeliveryRound": 60,
+      "excludedTriggerNodeIds": ["S11", "S12", "S13"]
+    },
+    "maxTacticsPerTeam": 1,
+    "tactics": {
+      "RUSH_SPEED": {"goodFruitCost": 2, "durationRound": 15, "moveMultiplier": 0.7, "freshnessMultiplier": 1.25},
+      "RUSH_PROTECT": {"goodFruitCost": 1, "durationRound": 20, "freshnessMultiplier": 0.6},
+      "BREAK_ORDER": {"goodFruitCost": 1, "badFruitCost": 2, "attackBonus": 3, "windowPointBonus": 1, "verifyRoundReduction": 3, "minVerifyRound": 3, "bindActions": ["BREAK_GUARD", "WINDOW_CARD", "VERIFY_GATE"]}
+    }
+  },
+  "obstacles": {
+    "types": ["ROCKFALL", "FLOOD", "MUD", "DOCK_BLOCK", "PASS_CROWD", "BROKEN_BRIDGE", "LANDSLIDE"],
+    "clearActions": ["CLEAR", "SQUAD_CLEAR", "FORCED_PASS"],
+    "candidateNodeIds": ["S06", "S08"],
+    "mainClearRound": 3,
+    "mainClearGoodFruitCost": 1
+  },
+  "safety": {
+    "safeZoneNodeIds": ["S15"],
+    "safeZoneAllowedActions": ["DELIVER", "WAIT", "MOVE"],
+    "safeZoneForbiddenActions": ["SET_GUARD", "BREAK_GUARD", "CLAIM_RESOURCE", "CLAIM_TASK", "PROCESS", "dock", "SQUAD_SCOUT", "SQUAD_CLEAR", "SQUAD_REINFORCE", "SQUAD_WEAKEN", "WINDOW_CARD"],
+    "reverifyNodeId": "S14"
+  },
+  "penalty": {
+    "illegalFreeCount": 5,
+    "illegalPenaltyPerAction": 1,
+    "illegalPenaltyCap": 20,
+    "postDeliverPenaltyPerAction": 5,
+    "postDeliverPenaltyCap": 30,
+    "postDeliverPenaltyActions": ["SET_GUARD", "BREAK_GUARD", "FORCED_PASS", "PROCESS", "dock", "SQUAD_SCOUT", "SQUAD_CLEAR", "SQUAD_REINFORCE", "SQUAD_WEAKEN", "WINDOW_CARD", "CLAIM_TASK"]
+  },
+  "retirement": {
+    "warningAfterMissingRounds": 10,
+    "retireAfterMissingRounds": 60
+  }
+}

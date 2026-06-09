@@ -1,5 +1,9 @@
 package com.huawei.game.replay;
 import com.huawei.game.Game.LycheeReplayEvent;
+import com.huawei.game.Game.LycheeBountyState;
+import com.huawei.game.Game.LycheeContestState;
+import com.huawei.game.Game.LycheeNodeState;
+import com.huawei.game.Game.LycheeTaskState;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -27,6 +31,16 @@ public class ReplayRound {
     private List<LycheeReplayEvent> messages = new ArrayList<>();
 
     private List<ReplayPlayer> players = new ArrayList<>();
+
+    private List<LycheeNodeState> nodes = new ArrayList<>();
+
+    private Map<String, Object> weather = new LinkedHashMap<>();
+
+    private List<LycheeTaskState> tasks = new ArrayList<>();
+
+    private List<LycheeBountyState> bounties = new ArrayList<>();
+
+    private List<LycheeContestState> contests = new ArrayList<>();
 
     private Map<String, Integer> scores = new LinkedHashMap<>();
 }

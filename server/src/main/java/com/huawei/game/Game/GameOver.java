@@ -13,6 +13,12 @@ import java.util.List;
 @Getter
 @Setter
 public class GameOver {
+    private String matchId = "match_001";
+
+    private int overRound;
+
+    private int winnerPlayerId;
+
     private List<GameOverPlayer> players = new ArrayList<>();
 
     public void addPlayer(GameOverPlayer player) {

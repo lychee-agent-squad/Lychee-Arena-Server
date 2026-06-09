@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -36,7 +37,9 @@ public class ReplayMachine {
 
     private final Map<CampType, AtomicBoolean> finishRecorded = new EnumMap<>(CampType.class);
 
-    private String replayFilePath = "./replay.txt";
+    private String replayFilePath = "./reply.txt";
+
+    private String debugReplayFilePath = "./debug_reply.txt";
 
     private ReplayMachine() {
     }
@@ -55,6 +58,11 @@ public class ReplayMachine {
             } catch (IOException ex) {
                 log.error("删除 replay 文件失败：{}", ExceptionUtils.getStackTrace(ex));
             }
+        }
+        try {
+            Files.deleteIfExists(getDebugReplayPath());
+        } catch (IOException ex) {
+            log.error("删除 debug replay 文件失败：{}", ExceptionUtils.getStackTrace(ex));
         }
     }
 
@@ -86,9 +94,18 @@ public class ReplayMachine {
         recorded.set(true);
     }
 
+    public synchronized void debug(Consumer<Map<String, Object>> debugConsumer) {
+        Map<String, Object> frame = new LinkedHashMap<>();
+        debugConsumer.accept(frame);
+        appendLineToPath(frame, getDebugReplayPath());
+    }
+
     private void appendLine(Object lineObj, CampType campType) {
+        appendLineToPath(lineObj, getReplayPath(campType));
+    }
+
+    private void appendLineToPath(Object lineObj, Path replayPath) {
         try {
-            Path replayPath = getReplayPath(campType);
             Optional.ofNullable(replayPath.getParent()).ifPresent(parent -> {
                 try {
                     Files.createDirectories(parent);
@@ -106,7 +123,7 @@ public class ReplayMachine {
     }
 
     private Path getReplayPath(CampType campType) {
-        Path originReplayPath = Paths.get(StringUtils.defaultIfBlank(replayFilePath, "./replay.txt"));
+        Path originReplayPath = Paths.get(StringUtils.defaultIfBlank(replayFilePath, "./reply.txt"));
         if (campType == CampType.NONE) {
             return originReplayPath;
         }
@@ -114,5 +131,9 @@ public class ReplayMachine {
                 + "-" + campType + REPLAY_SUFFIX;
         Path parent = originReplayPath.getParent();
         return parent == null ? Paths.get(fileName) : parent.resolve(fileName);
+    }
+
+    private Path getDebugReplayPath() {
+        return Paths.get(StringUtils.defaultIfBlank(debugReplayFilePath, "./debug_reply.txt"));
     }
 }

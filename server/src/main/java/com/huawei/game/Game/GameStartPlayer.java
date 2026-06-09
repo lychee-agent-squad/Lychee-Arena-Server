@@ -16,4 +16,8 @@ public class GameStartPlayer {
     private Integer playerId;
 
     private Integer camp;
+
+    private String teamId;
+
+    private String name;
 }

@@ -12,11 +12,17 @@ import lombok.Setter;
 public class GameMapNode {
     private String nodeId;
 
+    private int code;
+
     private String name;
 
     private int x;
 
     private int y;
+
+    private String type;
+
+    private String icon;
 
     private String nodeType;
 
@@ -26,5 +32,15 @@ public class GameMapNode {
 
     public Position toPosition() {
         return new Position(x, y);
+    }
+
+    public void setType(String type) {
+        this.type = type;
+        this.nodeType = type;
+    }
+
+    public void setNodeType(String nodeType) {
+        this.nodeType = nodeType;
+        this.type = nodeType;
     }
 }

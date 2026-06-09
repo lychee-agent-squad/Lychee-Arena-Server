@@ -1,6 +1,10 @@
 package com.huawei.game.message.inquire;
+import com.huawei.game.Game.LycheeBuffState;
+
+import java.util.LinkedHashMap;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 
 
 import lombok.Getter;
@@ -32,7 +36,13 @@ public class PlayerInquire {
 
     private String routeEdgeId;
 
+    private String routeType;
+
     private double moveProgress;
+
+    private int moveProgressRound;
+
+    private int currentEdgeCost;
 
     private double freshness;
 
@@ -44,7 +54,39 @@ public class PlayerInquire {
 
     private boolean delivered;
 
+    private boolean retired;
+
+    private int retiredRound;
+
+    private int missingActionRounds;
+
+    private int illegalActionCount;
+
+    private int penaltyScore;
+
+    private boolean breakOrderReady;
+
+    private int rushTacticUsedCount;
+
+    private ProcessInquire currentProcess;
+
+    private int frozenGoodFruit;
+
+    private int squadAvailable;
+
+    private int squadInFlight;
+
+    private int guardActionPoint;
+
+    private Map<String, Integer> resources = new LinkedHashMap<>();
+
+    private List<LycheeBuffState> buffs = new LinkedList<>();
+
     private int totalScore;
+
+    private int taskScore;
+
+    private int bountyScore;
 
     private Object scoreDetail;
 

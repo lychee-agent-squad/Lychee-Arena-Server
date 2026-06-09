@@ -19,6 +19,8 @@ public class LycheeScoreDetail {
 
     private int tasks;
 
+    private int bounty;
+
     private int penalty;
 
     private int total;

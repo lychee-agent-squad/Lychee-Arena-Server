@@ -3,16 +3,21 @@ package com.huawei.game.Game;
 import com.huawei.game.action.ActionType;
 import com.huawei.game.action.RoleAction;
 import com.huawei.game.config.GameConfig;
+import com.huawei.game.config.GameConfigurer;
+import com.huawei.game.config.GameMapLoader;
 import com.huawei.game.config.LycheeRuleConfig;
+import com.huawei.game.config.LycheeRuleSet;
 import com.huawei.game.config.RuntimeSettings;
 import com.huawei.game.model.GameActions;
 import com.huawei.game.utils.JsonUtils;
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class LycheeGameRoleKeeperTest {
     private final LycheeGameRoleKeeper keeper = new LycheeGameRoleKeeper();
@@ -22,9 +27,159 @@ class LycheeGameRoleKeeperTest {
         GameStartMap map = JsonUtils.readObject("classpath:game-start-map.json", GameStartMap.class);
 
         assertThat(map).isNotNull();
-        assertThat(map.getMaxX()).isEqualTo(8);
-        assertThat(map.getNodes()).extracting(GameMapNode::getNodeId).contains("S01", "S05");
-        assertThat(map.getEdges()).extracting(GameMapEdge::getEdgeId).contains("E01", "E04");
+        assertThat(map.getMaxX()).isEqualTo(80);
+        assertThat(map.getMaxY()).isEqualTo(60);
+        assertThat(map.getData().split(",")).hasSize(80 * 60);
+        assertThat(map.getNodes()).hasSize(15);
+        assertThat(map.getNodes()).extracting(GameMapNode::getNodeId)
+                .containsExactly("S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08",
+                        "S09", "S10", "S11", "S12", "S13", "S14", "S15");
+        assertThat(map.getEdges()).extracting(GameMapEdge::getRouteType)
+                .contains("OFFICIAL_ROAD", "WATER", "MOUNTAIN", "BRANCH");
+        assertThat(map.getEdges()).anySatisfy(edge -> {
+            assertThat(edge.getFromNode()).isEqualTo("S01");
+            assertThat(edge.getToNode()).isEqualTo("S02");
+            assertThat(edge.getDistance()).isEqualTo(30);
+            assertThat(edge.getRouteType()).isEqualTo("OFFICIAL_ROAD");
+        });
+        assertThat(map.getEdges()).anySatisfy(edge -> {
+            assertThat(edge.getFromNode()).isEqualTo("S04");
+            assertThat(edge.getToNode()).isEqualTo("S05");
+            assertThat(edge.getDistance()).isEqualTo(58);
+            assertThat(edge.getRouteType()).isEqualTo("WATER");
+        });
+        assertThat(map.getEdges()).anySatisfy(edge -> {
+            assertThat(edge.getFromNode()).isEqualTo("S06");
+            assertThat(edge.getToNode()).isEqualTo("S08");
+            assertThat(edge.getDistance()).isEqualTo(68);
+            assertThat(edge.getRouteType()).isEqualTo("MOUNTAIN");
+        });
+    }
+
+    @Test
+    void loadMapFromTaskBookXlsxWithNodesAndEdges() {
+        GameStartMap map = GameMapLoader.load("classpath:map_config.xlsx");
+
+        assertThat(map).isNotNull();
+        assertThat(map.getMaxX()).isEqualTo(80);
+        assertThat(map.getMaxY()).isEqualTo(60);
+        assertThat(map.getData().split(",")).hasSize(80 * 60);
+        assertThat(map.getNodes()).hasSize(15);
+        assertThat(map.getEdges()).hasSize(18);
+        assertThat(map.getNodes()).anySatisfy(node -> {
+            assertThat(node.getNodeId()).isEqualTo("S01");
+            assertThat(node.isStart()).isTrue();
+        });
+        assertThat(map.getNodes()).anySatisfy(node -> {
+            assertThat(node.getNodeId()).isEqualTo("S15");
+            assertThat(node.isTerminal()).isTrue();
+        });
+        new GenericGameMap().loadMap(map);
+    }
+
+    @Test
+    void defaultRuleSetContainsV41StaticSettings() {
+        LycheeRuleSet ruleSet = JsonUtils.readObject("classpath:lychee-rule-set.json", LycheeRuleSet.class);
+
+        assertThat(ruleSet).isNotNull();
+        assertThat(ruleSet.getInitial().getGoodFruit()).isEqualTo(100);
+        assertThat(ruleSet.getInitial().getFreshness()).isEqualTo(100.0D);
+        assertThat(ruleSet.getInitial().getSquadAvailable()).isEqualTo(8);
+        assertThat(ruleSet.getInitial().getGuardActionPoint()).isEqualTo(4);
+        assertThat(ruleSet.getFreshness().getThresholds())
+                .containsExactly(90, 80, 70, 60, 50, 40, 30, 20, 10);
+        assertThat(ruleSet.getScoring().getDeliveryScore()).isEqualTo(300);
+        assertThat(ruleSet.getScoring().getTaskScoreCap()).isEqualTo(120);
+        assertThat(ruleSet.getResources())
+                .extracting(resource -> resource.getNodeId() + ":" + resource.getResourceType() + ":" + resource.getCount())
+                .containsExactly(
+                        "S03:ICE_BOX:1", "S03:PASS_TOKEN:1", "S03:INTEL:1",
+                        "S04:SHORT_HORSE:1", "S04:BOAT_RIGHT:1", "S04:INTEL:1",
+                        "S07:ICE_BOX:1", "S07:FAST_HORSE:1", "S07:INTEL:1",
+                        "S09:FAST_HORSE:1", "S09:OFFICIAL_PERMIT:1", "S09:INTEL:1",
+                        "S13:PASS_TOKEN:1", "S13:OFFICIAL_PERMIT:1", "S13:INTEL:1");
+        assertThat(ruleSet.getRouteCost()).containsEntry("OFFICIAL_ROAD", 1.4D)
+                .containsEntry("WATER", 1.2D)
+                .containsEntry("MOUNTAIN", 1.8D)
+                .containsEntry("BRANCH", 1.6D);
+        assertThat(ruleSet.getSquad().getMaxActionsPerRound()).isEqualTo(1);
+        assertThat(ruleSet.getSquad().getTactics().keySet())
+                .containsExactlyInAnyOrder("SQUAD_SCOUT", "SQUAD_CLEAR", "SQUAD_REINFORCE", "SQUAD_WEAKEN");
+        assertThat(ruleSet.getRush().getTrigger().getMinRound()).isEqualTo(390);
+        assertThat(ruleSet.getRush().getTactics().keySet())
+                .containsExactlyInAnyOrder("RUSH_SPEED", "RUSH_PROTECT", "BREAK_ORDER");
+        assertThat(ruleSet.getWindow().getDockProcessTypes()).contains("BOARD", "WATER_TRANSFER");
+        assertThat(ruleSet.getWeatherEvents()).anySatisfy(weather -> {
+            assertThat(weather.getType()).isEqualTo("HEAVY_RAIN");
+            assertThat(weather.getProcessRoundAdd()).containsEntry("BOARD", 3)
+                    .containsEntry("WATER_TRANSFER", 3);
+        });
+        assertThat(ruleSet.getTasks().getTemplates()).hasSize(10);
+        assertThat(ruleSet.getBounty().getRewards().keySet()).contains("NORMAL_BOUNTY", "KEY_BOUNTY");
+        assertThat(ruleSet.getObstacles().getTypes())
+                .contains("ROCKFALL", "FLOOD", "MUD", "DOCK_BLOCK", "PASS_CROWD", "BROKEN_BRIDGE", "LANDSLIDE");
+        assertThat(ruleSet.getSafety().getSafeZoneNodeIds()).contains("S15");
+        assertThat(ruleSet.getSafety().getSafeZoneForbiddenActions()).contains("PROCESS", "dock");
+        assertThat(ruleSet.getPenalty().getPostDeliverPenaltyActions()).contains("PROCESS", "dock");
+        assertThat(ruleSet.getPenalty().getIllegalFreeCount()).isEqualTo(5);
+        assertThat(ruleSet.getRetirement().getRetireAfterMissingRounds()).isEqualTo(60);
+        assertThat(ruleSet.getWeatherPolicy().getWindows()).hasSize(4);
+    }
+
+    @Test
+    void defaultGameConfigUsesCompetitionRuntimeSettings() {
+        GameConfig config = GameConfigurer.bindAndCreate("game", GameConfig.class);
+
+        assertThat(config.getPlayer().getNumber()).isEqualTo(2);
+        assertThat(config.getRuntimeSettings().getMaxTime()).isEqualTo(600);
+        assertThat(config.getRuntimeSettings().getMaxGameRound()).isEqualTo(600);
+        assertThat(config.getRuntimeSettings().getRoundMaxTimeout()).isEqualTo(1000);
+        assertThat(config.getRuntimeSettings().getMaxRegisterTimeout()).isEqualTo(30000);
+        assertThat(config.getRuntimeSettings().getMaxReadyTimeout()).isEqualTo(30000);
+        assertThat(config.getMap().getPath()).isEqualTo("file:./ui_map_config_unity_full_coverage_v2.json");
+        assertThat(config.getOutput().getReplayFilePath()).isEqualTo("./reply.txt");
+        assertThat(config.getOutput().getDebugReplayFilePath()).isEqualTo("./debug_reply.txt");
+    }
+
+    @Test
+    void initUsesInitialValuesFromRuleSet() {
+        GameContext context = createContext(defaultConfig(), simpleMap(2));
+        LycheeRuleSet ruleSet = new LycheeRuleSet();
+        ruleSet.getInitial().setGoodFruit(88);
+        ruleSet.getInitial().setFreshness(96.0D);
+        ruleSet.getInitial().setSquadAvailable(5);
+        ruleSet.getInitial().setGuardActionPoint(2);
+        ruleSet.getFreshness().setThresholds(Arrays.asList(92, 80));
+        context.putBean(ruleSet);
+
+        keeper.init(context);
+
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        assertThat(red.getGoodFruit()).isEqualTo(88);
+        assertThat(red.getFreshness()).isEqualTo(96.0D);
+        assertThat(red.getSquadAvailable()).isEqualTo(5);
+        assertThat(red.getGuardActionPoint()).isEqualTo(2);
+        assertThat(red.getNextFreshnessThreshold()).isEqualTo(92);
+    }
+
+    @Test
+    void loadMapRejectsInvalidGridLength() {
+        GameStartMap map = simpleMap(1);
+        map.setData("5,0");
+
+        assertThatThrownBy(() -> new GenericGameMap().loadMap(map))
+                .isInstanceOf(GameException.class)
+                .hasMessageContaining("Map data length");
+    }
+
+    @Test
+    void loadMapRejectsUnknownEdgeEndpoint() {
+        GameStartMap map = simpleMap(1);
+        map.getEdges().get(0).setToNode("S99");
+
+        assertThatThrownBy(() -> new GenericGameMap().loadMap(map))
+                .isInstanceOf(GameException.class)
+                .hasMessageContaining("unknown node");
     }
 
     @Test
@@ -47,9 +202,10 @@ class LycheeGameRoleKeeperTest {
 
     @Test
     void freshnessCrossingThresholdTurnsGoodFruitToBadFruit() {
-        GameConfig config = defaultConfig();
-        config.getLychee().setMovingFreshnessLoss(11.0D);
-        GameContext context = createContext(config, simpleMap(2));
+        GameContext context = createContext(defaultConfig(), simpleMap(2));
+        LycheeRuleSet ruleSet = new LycheeRuleSet();
+        ruleSet.getRouteFreshnessLoss().put("DEFAULT_MOVE", 11.0D);
+        context.putBean(ruleSet);
         keeper.init(context);
 
         appendMove(context, 1, 1001, "S02");
@@ -64,6 +220,29 @@ class LycheeGameRoleKeeperTest {
     }
 
     @Test
+    void freshnessThresholdsComeFromRuleSetInOrder() {
+        GameContext context = createContext(defaultConfig(), simpleMap(2));
+        LycheeRuleSet ruleSet = new LycheeRuleSet();
+        ruleSet.getInitial().setGoodFruit(10);
+        ruleSet.getInitial().setFreshness(100.0D);
+        ruleSet.getFreshness().setThresholds(Arrays.asList(95, 90));
+        ruleSet.getRouteFreshnessLoss().put("DEFAULT_MOVE", 11.0D);
+        context.putBean(ruleSet);
+        keeper.init(context);
+
+        appendMove(context, 1, 1001, "S02");
+        appendMove(context, 1, 2002, "S02");
+        keeper.beforeAction(context);
+        keeper.action(context);
+
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        assertThat(red.getFreshness()).isEqualTo(89.0D);
+        assertThat(red.getGoodFruit()).isEqualTo(8);
+        assertThat(red.getBadFruit()).isEqualTo(2);
+        assertThat(red.getNextFreshnessThreshold()).isEqualTo(0);
+    }
+
+    @Test
     void deliverAtTerminalCalculatesBaseScore() {
         GameContext context = createContext(defaultConfig(), simpleMap(1));
         keeper.init(context);
@@ -74,6 +253,8 @@ class LycheeGameRoleKeeperTest {
         keeper.action(context);
         context.getRequiredBean(GameRoundManager.class).nextRound();
 
+        context.getRequiredBean(LycheeTeamState.class, 1001).setVerified(true);
+        context.getRequiredBean(LycheeTeamState.class, 2002).setVerified(true);
         appendDeliver(context, 2, 1001);
         appendDeliver(context, 2, 2002);
         keeper.beforeAction(context);
@@ -85,6 +266,109 @@ class LycheeGameRoleKeeperTest {
         assertThat(red.getScoreDetail().getGoodFruit()).isEqualTo(220);
         assertThat(red.getScoreDetail().getFreshness()).isEqualTo(218);
         assertThat(red.getTotalScore()).isEqualTo(877);
+    }
+
+    @Test
+    void deliverScoreUsesScoringRulesFromRuleSet() {
+        GameContext context = createContext(defaultConfig(), simpleMap(1));
+        LycheeRuleSet ruleSet = new LycheeRuleSet();
+        ruleSet.getInitial().setGoodFruit(100);
+        ruleSet.getInitial().setFreshness(100.0D);
+        ruleSet.getScoring().setDeliveryScore(100);
+        ruleSet.getScoring().setGoodFruitScore(50);
+        ruleSet.getScoring().setFreshnessScore(25);
+        ruleSet.getScoring().setTimeScore(10);
+        context.putBean(ruleSet);
+        keeper.init(context);
+
+        appendMove(context, 1, 1001, "S02");
+        appendMove(context, 1, 2002, "S02");
+        keeper.beforeAction(context);
+        keeper.action(context);
+        context.getRequiredBean(GameRoundManager.class).nextRound();
+
+        context.getRequiredBean(LycheeTeamState.class, 1001).setVerified(true);
+        context.getRequiredBean(LycheeTeamState.class, 2002).setVerified(true);
+        appendDeliver(context, 2, 1001);
+        appendDeliver(context, 2, 2002);
+        keeper.beforeAction(context);
+        keeper.action(context);
+
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        assertThat(red.getScoreDetail().getDelivery()).isEqualTo(100);
+        assertThat(red.getScoreDetail().getGoodFruit()).isEqualTo(50);
+        assertThat(red.getScoreDetail().getFreshness()).isEqualTo(25);
+        assertThat(red.getScoreDetail().getTime()).isEqualTo(9);
+        assertThat(red.getTotalScore()).isEqualTo(184);
+    }
+
+    @Test
+    void deliverRequiresGateVerificationBeforeTerminalDelivery() {
+        GameConfig config = defaultConfig();
+        GameContext context = createContext(config, gateMap());
+        context.putBean(ruleSetWithGateVerifyRound(2));
+        keeper.init(context);
+
+        appendMove(context, 1, 1001, "S14");
+        appendMove(context, 1, 2002, "S14");
+        keeper.beforeAction(context);
+        keeper.action(context);
+        context.getRequiredBean(GameRoundManager.class).nextRound();
+
+        appendMove(context, 2, 1001, "S15");
+        appendMove(context, 2, 2002, "S15");
+        keeper.beforeAction(context);
+        keeper.action(context);
+        context.getRequiredBean(GameRoundManager.class).nextRound();
+
+        appendDeliver(context, 3, 1001);
+        appendDeliver(context, 3, 2002);
+        keeper.beforeAction(context);
+        keeper.action(context);
+
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        assertThat(red.isDelivered()).isFalse();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("INVALID_ACTION");
+                    assertThat(event.getPayload()).containsEntry("errorCode", "DELIVER_NOT_VERIFIED");
+                });
+        context.getRequiredBean(GameRoundManager.class).nextRound();
+
+        appendMove(context, 4, 1001, "S14");
+        appendMove(context, 4, 2002, "S14");
+        keeper.beforeAction(context);
+        keeper.action(context);
+        context.getRequiredBean(GameRoundManager.class).nextRound();
+
+        appendVerifyGate(context, 5, 1001);
+        appendWait(context, 5, 2002);
+        keeper.beforeAction(context);
+        keeper.action(context);
+        assertThat(red.isVerified()).isFalse();
+        assertThat(red.getState()).isEqualTo("VERIFYING");
+        context.getRequiredBean(GameRoundManager.class).nextRound();
+
+        appendWait(context, 6, 1001);
+        appendWait(context, 6, 2002);
+        keeper.beforeAction(context);
+        keeper.action(context);
+        assertThat(red.isVerified()).isTrue();
+        assertThat(red.getState()).isEqualTo("IDLE");
+        context.getRequiredBean(GameRoundManager.class).nextRound();
+
+        appendMove(context, 7, 1001, "S15");
+        appendMove(context, 7, 2002, "S15");
+        keeper.beforeAction(context);
+        keeper.action(context);
+        context.getRequiredBean(GameRoundManager.class).nextRound();
+
+        appendDeliver(context, 8, 1001);
+        appendDeliver(context, 8, 2002);
+        keeper.beforeAction(context);
+        keeper.action(context);
+
+        assertThat(red.isDelivered()).isTrue();
     }
 
     private GameContext createContext(GameConfig config, GameStartMap map) {
@@ -151,6 +435,59 @@ class LycheeGameRoleKeeperTest {
         return map;
     }
 
+    private LycheeRuleSet ruleSetWithGateVerifyRound(int gateVerifyRound) {
+        LycheeRuleSet ruleSet = new LycheeRuleSet();
+        ruleSet.getProcess().setVerifyGateRound(gateVerifyRound);
+        ruleSet.getRouteFreshnessLoss().put("WAITING", 0.2D);
+        return ruleSet;
+    }
+
+    private GameStartMap gateMap() {
+        GameStartMap map = new GameStartMap();
+        map.setMaxX(3);
+        map.setMaxY(1);
+        map.setData("5,0,6");
+
+        GameMapNode start = new GameMapNode();
+        start.setNodeId("S01");
+        start.setName("start");
+        start.setX(0);
+        start.setY(0);
+        start.setStart(true);
+
+        GameMapNode gate = new GameMapNode();
+        gate.setNodeId("S14");
+        gate.setName("gate");
+        gate.setX(1);
+        gate.setY(0);
+        gate.setNodeType("GATE");
+
+        GameMapNode terminal = new GameMapNode();
+        terminal.setNodeId("S15");
+        terminal.setName("terminal");
+        terminal.setX(2);
+        terminal.setY(0);
+        terminal.setTerminal(true);
+        terminal.setNodeType("PALACE");
+        map.setNodes(java.util.Arrays.asList(start, gate, terminal));
+
+        GameMapEdge startToGate = new GameMapEdge();
+        startToGate.setEdgeId("E01");
+        startToGate.setFromNode("S01");
+        startToGate.setToNode("S14");
+        startToGate.setDistance(1);
+        startToGate.setBidirectional(true);
+
+        GameMapEdge gateToTerminal = new GameMapEdge();
+        gateToTerminal.setEdgeId("E02");
+        gateToTerminal.setFromNode("S14");
+        gateToTerminal.setToNode("S15");
+        gateToTerminal.setDistance(1);
+        gateToTerminal.setBidirectional(true);
+        map.setEdges(java.util.Arrays.asList(startToGate, gateToTerminal));
+        return map;
+    }
+
     private void appendMove(GameContext context, int round, int playerId, String targetNodeId) {
         GameActions actions = new GameActions();
         actions.setRound(round);
@@ -167,6 +504,25 @@ class LycheeGameRoleKeeperTest {
         actions.setRound(round);
         actions.setPlayerId(playerId);
         actions.getActions().add(RoleAction.builder().action(ActionType.DELIVER).build());
+        context.getRequiredBean(GameRoundManager.class).appendActions(actions);
+    }
+
+    private void appendVerifyGate(GameContext context, int round, int playerId) {
+        GameActions actions = new GameActions();
+        actions.setRound(round);
+        actions.setPlayerId(playerId);
+        actions.getActions().add(RoleAction.builder()
+                .action(ActionType.VERIFY_GATE)
+                .targetNodeId("S14")
+                .build());
+        context.getRequiredBean(GameRoundManager.class).appendActions(actions);
+    }
+
+    private void appendWait(GameContext context, int round, int playerId) {
+        GameActions actions = new GameActions();
+        actions.setRound(round);
+        actions.setPlayerId(playerId);
+        actions.getActions().add(RoleAction.builder().action(ActionType.WAIT).build());
         context.getRequiredBean(GameRoundManager.class).appendActions(actions);
     }
 }

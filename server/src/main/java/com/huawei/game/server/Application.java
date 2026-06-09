@@ -17,6 +17,8 @@ import java.io.IOException;
 
 @Slf4j
 public class Application {
+    static final String DEFAULT_REPLAY_FILE_PATH = "./reply.txt";
+
     public static void main(String[] args) throws ParseException, IOException {
         Options options = new Options();
         options.addOption(Option.builder().option("h").required(false).hasArg(true).desc("Socket listen host").build());
@@ -49,19 +51,16 @@ public class Application {
         int port = Integer.parseInt(cmd.getOptionValue("p", "30000"));
         log.info("game port: {}", port);
 
-        String roundMaxTimeout = cmd.getOptionValue("a", "500");
+        String roundMaxTimeout = cmd.getOptionValue("a", "1000");
         System.setProperty("game.runtimeSettings.roundMaxTimeout", roundMaxTimeout);
         log.info("game roundMaxTimeout: {}", roundMaxTimeout);
 
-        String replayFilePath = cmd.getOptionValue("r", "./replay.txt");
+        String replayFilePath = cmd.getOptionValue("r", DEFAULT_REPLAY_FILE_PATH);
         System.setProperty("game.output.replayFilePath", replayFilePath);
         log.info("game replayFilePath: {}", replayFilePath);
 
-        String playerNum = cmd.getOptionValue("n", "2");
+        String playerNum = requireTwoPlayers(cmd.getOptionValue("n", "2"));
         System.setProperty("game.player.number", playerNum);
-        if (!"1".equals(playerNum) && !"2".equals(playerNum)) {
-            log.error("error parameter -n : {}", playerNum);
-        }
         log.info("game playerNum: {}", playerNum);
 
         String maxTimeoutRound = cmd.getOptionValue("e", "10");
@@ -72,7 +71,7 @@ public class Application {
         System.setProperty("game.runtimeSettings.maxRegisterTimeout", maxRegisterTimeout);
         log.info("game maxRegisterTimeout: {}", maxRegisterTimeout);
 
-        String maxReadyTimeout = cmd.getOptionValue("d", "500");
+        String maxReadyTimeout = cmd.getOptionValue("d", "30000");
         System.setProperty("game.runtimeSettings.maxReadyTimeout", maxReadyTimeout);
         log.info("game maxReadyTimeout: {}", maxReadyTimeout);
 
@@ -87,15 +86,6 @@ public class Application {
         String logLevel = cmd.getOptionValue("l", "INFO");
         log.info("game log level: {}", logLevel);
         Configurator.setAllLevels(LogManager.getRootLogger().getName(), Level.toLevel(logLevel));
-//        调试模式，先关闭
-//        if (Boolean.parseBoolean(System.getProperty("game.debugWithoutPlayers"))) {
-//            GameClient redClient = GameClient.connect(ip, port).withPlayer(1111, "Player_1", "1.0");
-//            redClient.start();
-//            GameClient blueClient = GameClient.connect(ip, port)
-//                    .withPlayer(Director.COMPUTER_PLAYER_ID, "Player_2", "1.0");
-//            blueClient.start();
-//        }
-
         boolean deleteStatus = new File(replayFilePath).delete();
         log.info("application start. deleteStatus : {}", deleteStatus);
         File parentFile = new File(replayFilePath).getParentFile();
@@ -111,5 +101,12 @@ public class Application {
         GameRecorder.INSTANCE.setGameInitiateTime(System.currentTimeMillis());
         Director.INSTANCE.initInitiateTimer();
         GameServer.listen(ip, port).start();
+    }
+
+    static String requireTwoPlayers(String playerNum) {
+        if (!"2".equals(playerNum)) {
+            throw new IllegalArgumentException("Lychee arena server supports exactly 2 players per match.");
+        }
+        return playerNum;
     }
 }

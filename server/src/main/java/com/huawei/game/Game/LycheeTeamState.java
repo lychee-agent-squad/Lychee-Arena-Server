@@ -3,6 +3,13 @@ package com.huawei.game.Game;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
 /**
  * 荔枝争运战第一版队伍运行态。
  */
@@ -25,6 +32,8 @@ public class LycheeTeamState {
 
     private String routeEdgeId;
 
+    private String routeType;
+
     private int moveProgressRound;
 
     private int currentEdgeCost;
@@ -43,9 +52,65 @@ public class LycheeTeamState {
 
     private boolean delivered;
 
+    private boolean retired;
+
     private int deliverRound;
 
     private int totalScore;
 
+    private int taskScore;
+
+    private int bountyScore;
+
     private LycheeScoreDetail scoreDetail = new LycheeScoreDetail();
+
+    private int illegalActionCount;
+
+    private int illegalPenaltyScore;
+
+    private int postDeliverPenaltyScore;
+
+    private int penaltyScore;
+
+    private int missingActionRounds;
+
+    private int retiredRound;
+
+    private String currentProcessType;
+
+    private String processTargetNodeId;
+
+    private int processRemainingRound;
+
+    private int processTotalRound;
+
+    private String processResourceType;
+
+    private String processTaskId;
+
+    private int processDefense;
+
+    private String forcedPassReadyNodeId;
+
+    private String lastForcedPassNodeId;
+
+    private int frozenGoodFruit;
+
+    private int squadAvailable = 8;
+
+    private int squadInFlight;
+
+    private int guardActionPoint = 4;
+
+    private boolean rushTacticUsed;
+
+    private int rushTacticUsedCount;
+
+    private boolean breakOrderReady;
+
+    private Map<String, Integer> resources = new LinkedHashMap<>();
+
+    private List<LycheeBuffState> buffs = new ArrayList<>();
+
+    private Set<String> scoutedNodeIds = new HashSet<>();
 }

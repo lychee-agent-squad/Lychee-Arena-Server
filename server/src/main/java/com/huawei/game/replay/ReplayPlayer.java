@@ -45,11 +45,21 @@ public class ReplayPlayer {
 
     private boolean delivered;
 
+    private boolean retired;
+
     private int deliverRound;
 
     private int totalScore;
 
+    private int taskScore;
+
+    private int bountyScore;
+
     private Object scoreDetail;
+
+    private int penaltyScore;
+
+    private boolean breakOrderReady;
 
     private int totalKilled;
 

@@ -1,0 +1,803 @@
+package com.huawei.game.server;
+
+import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONObject;
+import com.huawei.game.Game.CampType;
+import com.huawei.game.Game.GameBattlefield;
+import com.huawei.game.Game.GameContext;
+import com.huawei.game.Game.GameMapEdge;
+import com.huawei.game.Game.GameMapNode;
+import com.huawei.game.Game.GamePlayerMetadata;
+import com.huawei.game.Game.GameRoundManager;
+import com.huawei.game.Game.GameOverPlayer;
+import com.huawei.game.Game.GameStart;
+import com.huawei.game.Game.GameStartMap;
+import com.huawei.game.Game.LycheeBountyState;
+import com.huawei.game.Game.LycheeContestState;
+import com.huawei.game.Game.LycheeMatchState;
+import com.huawei.game.Game.LycheeNodeState;
+import com.huawei.game.Game.LycheeReplayEvent;
+import com.huawei.game.Game.LycheeRoundEvents;
+import com.huawei.game.Game.LycheeScoreDetail;
+import com.huawei.game.Game.LycheeTaskState;
+import com.huawei.game.Game.LycheeTeamState;
+import com.huawei.game.Game.LycheeWeatherEvent;
+import com.huawei.game.action.ActionType;
+import com.huawei.game.action.RoleAction;
+import com.huawei.game.config.GameConfig;
+import com.huawei.game.config.GameMapLoader;
+import com.huawei.game.config.LycheeRuleSet;
+import com.huawei.game.config.RuntimeSettings;
+import com.huawei.game.message.GameOverMessage;
+import com.huawei.game.message.inquire.GameInquire;
+import com.huawei.game.message.inquire.PlayerInquire;
+import com.huawei.game.model.GameActions;
+import com.huawei.game.replay.ReplayMachine;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.lang.reflect.Method;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Collections;
+import java.util.HashMap;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class DirectorInquireProjectionTest {
+    @Test
+    void realtimeStartHidesConfiguredResourcesAndTaskTemplates() throws Exception {
+        Director director = Director.INSTANCE;
+        GameContext context = director.getGameContext();
+        context.clear();
+
+        GameConfig config = new GameConfig();
+        config.setSeedHash("sha256_visible_only");
+        context.putBean(config);
+        context.putBean(new GameBattlefield());
+        context.putBean(new GameRoundManager());
+        GamePlayerMetadata red = new GamePlayerMetadata(1001);
+        red.setPlayerName("red");
+        GamePlayerMetadata blue = new GamePlayerMetadata(2002);
+        blue.setPlayerName("blue");
+        context.putBean(red.getPlayerId(), red);
+        context.putBean(blue.getPlayerId(), blue);
+
+        Method startGameMethod = Director.class.getDeclaredMethod("startGame");
+        startGameMethod.setAccessible(true);
+        GameStart start = (GameStart) startGameMethod.invoke(director);
+
+        assertThat(start.getSeedHash()).isEqualTo("sha256_visible_only");
+        assertThat(start.getResources()).isEmpty();
+        assertThat(start.getTaskTemplates()).isEmpty();
+    }
+
+    @Test
+    void inquireContainsProtocolMetadataEventsActionResultsAndProcessFields() throws Exception {
+        Director director = Director.INSTANCE;
+        GameContext context = director.getGameContext();
+        context.clear();
+
+        GameConfig config = new GameConfig();
+        config.setMatchId("match_projection");
+        config.setRulesVersion("4.1-test");
+        RuntimeSettings runtimeSettings = new RuntimeSettings();
+        runtimeSettings.setMaxTime(600);
+        config.setRuntimeSettings(runtimeSettings);
+        context.putBean(config);
+        context.putBean(new GameBattlefield());
+        context.putBean(new GameRoundManager());
+
+        GameBattlefield battlefield = context.getRequiredBean(GameBattlefield.class);
+        battlefield.getGameMap().loadMap(map());
+
+        GamePlayerMetadata metadata = new GamePlayerMetadata(1001);
+        metadata.setPlayerName("red");
+        metadata.setCamp(CampType.RED);
+        metadata.setOnline(true);
+        context.putBean(metadata.getPlayerId(), metadata);
+        battlefield.setGamePlayers(new HashMap<Integer, GamePlayerMetadata>() {{
+            put(metadata.getPlayerId(), metadata);
+        }});
+
+        LycheeTeamState state = new LycheeTeamState();
+        state.setPlayerId(1001);
+        state.setPlayerName("red");
+        state.setCamp(CampType.RED);
+        state.setCurrentNodeId("S14");
+        state.setCurrentProcessType("VERIFY_GATE");
+        state.setProcessTargetNodeId("S14");
+        state.setProcessRemainingRound(3);
+        state.setProcessTotalRound(6);
+        state.setFrozenGoodFruit(5);
+        context.putBean(state.getPlayerId(), state);
+
+        GameActions actions = new GameActions();
+        actions.setRound(7);
+        actions.setPlayerId(1001);
+        actions.getActions().add(RoleAction.builder().action(ActionType.DELIVER).build());
+        GameRoundManager roundManager = context.getRequiredBean(GameRoundManager.class);
+        roundManager.appendActions(actions);
+
+        LycheeRoundEvents events = new LycheeRoundEvents();
+        events.add(LycheeReplayEvent.of(7, "INVALID_ACTION", 1)
+                .put("playerId", 1001)
+                .put("errorCode", "DELIVER_NOT_VERIFIED"));
+        context.putBean(events);
+
+        Method inquireMethod = Director.class.getDeclaredMethod("inquire", int.class);
+        inquireMethod.setAccessible(true);
+        GameInquire inquire = (GameInquire) inquireMethod.invoke(director, 8);
+
+        assertThat(inquire.getMatchId()).isEqualTo("match_projection");
+        assertThat(inquire.getRulesVersion()).isEqualTo("4.1-test");
+        assertThat(inquire.getRound()).isEqualTo(8);
+        assertThat(inquire.getTick()).isEqualTo(7);
+        assertThat(inquire.getPhase()).isEqualTo("NORMAL");
+        assertThat(inquire.getNodes()).hasSize(3);
+        assertThat(inquire.getEdges()).hasSize(2);
+        assertThat(inquire.getEvents()).extracting(LycheeReplayEvent::getType).containsExactly("INVALID_ACTION");
+        assertThat(inquire.getActionResults()).hasSize(1);
+        assertThat(inquire.getActionResults().get(0).isAccepted()).isFalse();
+        assertThat(inquire.getActionResults().get(0).getAction()).isEqualTo("DELIVER");
+        assertThat(inquire.getActionResults().get(0).getErrorCode()).isEqualTo("DELIVER_NOT_VERIFIED");
+
+        PlayerInquire player = inquire.getPlayers().get(0);
+        assertThat(player.getCurrentProcess().getType()).isEqualTo("VERIFY_GATE");
+        assertThat(player.getCurrentProcess().getRemainingRound()).isEqualTo(3);
+        assertThat(player.getFrozenGoodFruit()).isEqualTo(5);
+        assertThat(player.getSquadAvailable()).isEqualTo(8);
+        assertThat(player.getGuardActionPoint()).isEqualTo(4);
+    }
+
+    @Test
+    void actionResultsOnlyUseInvalidEventsFromSettledRound() throws Exception {
+        Director director = Director.INSTANCE;
+        GameContext context = director.getGameContext();
+        context.clear();
+
+        GameConfig config = new GameConfig();
+        config.setMatchId("match_action_result_round");
+        context.putBean(config);
+        context.putBean(new GameBattlefield());
+        context.putBean(new GameRoundManager());
+        context.getRequiredBean(GameBattlefield.class).getGameMap().loadMap(map());
+
+        GamePlayerMetadata metadata = new GamePlayerMetadata(1001);
+        metadata.setPlayerName("red");
+        metadata.setCamp(CampType.RED);
+        metadata.setOnline(true);
+        context.putBean(metadata.getPlayerId(), metadata);
+        context.getRequiredBean(GameBattlefield.class).setGamePlayers(new HashMap<Integer, GamePlayerMetadata>() {{
+            put(metadata.getPlayerId(), metadata);
+        }});
+        LycheeTeamState state = new LycheeTeamState();
+        state.setPlayerId(1001);
+        state.setCamp(CampType.RED);
+        state.setCurrentNodeId("S01");
+        context.putBean(state.getPlayerId(), state);
+
+        GameRoundManager roundManager = context.getRequiredBean(GameRoundManager.class);
+        GameActions badRound = new GameActions();
+        badRound.setRound(1);
+        badRound.setPlayerId(1001);
+        badRound.getActions().add(RoleAction.builder().action(ActionType.DELIVER).build());
+        roundManager.appendActions(badRound);
+        GameActions goodRound = new GameActions();
+        goodRound.setRound(2);
+        goodRound.setPlayerId(1001);
+        goodRound.getActions().add(RoleAction.builder().action(ActionType.WAIT).build());
+        roundManager.appendActions(goodRound);
+
+        LycheeRoundEvents events = new LycheeRoundEvents();
+        events.add(LycheeReplayEvent.of(1, "INVALID_ACTION", 1)
+                .put("playerId", 1001)
+                .put("errorCode", "DELIVER_NOT_VERIFIED"));
+        context.putBean(events);
+
+        Method inquireMethod = Director.class.getDeclaredMethod("inquire", int.class);
+        inquireMethod.setAccessible(true);
+        GameInquire inquire = (GameInquire) inquireMethod.invoke(director, 3);
+
+        assertThat(inquire.getActionResults()).hasSize(1);
+        assertThat(inquire.getActionResults().get(0).getRound()).isEqualTo(2);
+        assertThat(inquire.getActionResults().get(0).getAction()).isEqualTo("WAIT");
+        assertThat(inquire.getActionResults().get(0).isAccepted()).isTrue();
+    }
+
+    @Test
+    void replayStartContainsFullWeatherSchedule(@TempDir Path tempDir) throws Exception {
+        Director director = Director.INSTANCE;
+        GameContext context = director.getGameContext();
+        context.clear();
+
+        GameConfig config = new GameConfig();
+        config.setMatchId("match_replay_weather");
+        config.setSeed(123456789L);
+        config.setRulesVersion("4.1-test");
+        RuntimeSettings runtimeSettings = new RuntimeSettings();
+        runtimeSettings.setMaxTime(600);
+        config.setRuntimeSettings(runtimeSettings);
+        context.putBean(config);
+        context.putBean(new GameBattlefield());
+        context.putBean(new GameRoundManager());
+
+        LycheeWeatherEvent weather = new LycheeWeatherEvent();
+        weather.setWeatherId("W_TEST");
+        weather.setType("HOT");
+        weather.setStartRound(10);
+        weather.setDurationRound(20);
+        weather.setFreshnessMultiplier(1.5D);
+        LycheeMatchState matchState = new LycheeMatchState();
+        matchState.getWeatherEvents().add(weather);
+        context.putBean(matchState);
+
+        Path replayPath = tempDir.resolve("match.txt");
+        ReplayMachine.INSTANCE.setReplayFilePath(replayPath.toString());
+        ReplayMachine.INSTANCE.reset();
+
+        Method replayStartMethod = Director.class.getDeclaredMethod("replayStart", GameStart.class);
+        replayStartMethod.setAccessible(true);
+        replayStartMethod.invoke(director, new GameStart().playOnMap(map()));
+
+        JSONObject startFrame = JSON.parseObject(Files.readString(replayPath));
+        assertThat(startFrame.getLongValue("seed")).isEqualTo(123456789L);
+        assertThat(startFrame.getJSONArray("weatherEvents")).hasSize(1);
+        assertThat(startFrame.getJSONArray("weatherEvents").getJSONObject(0))
+                .containsEntry("weatherId", "W_TEST")
+                .containsEntry("type", "HOT")
+                .containsEntry("startRound", 10)
+                .containsEntry("durationRound", 20);
+    }
+
+    @Test
+    void replayStartMatchesUnityFullCoverageStartShape(@TempDir Path tempDir) throws Exception {
+        Director director = Director.INSTANCE;
+        GameContext context = director.getGameContext();
+        context.clear();
+
+        GameConfig config = new GameConfig();
+        config.setMatchId("match_unity_shape");
+        config.getMap().setPath("ui_map_config_unity_full_coverage_v2.json");
+        context.putBean(config);
+        context.putBean(new GameBattlefield());
+        context.putBean(new GameRoundManager());
+
+        LycheeWeatherEvent weather = new LycheeWeatherEvent();
+        weather.setWeatherId("W01");
+        weather.setType("HOT");
+        weather.setStartRound(100);
+        weather.setDurationRound(60);
+        LycheeMatchState matchState = new LycheeMatchState();
+        matchState.getWeatherEvents().add(weather);
+        context.putBean(matchState);
+
+        Path replayPath = tempDir.resolve("reply.txt");
+        ReplayMachine.INSTANCE.setReplayFilePath(replayPath.toString());
+        ReplayMachine.INSTANCE.reset();
+
+        Method replayStartMethod = Director.class.getDeclaredMethod("replayStart", GameStart.class);
+        replayStartMethod.setAccessible(true);
+        replayStartMethod.invoke(director, new GameStart().playOnMap(GameMapLoader.load(
+                Paths.get("ui_map_config_unity_full_coverage_v2.json").toAbsolutePath().toUri().toString())));
+
+        JSONObject startFrame = JSON.parseObject(Files.readString(replayPath));
+        assertThat(startFrame.getString("type")).isEqualTo("start");
+        assertThat(startFrame.getString("mapConfigFile")).isEqualTo("ui_map_config_unity_full_coverage_v2.json");
+        assertThat(startFrame.getJSONArray("nodes")).hasSize(15);
+        assertThat(startFrame.getJSONArray("edges")).hasSize(17);
+        assertThat(startFrame.getJSONArray("routePaths")).hasSize(17);
+        assertThat(startFrame.getJSONArray("weatherSchedule").getJSONObject(0))
+                .containsEntry("weatherId", "W01")
+                .containsEntry("type", "HOT")
+                .containsEntry("startRound", 100)
+                .containsEntry("durationRound", 60);
+    }
+
+    @Test
+    void replayRoundContainsAuthoritativeStateFields(@TempDir Path tempDir) throws Exception {
+        Director director = Director.INSTANCE;
+        GameContext context = director.getGameContext();
+        context.clear();
+
+        GameConfig config = new GameConfig();
+        config.setMatchId("match_replay_round");
+        context.putBean(config);
+        context.putBean(new GameRoundManager());
+        GameBattlefield battlefield = new GameBattlefield();
+        battlefield.getGameMap().loadMap(map());
+        context.putBean(battlefield);
+
+        LycheeMatchState matchState = new LycheeMatchState();
+        LycheeNodeState node = LycheeNodeState.fromNode(map().getNodes().get(1));
+        node.getResourceStock().put("ICE_BOX", 1);
+        matchState.getNodes().put(node.getNodeId(), node);
+        LycheeWeatherEvent weather = new LycheeWeatherEvent();
+        weather.setWeatherId("W_ACTIVE");
+        weather.setType("HOT");
+        weather.setStartRound(1);
+        weather.setDurationRound(10);
+        matchState.getWeatherEvents().add(weather);
+        LycheeTaskState task = new LycheeTaskState();
+        task.setTaskId("TASK_REPLAY");
+        task.setNodeId("S14");
+        matchState.getTasks().add(task);
+        LycheeBountyState bounty = new LycheeBountyState();
+        bounty.setBountyId("BOUNTY_REPLAY");
+        bounty.setRewardResourceType("ICE_BOX");
+        matchState.getBounties().add(bounty);
+        LycheeContestState contest = new LycheeContestState();
+        contest.setContestId("CONTEST_REPLAY");
+        contest.setContestType("RESOURCE");
+        matchState.getActiveContests().add(contest);
+        context.putBean(matchState);
+
+        LycheeRoundEvents events = new LycheeRoundEvents();
+        events.add(LycheeReplayEvent.of(1, "WAIT", 1));
+        context.putBean(events);
+
+        Path replayPath = tempDir.resolve("round.txt");
+        ReplayMachine.INSTANCE.setReplayFilePath(replayPath.toString());
+        ReplayMachine.INSTANCE.reset();
+
+        Method replayRoundMethod = Director.class.getDeclaredMethod("replayRound");
+        replayRoundMethod.setAccessible(true);
+        replayRoundMethod.invoke(director);
+
+        JSONObject roundFrame = JSON.parseObject(Files.readString(replayPath));
+        assertThat(roundFrame.getString("type")).isEqualTo("round");
+        assertThat(roundFrame.getJSONArray("nodes")).hasSize(1);
+        assertThat(roundFrame.getJSONObject("weather").getJSONArray("active")).hasSize(1);
+        assertThat(roundFrame.getJSONArray("tasks").getJSONObject(0)).containsEntry("taskId", "TASK_REPLAY");
+        assertThat(roundFrame.getJSONArray("bounties").getJSONObject(0)).containsEntry("rewardResourceType", "ICE_BOX");
+        assertThat(roundFrame.getJSONArray("contests").getJSONObject(0)).containsEntry("contestId", "CONTEST_REPLAY");
+    }
+
+    @Test
+    void debugReplayRoundContainsSubmittedActionsAndEvents(@TempDir Path tempDir) throws Exception {
+        Director director = Director.INSTANCE;
+        GameContext context = director.getGameContext();
+        context.clear();
+
+        GameConfig config = new GameConfig();
+        config.setMatchId("match_debug_round");
+        context.putBean(config);
+        GameRoundManager roundManager = new GameRoundManager();
+        context.putBean(roundManager);
+        GameBattlefield battlefield = new GameBattlefield();
+        battlefield.getGameMap().loadMap(map());
+        context.putBean(battlefield);
+        context.putBean(new LycheeMatchState());
+
+        GameActions actions = new GameActions();
+        actions.setPlayerId(1001);
+        actions.setRound(1);
+        actions.getActions().add(RoleAction.builder().action(ActionType.WAIT).build());
+        roundManager.appendActions(actions);
+
+        LycheeRoundEvents events = new LycheeRoundEvents();
+        events.add(LycheeReplayEvent.of(1, "WAIT", 1).put("playerId", 1001));
+        context.putBean(events);
+
+        Path publicReplayPath = tempDir.resolve("reply.txt");
+        Path debugReplayPath = tempDir.resolve("debug_reply.txt");
+        ReplayMachine.INSTANCE.setReplayFilePath(publicReplayPath.toString());
+        ReplayMachine.INSTANCE.setDebugReplayFilePath(debugReplayPath.toString());
+        ReplayMachine.INSTANCE.reset();
+
+        Method replayRoundMethod = Director.class.getDeclaredMethod("replayRound");
+        replayRoundMethod.setAccessible(true);
+        replayRoundMethod.invoke(director);
+
+        JSONObject debugFrame = JSON.parseObject(Files.readString(debugReplayPath));
+        assertThat(debugFrame.getString("type")).isEqualTo("debug_round");
+        assertThat(debugFrame.getJSONArray("actions").getJSONObject(0)).containsEntry("playerId", 1001);
+        assertThat(debugFrame.getJSONArray("events").getJSONObject(0)).containsEntry("type", "WAIT");
+    }
+
+    @Test
+    void inquireHidesResourceStockUntilViewerScoutsNode() throws Exception {
+        Director director = Director.INSTANCE;
+        GameContext context = director.getGameContext();
+        context.clear();
+
+        GameConfig config = new GameConfig();
+        config.setMatchId("match_hidden_resources");
+        context.putBean(config);
+        context.putBean(new GameBattlefield());
+        context.putBean(new GameRoundManager());
+        context.getRequiredBean(GameBattlefield.class).getGameMap().loadMap(map());
+
+        LycheeMatchState matchState = new LycheeMatchState();
+        LycheeNodeState resourceNode = LycheeNodeState.fromNode(map().getNodes().get(1));
+        resourceNode.setResourceVisible(false);
+        resourceNode.getResourceStock().put("ICE_BOX", 1);
+        matchState.getNodes().put(resourceNode.getNodeId(), resourceNode);
+        context.putBean(matchState);
+
+        LycheeTeamState red = new LycheeTeamState();
+        red.setPlayerId(1001);
+        red.setCamp(CampType.RED);
+        red.setCurrentNodeId("S01");
+        context.putBean(red.getPlayerId(), red);
+
+        Method inquireMethod = Director.class.getDeclaredMethod("inquire", int.class, Integer.class);
+        inquireMethod.setAccessible(true);
+        GameInquire hidden = (GameInquire) inquireMethod.invoke(director, 1, 1001);
+
+        LycheeNodeState hiddenNode = hidden.getNodes().stream()
+                .filter(node -> "S14".equals(node.getNodeId()))
+                .findFirst()
+                .orElseThrow(AssertionError::new);
+        assertThat(hiddenNode.isResourceVisible()).isFalse();
+        assertThat(hiddenNode.getResourceStock()).isNull();
+
+        red.getScoutedNodeIds().add("S14");
+        GameInquire revealed = (GameInquire) inquireMethod.invoke(director, 1, 1001);
+        LycheeNodeState revealedNode = revealed.getNodes().stream()
+                .filter(node -> "S14".equals(node.getNodeId()))
+                .findFirst()
+                .orElseThrow(AssertionError::new);
+        assertThat(revealedNode.isResourceVisible()).isTrue();
+        assertThat(revealedNode.getResourceStock()).containsEntry("ICE_BOX", 1);
+    }
+
+    @Test
+    void inquireHidesActiveBountyRewardResourceUntilCompleted() throws Exception {
+        Director director = Director.INSTANCE;
+        GameContext context = director.getGameContext();
+        context.clear();
+
+        GameConfig config = new GameConfig();
+        config.setMatchId("match_hidden_bounty");
+        context.putBean(config);
+        context.putBean(new GameBattlefield());
+        context.putBean(new GameRoundManager());
+        context.getRequiredBean(GameBattlefield.class).getGameMap().loadMap(map());
+
+        LycheeBountyState bounty = new LycheeBountyState();
+        bounty.setBountyId("B_SECRET");
+        bounty.setBountyType("KEY_BOUNTY");
+        bounty.setNodeId("S14");
+        bounty.setOwnerTeamId("RED");
+        bounty.setTriggerReason("KEY_PASS_COMBAT");
+        bounty.setRewardScore(15);
+        bounty.setRewardResourceType("ICE_BOX");
+        LycheeMatchState matchState = new LycheeMatchState();
+        matchState.getBounties().add(bounty);
+        context.putBean(matchState);
+
+        Method inquireMethod = Director.class.getDeclaredMethod("inquire", int.class, Integer.class);
+        inquireMethod.setAccessible(true);
+        GameInquire hidden = (GameInquire) inquireMethod.invoke(director, 1, 1001);
+
+        assertThat(hidden.getBounties()).hasSize(1);
+        assertThat(hidden.getBounties().get(0).getRewardResourceType()).isNull();
+        assertThat(matchState.getBounties().get(0).getRewardResourceType()).isEqualTo("ICE_BOX");
+
+        bounty.setActive(false);
+        bounty.setCompleted(true);
+        GameInquire revealed = (GameInquire) inquireMethod.invoke(director, 1, 1001);
+
+        assertThat(revealed.getBounties().get(0).getRewardResourceType()).isEqualTo("ICE_BOX");
+    }
+
+    @Test
+    void inquireHidesBountyCreateRewardResourceInRealtimeEvents() throws Exception {
+        Director director = Director.INSTANCE;
+        GameContext context = director.getGameContext();
+        context.clear();
+
+        GameConfig config = new GameConfig();
+        config.setMatchId("match_hidden_bounty_event");
+        context.putBean(config);
+        context.putBean(new GameBattlefield());
+        context.putBean(new GameRoundManager());
+        context.getRequiredBean(GameBattlefield.class).getGameMap().loadMap(map());
+
+        LycheeRoundEvents events = new LycheeRoundEvents();
+        events.add(LycheeReplayEvent.of(1, "BOUNTY_CREATE", 1)
+                .put("bountyId", "B_SECRET")
+                .put("rewardResourceType", "ICE_BOX")
+                .put("rewardScore", 15));
+        context.putBean(events);
+
+        Method inquireMethod = Director.class.getDeclaredMethod("inquire", int.class, Integer.class);
+        inquireMethod.setAccessible(true);
+        GameInquire inquire = (GameInquire) inquireMethod.invoke(director, 2, 1001);
+
+        assertThat(inquire.getEvents()).hasSize(1);
+        assertThat(inquire.getEvents().get(0).getPayload()).doesNotContainKey("rewardResourceType");
+        assertThat(events.getEvents().get(0).getPayload()).containsEntry("rewardResourceType", "ICE_BOX");
+    }
+
+    @Test
+    void inquirePhaseUsesRushForceRoundFromRuleSet() throws Exception {
+        Director director = Director.INSTANCE;
+        GameContext context = director.getGameContext();
+        context.clear();
+
+        GameConfig config = new GameConfig();
+        config.setMatchId("match_phase");
+        context.putBean(config);
+        context.putBean(new GameBattlefield());
+        context.putBean(new GameRoundManager());
+        context.getRequiredBean(GameBattlefield.class).getGameMap().loadMap(map());
+
+        LycheeRuleSet ruleSet = new LycheeRuleSet();
+        ruleSet.getRush().getTrigger().setMinRound(8);
+        ruleSet.getRush().getTrigger().setForceRound(8);
+        context.putBean(ruleSet);
+
+        Method inquireMethod = Director.class.getDeclaredMethod("inquire", int.class);
+        inquireMethod.setAccessible(true);
+        GameInquire beforeRush = (GameInquire) inquireMethod.invoke(director, 7);
+        GameInquire rush = (GameInquire) inquireMethod.invoke(director, 8);
+
+        assertThat(beforeRush.getPhase()).isEqualTo("NORMAL");
+        assertThat(rush.getPhase()).isEqualTo("RUSH");
+    }
+
+    @Test
+    void inquirePhaseUsesRushGateDistanceTrigger() throws Exception {
+        Director director = Director.INSTANCE;
+        GameContext context = director.getGameContext();
+        context.clear();
+
+        GameConfig config = new GameConfig();
+        config.setMatchId("match_phase_distance");
+        context.putBean(config);
+        context.putBean(new GameBattlefield());
+        context.putBean(new GameRoundManager());
+        context.getRequiredBean(GameBattlefield.class).getGameMap().loadMap(map());
+
+        LycheeRuleSet ruleSet = new LycheeRuleSet();
+        ruleSet.getRush().getTrigger().setMinRound(10);
+        ruleSet.getRush().getTrigger().setForceRound(50);
+        ruleSet.getRush().getTrigger().setGateNodeId("S14");
+        ruleSet.getRush().getTrigger().setGateChebyshevDistance(1);
+        context.putBean(ruleSet);
+
+        LycheeTeamState state = new LycheeTeamState();
+        state.setPlayerId(1001);
+        state.setCamp(CampType.RED);
+        state.setCurrentNodeId("S15");
+        context.putBean(state.getPlayerId(), state);
+
+        Method inquireMethod = Director.class.getDeclaredMethod("inquire", int.class);
+        inquireMethod.setAccessible(true);
+        GameInquire rush = (GameInquire) inquireMethod.invoke(director, 10);
+
+        assertThat(rush.getPhase()).isEqualTo("RUSH");
+    }
+
+    @Test
+    void inquirePhaseSkipsExcludedRushTriggerNodesUntilForceRound() throws Exception {
+        Director director = Director.INSTANCE;
+        GameContext context = director.getGameContext();
+        context.clear();
+
+        GameConfig config = new GameConfig();
+        config.setMatchId("match_phase_excluded");
+        context.putBean(config);
+        context.putBean(new GameBattlefield());
+        context.putBean(new GameRoundManager());
+        context.getRequiredBean(GameBattlefield.class).getGameMap().loadMap(map());
+
+        LycheeRuleSet ruleSet = new LycheeRuleSet();
+        ruleSet.getRush().getTrigger().setMinRound(10);
+        ruleSet.getRush().getTrigger().setForceRound(12);
+        ruleSet.getRush().getTrigger().setGateNodeId("S14");
+        ruleSet.getRush().getTrigger().setGateChebyshevDistance(1);
+        ruleSet.getRush().getTrigger().getExcludedTriggerNodeIds().add("S15");
+        context.putBean(ruleSet);
+
+        LycheeTeamState state = new LycheeTeamState();
+        state.setPlayerId(1001);
+        state.setCamp(CampType.RED);
+        state.setCurrentNodeId("S15");
+        context.putBean(state.getPlayerId(), state);
+
+        Method inquireMethod = Director.class.getDeclaredMethod("inquire", int.class);
+        inquireMethod.setAccessible(true);
+        GameInquire beforeForce = (GameInquire) inquireMethod.invoke(director, 11);
+        GameInquire forced = (GameInquire) inquireMethod.invoke(director, 12);
+
+        assertThat(beforeForce.getPhase()).isEqualTo("NORMAL");
+        assertThat(forced.getPhase()).isEqualTo("RUSH");
+    }
+
+    @Test
+    void inquirePhaseUsesRemainingDeliveryRoundTrigger() throws Exception {
+        Director director = Director.INSTANCE;
+        GameContext context = director.getGameContext();
+        context.clear();
+
+        GameConfig config = new GameConfig();
+        config.setMatchId("match_phase_deadline");
+        RuntimeSettings runtimeSettings = new RuntimeSettings();
+        runtimeSettings.setMaxGameRound(100);
+        config.setRuntimeSettings(runtimeSettings);
+        context.putBean(config);
+        context.putBean(new GameBattlefield());
+        context.putBean(new GameRoundManager());
+        context.getRequiredBean(GameBattlefield.class).getGameMap().loadMap(map());
+
+        LycheeRuleSet ruleSet = new LycheeRuleSet();
+        ruleSet.getRush().getTrigger().setMinRound(95);
+        ruleSet.getRush().getTrigger().setForceRound(200);
+        ruleSet.getRush().getTrigger().setRemainingDeliveryRound(5);
+        context.putBean(ruleSet);
+        LycheeTeamState state = new LycheeTeamState();
+        state.setPlayerId(1001);
+        state.setCamp(CampType.RED);
+        state.setCurrentNodeId("S01");
+        context.putBean(state.getPlayerId(), state);
+
+        Method inquireMethod = Director.class.getDeclaredMethod("inquire", int.class);
+        inquireMethod.setAccessible(true);
+        GameInquire beforeDeadline = (GameInquire) inquireMethod.invoke(director, 94);
+        GameInquire deadline = (GameInquire) inquireMethod.invoke(director, 95);
+
+        assertThat(beforeDeadline.getPhase()).isEqualTo("NORMAL");
+        assertThat(deadline.getPhase()).isEqualTo("RUSH");
+    }
+
+    @Test
+    void gameOverCapsTaskScoreForUndeliveredPlayersFromRuleSet() {
+        Director director = Director.INSTANCE;
+        GameContext context = director.getGameContext();
+        context.clear();
+
+        GameConfig config = new GameConfig();
+        config.setMatchId("match_unfinished_score");
+        context.putBean(config);
+        context.putBean(new GameRoundManager());
+        context.putBean(new GameBattlefield());
+
+        GamePlayerMetadata metadata = new GamePlayerMetadata(1001);
+        metadata.setPlayerName("red");
+        metadata.setCamp(CampType.RED);
+        metadata.setOnline(true);
+        context.putBean(metadata.getPlayerId(), metadata);
+        context.getRequiredBean(GameBattlefield.class).setGamePlayers(new HashMap<Integer, GamePlayerMetadata>() {{
+            put(metadata.getPlayerId(), metadata);
+        }});
+
+        LycheeRuleSet ruleSet = new LycheeRuleSet();
+        ruleSet.getScoring().setUnfinishedTaskScoreCap(40);
+        context.putBean(ruleSet);
+
+        LycheeTeamState state = new LycheeTeamState();
+        state.setPlayerId(1001);
+        state.setPlayerName("red");
+        state.setCamp(CampType.RED);
+        state.setTaskScore(95);
+        state.setPenaltyScore(5);
+        context.putBean(state.getPlayerId(), state);
+
+        GameOverMessage message = director.gameOverMessage();
+        GameOverPlayer player = message.getMsg_data().getPlayers().get(0);
+        LycheeScoreDetail scoreDetail = (LycheeScoreDetail) player.getScoreDetail();
+
+        assertThat(scoreDetail.getDelivery()).isZero();
+        assertThat(scoreDetail.getGoodFruit()).isZero();
+        assertThat(scoreDetail.getFreshness()).isZero();
+        assertThat(scoreDetail.getTime()).isZero();
+        assertThat(scoreDetail.getTasks()).isEqualTo(40);
+        assertThat(scoreDetail.getTotal()).isEqualTo(35);
+        assertThat(player.getTotalScore()).isEqualTo(35);
+    }
+
+    @Test
+    void replayOverContainsWinnerPlayersAndScoreDetail(@TempDir Path tempDir) throws Exception {
+        Director director = Director.INSTANCE;
+        GameContext context = director.getGameContext();
+        context.clear();
+
+        GameConfig config = new GameConfig();
+        config.setMatchId("match_replay_over");
+        context.putBean(config);
+        context.putBean(new GameRoundManager());
+        context.putBean(new LycheeRuleSet());
+
+        GameBattlefield battlefield = new GameBattlefield();
+        GamePlayerMetadata red = new GamePlayerMetadata(1001);
+        red.setPlayerName("red");
+        red.setCamp(CampType.RED);
+        GamePlayerMetadata blue = new GamePlayerMetadata(2002);
+        blue.setPlayerName("blue");
+        blue.setCamp(CampType.BLUE);
+        battlefield.setGamePlayers(new HashMap<Integer, GamePlayerMetadata>() {{
+            put(red.getPlayerId(), red);
+            put(blue.getPlayerId(), blue);
+        }});
+        context.putBean(battlefield);
+
+        LycheeScoreDetail redScore = new LycheeScoreDetail();
+        redScore.setDelivery(300);
+        redScore.setTotal(77);
+        LycheeTeamState redState = new LycheeTeamState();
+        redState.setPlayerId(red.getPlayerId());
+        redState.setPlayerName("red");
+        redState.setCamp(CampType.RED);
+        redState.setDelivered(true);
+        redState.setScoreDetail(redScore);
+        redState.setTotalScore(77);
+        context.putBean(redState.getPlayerId(), redState);
+
+        LycheeScoreDetail blueScore = new LycheeScoreDetail();
+        blueScore.setTotal(33);
+        LycheeTeamState blueState = new LycheeTeamState();
+        blueState.setPlayerId(blue.getPlayerId());
+        blueState.setPlayerName("blue");
+        blueState.setCamp(CampType.BLUE);
+        blueState.setDelivered(true);
+        blueState.setScoreDetail(blueScore);
+        blueState.setTotalScore(33);
+        context.putBean(blueState.getPlayerId(), blueState);
+
+        Path replayPath = tempDir.resolve("over.txt");
+        ReplayMachine.INSTANCE.setReplayFilePath(replayPath.toString());
+        ReplayMachine.INSTANCE.reset();
+
+        director.gameOverMessage();
+
+        JSONObject overFrame = JSON.parseObject(Files.readString(replayPath));
+        assertThat(overFrame.getString("type")).isEqualTo("over");
+        assertThat(overFrame.getString("matchId")).isEqualTo("match_replay_over");
+        assertThat(overFrame.getIntValue("winnerPlayerId")).isEqualTo(1001);
+        assertThat(overFrame.getJSONArray("players")).hasSize(2);
+        JSONObject redFrame = overFrame.getJSONArray("players")
+                .stream()
+                .map(JSONObject.class::cast)
+                .filter(player -> player.getIntValue("playerId") == 1001)
+                .findFirst()
+                .orElseThrow();
+        assertThat(redFrame.getJSONObject("scoreDetail").getIntValue("total")).isEqualTo(77);
+    }
+
+    private GameStartMap map() {
+        GameStartMap map = new GameStartMap();
+        map.setMaxX(3);
+        map.setMaxY(1);
+        map.setData("101,114,115");
+
+        GameMapNode start = new GameMapNode();
+        start.setNodeId("S01");
+        start.setName("start");
+        start.setStart(true);
+        start.setX(0);
+
+        GameMapNode gate = new GameMapNode();
+        gate.setNodeId("S14");
+        gate.setName("gate");
+        gate.setNodeType("GATE");
+        gate.setX(1);
+
+        GameMapNode terminal = new GameMapNode();
+        terminal.setNodeId("S15");
+        terminal.setName("terminal");
+        terminal.setTerminal(true);
+        terminal.setNodeType("PALACE");
+        terminal.setX(2);
+        map.setNodes(java.util.Arrays.asList(start, gate, terminal));
+
+        GameMapEdge startToGate = new GameMapEdge();
+        startToGate.setEdgeId("E01");
+        startToGate.setFromNode("S01");
+        startToGate.setToNode("S14");
+        startToGate.setDistance(1);
+        startToGate.setBidirectional(true);
+
+        GameMapEdge gateToTerminal = new GameMapEdge();
+        gateToTerminal.setEdgeId("E02");
+        gateToTerminal.setFromNode("S14");
+        gateToTerminal.setToNode("S15");
+        gateToTerminal.setDistance(1);
+        gateToTerminal.setBidirectional(true);
+        map.setEdges(java.util.Arrays.asList(startToGate, gateToTerminal));
+        return map;
+    }
+}

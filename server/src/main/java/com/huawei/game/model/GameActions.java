@@ -20,9 +20,17 @@ import java.util.List;
 @NoArgsConstructor
 @AllArgsConstructor
 public class GameActions {
+    private String matchId;
+
     private int playerId;
 
     private int round;
+
+    /**
+     * 服务端因本 Tick 未收到客户端 action 而补的 WAIT。
+     * 该标记用于失联计数，避免把超时兜底 WAIT 误当作玩家主动 WAIT。
+     */
+    private boolean serverGeneratedMissingAction;
 
     private List<RoleAction> actions = new ArrayList<>();
 }

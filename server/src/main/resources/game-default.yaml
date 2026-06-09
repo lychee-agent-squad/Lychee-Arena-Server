@@ -1,4 +1,7 @@
 game:
+  matchId: match_001
+  rulesVersion: "4.1"
+  seedHash: sha256_dev_seed
   debugWithViewRange: false
   debugWithoutPlayers: false
   player:
@@ -12,20 +15,13 @@ game:
     maxReadyTimeout: 30000
     maxTimeoutRound: 10
   map:
-    path: classpath:game-start-map.json
+    path: file:./ui_map_config_unity_full_coverage_v2.json
     mapId: 1
-    maxX: 8
-    maxY: 5
+    maxX: 80
+    maxY: 60
   output:
-    replayFilePath: ./replay.txt
+    replayFilePath: ./reply.txt
+    debugReplayFilePath: ./debug_reply.txt
     dataFilePath: ./result.json
   lychee:
-    initialGoodFruit: 100
-    initialFreshness: 100.0
-    movingFreshnessLoss: 0.5
-    waitingFreshnessLoss: 0.2
-    deliveryScore: 300
-    goodFruitScore: 220
-    freshnessScore: 220
-    timeScore: 140
-    freshnessThresholdStep: 10
+    ruleSetPath: classpath:lychee-rule-set.json

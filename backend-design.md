@@ -1,0 +1,528 @@
+# Backend Design: Lychee Arena Server
+
+日期：2026-06-09
+
+## 1. 设计目标
+
+后端作为比赛裁判程序，负责接入选手 Agent、维护权威比赛状态、执行规则结算、下发状态帧、生成 Replay 和输出最终结果。
+
+运行拓扑固定为“一个服务端进程承载一场比赛”：每个服务端只接入两个客户端，分别绑定红蓝双方，在同一张地图上对战。`matchId` 用于协议归属、日志和 Replay 标识，不用于在同一服务端内调度多场比赛。CLI 入口和 `Director.reset()` 都会拒绝 `player.number != 2` 的配置，旧版单人调试/电脑补位模式不再作为比赛路径保留。
+
+本设计基于最新后端代码，不推倒重写。当前主干已经实现基础 MVP：红蓝双方、路线图移动、鲜度损耗、好果转坏果、交付、基础得分、Replay 和结果输出；并已在此基础上增量补齐资源、天气、窗口、任务、设卡、悬赏、小分队和终局急策等主要 V3.9 规则。后续设计目标是在该主干上继续收敛协议、拆分规则模块并补齐仍未完全覆盖的边界规则。
+
+## 2. 范围
+
+### 2.1 当前阶段范围
+
+已经完成或正在作为当前基线维护的范围：
+
+- TCP 接入与长度前缀协议稳定。
+- `registration/start/ready/inquire/action/error/over` 协议闭环。
+- `MOVE/WAIT/VERIFY_GATE/DELIVER` 基础动作。
+- 路线图移动。
+- 鲜度损耗与好果转坏果。
+- 基础计分。
+- 资源领取/使用、天气影响、动态节点状态。
+- 设卡、攻坚、强制通行。
+- RESOURCE/GATE/PASS/TASK/DOCK/OBSTACLE 窗口争夺。
+- 皇榜任务、破关悬赏、小分队、RUSH 终局急策。
+- 主车队 `CLEAR` 配置化读条、冻结好果成本和成本破产。
+- Unity 地图 JSON 输入格式 `ui_map_config_unity_full_coverage_v2.json` 的加载、字段映射和地图校验。
+- Reply v2 一行一帧格式，start/round/over 对齐 `reply_full_coverage_unity_v2.txt` 的主结构。
+- Replay start/round/over。
+- `result.json` 输出。
+- 基础 Bot 可跑完整局。
+
+### 2.2 后续扩展范围
+
+继续补齐和收敛：
+
+- 将当前较大的 `LycheeGameRoleKeeper` 拆分为更清晰的规则组件。
+- 扩展冻结成本为有序队列，支持未来同队并行读条时的确定性成本破产。
+- 将更多冻结成本动作抽象到统一配置模型，减少 Keeper 内部分支。
+- 收紧隐藏信息投影，区分实时 `inquire` 与 replay/debug replay。
+- 退赛后另一方继续比赛。
+- 将后续 Unity 地图中的 `assetMapping/dynamicRenderContract/legend/weatherRegionRule` 转为可选强校验 schema。
+- Reply v2 继续补齐逐字段 schema 回归，例如玩家 `objs` 展示、前端专用图层字段裁剪、全局错误帧可视化字段。
+
+## 3. 现有主干
+
+保留并强化以下结构：
+
+- `Application`：命令行参数、文件准备、服务启动。
+- `GameServer` / `GameServerInitializer` / `GameServerHandler`：Netty TCP 接入。
+- `MessageDecoder` / `MessageUtils`：消息 framing 与 JSON 包装。
+- `Director`：比赛生命周期、玩家注册、ready、回合推进、超时兜底。
+- `GameContext` / `GenericGameContext`：比赛内对象容器。
+- `GameBattlefield`：比赛状态和地图。
+- `GameRoundManager`：回合、动作、时间戳、超时记录。
+- `GameRoleKeeper`：规则结算插件接口。
+- `LycheeGameRoleKeeper`：荔枝争运战 MVP 规则实现。
+- `ReplayMachine`：一行一帧 Replay 写入。
+- `BattleRecorder`：最终结果输出。
+
+## 4. 模块设计
+
+### 4.1 TCP Gateway
+
+职责：
+
+- 接收选手 Agent TCP 连接。
+- 处理分包、粘包、长度前缀。
+- 解析 JSON envelope。
+- 校验消息名和基础字段。
+- 将业务消息转交 `Director`。
+- 将服务端消息写回客户端。
+
+设计要求：
+
+- 长度前缀必须按 UTF-8 字节长度处理。
+- 入站 framing 不依赖 Java `String.length()`。
+- JSON 解析失败、长度非法、未知消息类型时返回 `error`。
+- 保留当前 `StringDecoder/StringEncoder` 的兼容行为前，先补覆盖测试；之后建议改为 ByteBuf 级 decoder。
+
+### 4.2 Protocol DTO
+
+统一维护协议模型：
+
+- Inbound:
+  - `GameRegistration`
+  - `GameReady`
+  - `GameActions`
+  - `RoleAction`
+- Outbound:
+  - `GameStartMessage`
+  - `GameInquireMessage`
+  - `GameOverMessage`
+  - `GameErrorMessage`
+
+建议将 V3.9 字段逐步补到 DTO：
+
+- `matchId`
+- `rulesVersion`
+- `seedHash`，实时 start/inquire 不暴露完整 seed
+- `round`
+- `tick`
+- `phase`
+- `nodes`
+- `weather`
+- `tasks`
+- `bounties`
+- `contests`
+- `events`
+- `actionResults`
+- `scorePreview`
+
+### 4.3 Match Lifecycle
+
+状态机：
+
+```text
+IDLE
+-> STATING
+-> RUNNING
+-> OVER
+```
+
+建议补充语义：
+
+- `IDLE`：等待注册。
+- `STATING`：已广播 start，等待 ready。
+- `RUNNING`：按 Tick 结算。
+- `OVER`：已写出 Replay over 和 result。
+
+关键流程：
+
+1. `Director.reset()` 初始化配置、战场、回合管理器和 Replay。
+2. `registerPlayer()` 收集两个客户端的玩家元数据，并绑定红蓝双方。
+3. `startMatch()` 加载地图，绑定阵营，初始化规则 Keeper，广播 start。
+4. `playerReady()` 收齐 ready，进入 running，广播 inquire。
+5. `playerAction()` 收集动作，收齐或超时后结算。
+6. `directPlay()` 调用规则 Keeper，写 Replay，推进下一回合。
+7. `gameOver()` 输出结果并切换状态。
+
+### 4.4 Map Repository
+
+当前默认地图文件为 `ui_map_config_unity_full_coverage_v2.json`，该文件按 Unity 渲染契约组织。服务端通过 `GameMapLoader` 将其转换为内部 `GameStartMap`，并复用现有地图校验。`map_config.xlsx` 和 `game-start-map.json` 保留为兼容输入，方便旧测试、表格维护和临时调试。
+
+- `maxX`
+- `maxY`
+- `data`
+- `layers`
+- `nodes`
+- `edges`
+- `routePaths`
+
+Unity JSON 的关键映射：
+
+- `grid.width/height` -> `maxX/maxY`
+- `map.data` -> `data`
+- `layers.terrainData/objectData/weatherRegionData` -> `layers.terrainData/objectData/weatherData`
+- `nodes[].type` -> `GameMapNode.type/nodeType`
+- `edges[].fromNodeId/toNodeId/pathId` -> `GameMapEdge.fromNode/toNode/pathId`
+- `routePaths[]` 原样保留给 Reply 和前端渲染使用
+
+设计要求：
+
+- 正式默认使用 `ui_map_config_unity_full_coverage_v2.json`。
+- xlsx/旧 JSON 继续读取，但不作为后续主契约扩展目标。
+- 地图校验必须前置：
+  - 起点唯一。
+  - 终点唯一。
+  - 每个 edge 的端点存在。
+  - S01 到 S15 可达。
+  - 显示网格长度等于 `maxX * maxY`。
+  - 正式地图包含 80x60、15 个核心站点和至少三条路线。
+
+### 4.5 Rule Engine
+
+继续使用 `GameRoleKeeper` 作为规则扩展点。短期只有一个 `LycheeGameRoleKeeper`，后续可拆成多个 Keeper，但必须保持确定性顺序。
+
+建议分层：
+
+- `ActionNormalizer`：空动作转 WAIT，同类动作数量限制。
+- `ActionValidator`：校验动作合法性并生成 actionResults。
+- `MovementRule`：路线移动、进度、改道。
+- `FreshnessRule`：鲜度损耗、好果转坏果。
+- `GateRule`：朱雀门验核。
+- `DeliveryRule`：终点交付和基础得分。
+- `ResourceRule`：资源领取与使用。
+- `GuardRule`：设卡、攻坚、强制通行。
+- `ContestRule`：窗口争夺。
+- `SquadRule`：小分队延迟落地。
+- `TaskRule`：皇榜任务与悬赏。
+- `ScoreCalculator`：最终得分。
+
+MVP 不必一次性拆文件，但设计上应避免把全部 V3.9 继续堆进单个 Keeper。
+
+### 4.6 State Projector
+
+规则状态和协议状态分离：
+
+- 内部状态：`LycheeTeamState`、地图节点、资源、任务、天气、窗口、事件队列。
+- 对外状态：`GameInquire`、`PlayerInquire`、Replay frame。
+
+`State Projector` 负责：
+
+- 把内部状态投影为 `inquire`。
+- 把内部状态投影为 Replay round。
+- 控制可见性字段。
+- 保证前端和 Agent 不依赖后端内部类。
+
+当前实时 `inquire` 按玩家视角单独生成。资源点默认 `resourceVisible=false`，未侦察时 `resourceStock=null`；玩家通过 `SQUAD_SCOUT` 落地或主动使用 `INTEL` 的 `REVEAL_NODE` 效果后，该节点加入本队 `scoutedNodeIds`，后续本队视角显示完整 `resourceStock`。未侦察节点上的非法 `CLAIM_RESOURCE` 试探只返回泛化 `ACTION_REJECTED`，不通过 `RESOURCE_NOT_ENOUGH` 泄露库存。活跃未完成悬赏的 `rewardResourceType` 在实时 `bounties[]` 和 `BOUNTY_CREATE` 事件中隐藏，完成/领取后才公开。Replay/debug replay 保留完整资源与悬赏状态，用于赛后审计和回放。
+
+### 4.7 Event Log
+
+当前已有 `LycheeRoundEvents` 和 `LycheeReplayEvent`。
+
+建议事件成为规则结算的统一副产物：
+
+- `MOVE_PROGRESS`
+- `NODE_ENTER`
+- `FRESHNESS_DROP`
+- `GOOD_TO_BAD`
+- `VERIFY_GATE_COMPLETE`
+- `DELIVER_SUCCESS`
+- `INVALID_ACTION`
+- 后续扩展窗口、资源、小分队、天气、任务事件。
+- 当前已包含 `WINDOW_CONTEST_START`、`WINDOW_CARD_REVEAL`、`WINDOW_CONTEST_END`、`TASK_REFRESH`、`BOUNTY_CREATE`、`BOUNTY_CLAIM`、`RUSH_START`、`BREAK_ORDER_BIND`、`COST_BANKRUPT` 等进阶事件。
+
+事件同时服务：
+
+- `inquire.events`
+- `actionResults`
+- Replay round messages
+- 调试审计
+
+### 4.8 Replay Writer
+
+保留 `ReplayMachine` 一行一帧写法：
+
+```text
+{"type":"start",...}
+{"type":"round","round":1,...}
+{"type":"round","round":2,...}
+{"type":"over",...}
+```
+
+要求：
+
+- 不带 TCP 长度前缀。
+- 每行完整 JSON。
+- start 包含 `type/matchId/rulesVersion/seed/durationRound/mapId/mapConfigFile/map/players/nodes/edges/routePaths/weatherSchedule`；同时保留旧字段 `weatherEvents` 以兼容既有工具。
+- round 包含 players、events/messages、nodes、weather、tasks、bounties、contests、scores；Replay 使用权威全量状态，不按实时玩家视角裁剪隐藏字段。
+- over 包含 winner、players、scoreDetail。
+- 公开回放默认写入 `reply.txt`；裁判审计回放默认写入 `debug_reply.txt`，当前每个 `debug_round` 记录该回合原始提交动作和服务端事件，不通过实时接口下发。
+- 同 seed、同动作序列可复现。
+
+后续建议增加：
+
+- 为 `reply_full_coverage_unity_v2.txt` 建立完整 JSON Schema 测试，覆盖 start/round/over 的所有前端消费字段。
+- 将 `weatherSchedule` 的 `region/endRound/forecastRound` 从兼容默认值升级为强配置字段。
+
+## 5. Tick 结算顺序
+
+每个 Tick 使用固定回合窗口。服务端下发 `inquire` 后记录该回合开始时间，`roundMaxTimeout` 当前默认 1000ms；窗口到期前只收集 action，不因双方动作提前到齐而立即结算。窗口到期时，服务端为缺失玩家补 `WAIT`，再统一执行规则、写 Replay 并下发下一回合 `inquire`。
+
+MVP Tick：
+
+1. 收集当前回合双方动作。
+2. 缺失动作补 `WAIT`。
+3. 标准化动作。
+4. 校验动作并记录非法结果。
+5. 执行移动/等待/验核/交付。
+6. 结算鲜度损耗。
+7. 结算好果转坏果。
+8. 同步玩家元数据。
+9. 计算得分。
+10. 写 Replay round。
+11. 判断结束或进入下一回合。
+
+当前 V3.9 Tick 已在 MVP 基础上插入读条、冻结成本、资源、窗口、小分队、任务、天气和终局急策，核心顺序如下：
+
+1. Tick 开始创建 `LycheeRoundEvents`。
+2. 结算 buff 持续时间、设卡风化、RUSH 阶段触发。
+3. 按配置刷新普通任务；RUSH 触发 Tick 额外刷新终局任务。
+4. 过期任务失效，设卡持有触发悬赏，已派出小分队到期落地。
+5. 到期窗口揭牌并结算胜负。
+6. 创建本 Tick 新窗口：RESOURCE、TASK、OBSTACLE、GATE、DOCK、PASS。
+7. 对每队执行主动作或推进已有读条。
+8. 结算鲜度损耗、好果转坏果和冻结成本破产。
+9. 同步投影状态、Replay 和 actionResults。
+
+关键时序约束：
+
+- SET_GUARD 在完成 Tick 写入 guard 状态，但阻挡从下一 Tick 开始生效；同 Tick 已进入目标节点的敌方不被追溯拦截。
+- 当前实现每队同时只有一个主读条，因此冻结成本先用 `frozenGoodFruit` 记录单读条成本；当鲜度阈值清算扣到冻结好果时，该读条进入 `COST_BANKRUPT`，清空进度和剩余冻结成本，不产生收益。
+- 好果转坏果按“可支配好果优先，冻结好果兜底”扣除；冻结好果被扣除时会发出 `COST_BANKRUPT` 事件。
+- RUSH 阶段是持久状态：一旦满足触发条件，`LycheeMatchState.rushActive=true`，后续 Tick 不再回退。
+- RUSH 的理论剩余交付时间触发受 `minRound` 约束；`forceRound` 不受 `minRound` 约束。
+- 小分队仅在 RUSH 实际触发后禁止新提交，触发前已进入延迟队列的小分队继续落地。
+
+## 5.1 当前进阶规则语义
+
+### 5.1.1 BREAK_ORDER 绑定模型
+
+`BREAK_ORDER` 不再作为独立空放动作使用。选手必须在绑定动作上携带：
+
+```json
+{
+  "action": "VERIFY_GATE",
+  "targetNodeId": "S14",
+  "rushTactic": "BREAK_ORDER"
+}
+```
+
+合法绑定动作来自配置 `rush.tactics.BREAK_ORDER.bindActions`，当前为：
+
+- `BREAK_GUARD`：本次攻坚 `attackValue + attackBonus`。
+- `WINDOW_CARD`：本次窗口出牌有效时额外增加 `windowPointBonus`。
+- `VERIFY_GATE`：本次验核时间减少 `verifyRoundReduction`，但不低于 `minVerifyRound`。
+
+成本规则：
+
+- 优先消耗 `goodFruitCost` 篓好果。
+- 好果不足且 `badFruit >= badFruitCost` 时，消耗坏果作为兜底。
+- 两者都不足时，本次绑定返回 `RESOURCE_NOT_ENOUGH`。
+- 空放 `BREAK_ORDER` 或绑定到未配置动作，返回 `INVALID_ACTION_TYPE` / `RUSH_TACTIC_INVALID_BINDING`。
+
+### 5.1.2 破关悬赏
+
+悬赏由设卡状态触发，当前支持：
+
+- 满防持有。
+- 同一方长期持有。
+- 连续有效阻挡。
+- KEY_PASS 有效交火次数。
+
+有效窗口交火定义为双方在窗口中都提交非 `ABSTAIN` 且都实际消耗了资源或行动点。KEY_PASS 节点的有效窗口会累计 `effectiveCombatCount` 和 `keyPassCombatCount`。PASS 窗口中攻方失败会额外计为一次有效阻挡。
+
+悬赏领取语义：
+
+- 攻破有效悬赏节点后，完成方总能获得配置的资源奖励。
+- 只有完成方当前总分低于防守方当前总分时，才获得悬赏分。
+- 完成方不低于防守方时，只获得通行/破关效果和资源奖励，不增加悬赏分。
+- 活跃悬赏实时只公开类型、节点、触发原因、分值和归属，不公开随机资源奖励；实时 `BOUNTY_CREATE` 事件同样移除 `rewardResourceType`，避免未领取前泄露奖励。
+- `BOUNTY_CLAIM` 后公开实际奖励资源；Replay/debug replay 保留完整悬赏奖励，供赛后审计。
+
+### 5.1.3 任务与窗口
+
+当前窗口类型包括：
+
+- `RESOURCE`
+- `TASK`
+- `GATE`
+- `DOCK`
+- `PASS`
+- `OBSTACLE`
+
+TASK 窗口胜方会启动任务处理，极端平局会将任务标记为失败并让双方休整。DOCK 窗口按配置 `window.dockProcessTypes` 识别 `BOARD`、`WATER_TRANSFER` 等码头处理类型；暴雨可通过天气配置增加这些处理的读条时间。
+
+`BOAT_RIGHT` 通过 `resourceEffects.BOAT_RIGHT.effectType=DOCK_RIGHT` 参与 DOCK 窗口：三拍结束后、胜负判定前，持有方自动消耗 1 个 DOCK_RIGHT 资源并获得 `dockContestPointBonus` 点窗口胜点。该资源不作为主动 `USE_RESOURCE` 生效，避免提前消耗码头权益。
+
+任务刷新规则：
+
+- 普通任务按配置 round 刷新，并受 `tasks.maxActive` 的普通任务上限约束。
+- RUSH 任务只在 RUSH 实际触发 Tick 刷新，不受普通任务活跃上限阻挡，但仍受 `tasks.maxInstances` 总实例上限约束。
+- 目标点选择会检查双方理论可达、公平距离差和过期前能否完成处理。
+
+### 5.1.4 主车队 CLEAR
+
+主车队 `CLEAR` 由配置 `obstacles.clearActions` 开关控制，目标必须是当前节点或相邻节点，且目标节点存在障碍。
+
+当前配置项：
+
+- `obstacles.mainClearRound`：主车队清障读条 Tick 数。
+- `obstacles.mainClearGoodFruitCost`：启动清障时冻结的好果成本。
+
+执行语义：
+
+- 启动时冻结配置数量的好果，不立即扣除。
+- 读条完成后扣除冻结好果，清除目标节点障碍并产生 `OBSTACLE_CLEAR` 事件。
+- 若读条期间鲜度阈值清算导致冻结好果被转坏果，当前清障进程进入 `COST_BANKRUPT`，障碍保留，进度和冻结成本清空。
+- 若同 Tick 双方对同一可开窗口障碍点提交 `CLEAR`，优先进入 `OBSTACLE` 三拍窗口；窗口胜方按窗口结果清障。
+
+### 5.1.5 失联退赛清理
+
+连续缺失动作达到配置 `retirement.retireAfterMissingRounds` 后，队伍进入 `RETIRED`：
+
+- 服务端因 round timeout 自动补的 `WAIT` 只用于本 Tick 兜底结算，仍累计 `missingActionRounds`；玩家主动提交任意 action，包括主动 `WAIT`，才清零连续失联计数。
+- 主车队从实时地图投影中移除，并清空移动、读条、强通权益和冻结成本。
+- 本队未落地小分队从在途队列注销。
+- 本队参与的未决窗口优先强制结算给未退赛方，使未退赛方获得本次窗口权益；只有找不到明确存活对手时才标记为 `CANCELLED_BY_RETIREMENT`。
+- 本队所有有效设卡 `defense` 归 0，不再产生阻挡、悬赏或窗口触发。
+- 后续 Tick 不再执行该队动作，也不再获得后续分数；另一方继续比赛。
+
+## 6. 错误处理
+
+当前已补协议级错误消息：
+
+```json
+{
+  "msg_name": "error",
+  "msg_data": {
+    "round": 12,
+    "playerId": 1111,
+    "errorCode": "INVALID_ACTION_TYPE",
+    "message": "Unknown action."
+  }
+}
+```
+
+错误分两类：
+
+- 协议错误：JSON、长度、玩家身份、回合号、消息类型。当前已对非法长度前缀和非法 JSON 返回 `error`。
+- 动作错误：目标不可达、资源不足、状态不允许、重复提交、动作冲突。
+
+动作错误不一定断开连接，应该进入下一帧 `actionResults`。
+
+## 7. 配置设计
+
+保留 `game-default.yaml`，并将地图和荔枝规则拆成独立配置文件：
+
+- `ui_map_config_unity_full_coverage_v2.json`：正式地图配置，包含 Unity 网格、图层、节点、边、路径和渲染契约。
+- `map_config.xlsx`：兼容地图配置，包含任务书规定的地图网格、对象、天气区域、节点、边和候选配置 sheets。
+- `game-start-map.json`：地图节点、边、图层和静态空间结构的旧兼容 JSON 产物。
+- `lychee-rule-set.json`：资源、天气、窗口、任务、障碍、设卡、小分队、RUSH 等规则参数。
+
+`game-default.yaml` 负责引用这些配置，并补齐：
+
+- `matchId`
+- `rulesVersion`
+- `seed`
+- `durationRound`
+- `map.path`
+- `output.replayFilePath`
+- `output.debugReplayFilePath`
+- `output.dataFilePath`
+- 各规则参数
+
+启动参数和 YAML 默认值必须统一。当前默认值已收敛为：`roundMaxTimeout=1000ms`、`maxRegisterTimeout=30000ms`、`maxReadyTimeout=30000ms`、`player.number=2`、`map.path=file:./ui_map_config_unity_full_coverage_v2.json`、`output.replayFilePath=./reply.txt`、`output.debugReplayFilePath=./debug_reply.txt`。`-n` 只接受 `2`；如果系统属性、YAML 或其他启动方式把 `game.player.number` 改成非 2，服务端初始化直接失败，避免出现单人局、多客户端局或电脑补位局。
+
+## 8. 测试策略
+
+已有测试：
+
+- 地图加载。
+- `ui_map_config_unity_full_coverage_v2.json` 加载、Unity 字段映射、routePaths 保留和地图校验。
+- `map_config.xlsx` 加载并复用地图校验。
+- 移动进度。
+- 鲜度腐坏。
+- 交付计分。
+- TCP frame decoder 字节长度、粘包、分包测试。
+- 协议级 `error` 回包测试。
+- `registration -> start -> ready -> inquire` 生命周期测试。
+- 固定回合窗口测试：双方动作提前到齐时，不得在 `roundMaxTimeout` 到期前推进下一回合。
+- Replay start/round/over schema 测试。
+- 非法动作 actionResults 测试。
+- `VERIFY_GATE -> DELIVER` 测试。
+- 超时补 WAIT 测试。
+- 断线/退赛策略测试。
+- seed 可复现测试。
+
+建议新增：
+
+- 双 Bot 完整局测试。
+
+## 9. 迁移路线
+
+### Phase 1：稳固 MVP
+
+- 修正 shade mainClass。
+- 修正字节级 framing。
+- 统一 ready/round timeout 默认值（已落到 YAML、`RuntimeSettings` 和 CLI 默认值）。
+- 增加 `error` 消息。
+- 增加 `actionResults`。
+- 补 `tick`、`phase`、`events` 到 inquire。
+
+### Phase 2：完成基础 Bot 路径
+
+- 实现 `VERIFY_GATE`。
+- `DELIVER` 强制要求 verified。
+- 最小 Bot 流程：`MOVE ... -> VERIFY_GATE -> MOVE S15 -> DELIVER`。
+- Replay 显示验核与交付事件。
+
+### Phase 3：进阶对抗
+
+- 资源、天气：已完成基础配置化实现。
+- 设卡、攻坚、强制通行：已完成基础实现，并补充冻结成本破产和设卡 T+1 生效语义。
+- 窗口争夺：已完成三拍窗口，接入 RESOURCE/GATE/PASS/TASK/DOCK/OBSTACLE。
+
+### Phase 4：高阶规则
+
+- 小分队：已完成基础派出、延迟落地、RUSH 后禁用新小分队。
+- 皇榜任务：已完成普通任务、RUSH 任务、任务窗口和过期处理。
+- 破关悬赏：已完成主要触发、奖励和得分限制。
+- 宫宴冲刺：已完成持久 RUSH 阶段和终局任务刷新。
+- 终局急策：已完成 RUSH_SPEED、RUSH_PROTECT、BREAK_ORDER 绑定模型。
+
+## 10. 验收标准
+
+MVP 验收：
+
+- 两个基础 Bot 可完成一局。
+- 未提交动作按 WAIT。
+- 非法 MOVE 不崩溃，有事件或 actionResults。
+- Replay 可被前端逐帧播放。
+- `result.json` 包含双方最终状态和得分。
+- `mvn -q test` 通过。
+
+完整 V3.9 验收：
+
+- 可独立跑完一局正式比赛。
+- 可拒绝非法动作。
+- 可生成完整状态帧和事件流。
+- 可生成完整 Replay。
+- 可输出结算。
+- 同一随机种子结果可复现。
+
+## 11. 后续 TODO
+
+本轮停点：只完成 `ui_map_config_unity_full_coverage_v2.json` 地图输入契约和 `reply_full_coverage_unity_v2.txt` Reply 主结构适配；服务端启动后进入联测。以下内容作为后续迭代处理：
+
+- 建立 Reply v2 完整 JSON Schema，逐字段覆盖 start/round/over，与前端播放工具共同锁定兼容性。
+- 将 Unity 地图中的 `legend/weatherRegionRule/assetMapping/dynamicRenderContract` 从透传字段升级为可选强校验。
+- 将 `weatherSchedule.region/endRound/forecastRound` 从兼容默认值改为规则配置驱动。
+- 按 `MovementRule/ResourceRule/GuardRule/ContestRule/TaskRule/SquadRule/ScoreCalculator` 拆分当前较大的 `LycheeGameRoleKeeper`。
+- 收敛实时 `inquire`、公开 `reply.txt`、审计 `debug_reply.txt` 的字段边界，避免隐藏信息误发。
+- 增加双 demo 客户端完整局联调脚本，并把生成的 `reply.txt/result.json` 纳入样例回归。
