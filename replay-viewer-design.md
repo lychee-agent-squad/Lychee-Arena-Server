@@ -273,6 +273,13 @@ type PlaybackState = {
 - Zustand 或轻量自写 store 管理播放状态。
 - 不引入大型地图引擎。
 
+跨平台约束：
+
+- 不在源码中写入 macOS/Linux/Windows 的本机绝对路径。
+- 运行命令只使用 `npm install`、`npm run dev`、`npm test`、`npm run build`，避免 Bash 专属脚本。
+- 用户文件通过浏览器 File API 读取，不依赖本地路径分隔符。
+- 内置样例通过 Vite 静态资源 URL 打包，Windows 下同样可用。
+
 目录建议：
 
 ```text

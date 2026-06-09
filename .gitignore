@@ -45,3 +45,8 @@ build/
 /result.json
 /server/debug_reply.txt
 /server/dependency-reduced-pom.xml
+
+### Replay Viewer ###
+/tools/replay-viewer/node_modules/
+/tools/replay-viewer/dist/
+/tools/replay-viewer/coverage/
