@@ -1,6 +1,7 @@
 package com.huawei.game.Game;
 import com.huawei.game.model.Position;
 import lombok.Getter;
+import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.ArrayList;
@@ -40,17 +41,28 @@ public class GenericGameMap implements GameMap {
 
     public int maxY;
 
+    @Getter
+    @Setter
+    private GameStartMap gameStartMap;
+
     @Override
     public void loadMap(GameStartMap map) {
+        this.gameStartMap = map;
+        redBase.clear();
+        blueBase.clear();
         maxX = map.getMaxX();
         maxY = map.getMaxY();
         staticMap = new GameRoleType[maxX][maxY];
         dynamicMap = new GameRoleType[maxX][maxY];
         String[] codes = map.getData().split(",");
-        for (int index = 0; index < codes.length; index++) {
+        int total = maxX * maxY;
+        if (codes.length != total) {
+            log.warn("地图数据长度不匹配，期望 {}，实际 {}，缺失格子将按空地处理。", total, codes.length);
+        }
+        for (int index = 0; index < total; index++) {
             int x = index % maxX;
             int y = maxY - index / maxX - 1;
-            GameRoleType roleType = GameRoleType.fromCode(codes[index]);
+            GameRoleType roleType = index < codes.length ? GameRoleType.fromCode(codes[index]) : GameRoleType.SPACE;
             if (roleType.isStatic()) {
                 staticMap[x][y] = roleType;
             } else {

@@ -1,11 +1,12 @@
 package com.huawei.game.replay;
+import com.huawei.game.Game.LycheeReplayEvent;
 import lombok.Getter;
 import lombok.Setter;
 
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.ArrayList;
+import java.util.Map;
 /**
  * @FileName ReplayRound
  * @Description
@@ -19,7 +20,13 @@ public class ReplayRound {
 
     private int round;
 
-    private Set<ReplayMessage> messages = new LinkedHashSet<>();
+    private int tick;
+
+    private String phase = "NORMAL";
+
+    private List<LycheeReplayEvent> messages = new ArrayList<>();
 
     private List<ReplayPlayer> players = new ArrayList<>();
+
+    private Map<String, Integer> scores = new LinkedHashMap<>();
 }

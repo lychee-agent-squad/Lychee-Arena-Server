@@ -10,7 +10,7 @@ import lombok.Setter;
 @Getter
 @Setter
 public class MapConfig {
-    private String path;
+    private String path = "classpath:game-start-map.json";
 
     private int maxY;
 

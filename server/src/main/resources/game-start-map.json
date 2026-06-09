@@ -1,5 +1,99 @@
 {
-  "maxX": 80,
-  "maxY": 60,
-  "data": "2,2,2,2,2,1,1,2,2,2,2,2,1,1,1,1,1,1,1,1,1,1,1,1,2"
+  "maxX": 8,
+  "maxY": 5,
+  "data": "0,0,0,0,0,0,0,6,0,1,1,0,0,1,1,0,0,0,0,0,0,0,0,0,0,2,2,0,0,2,2,0,5,0,0,0,0,0,0,0",
+  "layers": {
+    "terrainData": "0,0,0,0,0,0,0,0,0,1,1,0,0,1,1,0,0,0,0,0,0,0,0,0,0,2,2,0,0,2,2,0,0,0,0,0,0,0,0,0",
+    "objectData": "0,0,0,0,0,0,0,6,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,5,0,0,0,0,0,0,0",
+    "weatherData": "0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0"
+  },
+  "nodes": [
+    {
+      "nodeId": "S01",
+      "name": "岭南荔园",
+      "x": 0,
+      "y": 0,
+      "nodeType": "START",
+      "start": true,
+      "terminal": false
+    },
+    {
+      "nodeId": "S02",
+      "name": "南岭驿",
+      "x": 2,
+      "y": 0,
+      "nodeType": "STATION",
+      "start": false,
+      "terminal": false
+    },
+    {
+      "nodeId": "S03",
+      "name": "江陵水驿",
+      "x": 4,
+      "y": 1,
+      "nodeType": "DOCK",
+      "start": false,
+      "terminal": false
+    },
+    {
+      "nodeId": "S04",
+      "name": "朱雀门",
+      "x": 6,
+      "y": 2,
+      "nodeType": "GATE",
+      "start": false,
+      "terminal": false
+    },
+    {
+      "nodeId": "S05",
+      "name": "兴庆宫",
+      "x": 7,
+      "y": 4,
+      "nodeType": "PALACE",
+      "start": false,
+      "terminal": true
+    }
+  ],
+  "edges": [
+    {
+      "edgeId": "E01",
+      "fromNode": "S01",
+      "toNode": "S02",
+      "routeType": "OFFICIAL_ROAD",
+      "distance": 2,
+      "bidirectional": true
+    },
+    {
+      "edgeId": "E02",
+      "fromNode": "S02",
+      "toNode": "S03",
+      "routeType": "WATER",
+      "distance": 3,
+      "bidirectional": true
+    },
+    {
+      "edgeId": "E03",
+      "fromNode": "S03",
+      "toNode": "S04",
+      "routeType": "OFFICIAL_ROAD",
+      "distance": 2,
+      "bidirectional": true
+    },
+    {
+      "edgeId": "E04",
+      "fromNode": "S04",
+      "toNode": "S05",
+      "routeType": "PALACE_ROAD",
+      "distance": 2,
+      "bidirectional": true
+    },
+    {
+      "edgeId": "E05",
+      "fromNode": "S02",
+      "toNode": "S04",
+      "routeType": "MOUNTAIN",
+      "distance": 5,
+      "bidirectional": true
+    }
+  ]
 }

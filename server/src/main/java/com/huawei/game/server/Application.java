@@ -99,7 +99,7 @@ public class Application {
         boolean deleteStatus = new File(replayFilePath).delete();
         log.info("application start. deleteStatus : {}", deleteStatus);
         File parentFile = new File(replayFilePath).getParentFile();
-        if (!parentFile.exists()) {
+        if (parentFile != null && !parentFile.exists()) {
             boolean createDir = parentFile.mkdirs();
             log.info("replay dir not exist. create result : {}", createDir);
         }

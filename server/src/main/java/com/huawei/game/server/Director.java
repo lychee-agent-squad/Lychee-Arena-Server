@@ -1,12 +1,33 @@
 package com.huawei.game.server;
 
-import static java.util.stream.Collectors.toMap;
-import com.alibaba.fastjson.JSONArray;
-import com.alibaba.fastjson.JSONObject;
-import com.huawei.game.Game.*;
+import com.huawei.game.Game.CampType;
+import com.huawei.game.Game.GameBattlefield;
+import com.huawei.game.Game.GameContext;
+import com.huawei.game.Game.GameContexts;
+import com.huawei.game.Game.GameException;
+import com.huawei.game.Game.GameMapNode;
+import com.huawei.game.Game.GameOver;
+import com.huawei.game.Game.GameOverPlayer;
+import com.huawei.game.Game.GamePlayerMetadata;
+import com.huawei.game.Game.GameRecorder;
+import com.huawei.game.Game.GameRoleKeeper;
+import com.huawei.game.Game.GameRoundManager;
+import com.huawei.game.Game.GameStart;
+import com.huawei.game.Game.GameStartMap;
+import com.huawei.game.Game.GameStartPlayer;
+import com.huawei.game.Game.GameStatus;
+import com.huawei.game.Game.GenericGameContext;
+import com.huawei.game.Game.LycheeGameRoleKeeper;
+import com.huawei.game.Game.LycheeReplayEvent;
+import com.huawei.game.Game.LycheeRoundEvents;
+import com.huawei.game.Game.LycheeTeamState;
 import com.huawei.game.action.ActionType;
 import com.huawei.game.action.RoleAction;
-import com.huawei.game.config.*;
+import com.huawei.game.config.GameConfig;
+import com.huawei.game.config.GameConfigurer;
+import com.huawei.game.config.MapConfig;
+import com.huawei.game.config.PlayerConfig;
+import com.huawei.game.config.RuntimeSettings;
 import com.huawei.game.message.GameInquireMessage;
 import com.huawei.game.message.GameOverMessage;
 import com.huawei.game.message.GameStartMessage;
@@ -17,29 +38,37 @@ import com.huawei.game.model.GameActions;
 import com.huawei.game.model.GameReady;
 import com.huawei.game.model.GameRegistration;
 import com.huawei.game.replay.ReplayMachine;
+import com.huawei.game.replay.ReplayPlayer;
 import com.huawei.game.utils.BattleRecorder;
 import com.huawei.game.utils.JsonUtils;
 import com.huawei.game.utils.MessageUtils;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
-import java.util.*;
-import java.util.concurrent.Executors;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.ServiceLoader;
+import java.util.Timer;
+import java.util.TimerTask;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 
 /**
- * @Description
- * @Author ThreeStone
- **/
+ * 荔枝争运战第一版导演。
+ * 负责注册、开局、每 Tick 动作收集、服务端权威结算、状态帧和 replay 输出。
+ */
 @Slf4j
 public class Director {
-    /**
-     * 单例
-     */
     public static final Director INSTANCE = new Director();
-
-    private static final int NEUTRAL_PLAYER_ID = -1;
 
     public static final int COMPUTER_PLAYER_ID = Integer.MAX_VALUE;
 
@@ -53,533 +82,433 @@ public class Director {
     @Getter
     private final List<GameRoleKeeper> roleKeepers = StreamSupport.stream(
                     ServiceLoader.load(GameRoleKeeper.class).spliterator(), false)
-            // 执行顺序加载
             .sorted(Comparator.comparingInt(GameRoleKeeper::getOrder))
             .collect(Collectors.toList());
+
+    private final List<Integer> executedRounds = new ArrayList<>();
 
     private int redPlayerId = -1;
 
     private int bluePlayerId = -1;
 
-    private final List<Integer> executedRounds = new ArrayList<>();
-
     private Director() {
     }
 
-    /**
-     * 游戏重置
-     */
     public void reset() {
-        log.info("Welcome to Game Server!");
+        log.info("荔枝争运战服务端初始化。");
         gameMessageConsumers.clear();
+        executedRounds.clear();
         gameContext.clear();
         GameContexts.setGameContext(gameContext);
+
         GameConfig gameConfig = GameConfigurer.bindAndCreate("game", GameConfig.class);
-        // 初始化游戏配置
         gameContext.putBean(gameConfig);
-        // 初始化游戏战场
         gameContext.putBean(new GameBattlefield());
-        // 初始化游戏回合管理器
         gameContext.putBean(new GameRoundManager());
         detectedPresetPlayersCamp(gameConfig.getPlayer());
-        // todo 重置回放 replay.txt文件
-//        ReplayMachine.INSTANCE.reset();
-//        String replayFilePath = gameConfig.getOutput().getReplayFilePath();
-//        if (StringUtils.isNotEmpty(replayFilePath)) {
-//            ReplayMachine.INSTANCE.setReplayFilePath(replayFilePath);
-//            log.info("Detected preset replay file path: {}", replayFilePath);
-//        }
-        log.info("The Game Server is waiting for players...");
+
+        Optional.ofNullable(gameConfig.getOutput())
+                .map(output -> output.getReplayFilePath())
+                .ifPresent(ReplayMachine.INSTANCE::setReplayFilePath);
+        ReplayMachine.INSTANCE.reset();
+        log.info("等待玩家接入，playerNumber={}", gameConfig.getPlayer().getNumber());
     }
 
     private void detectedPresetPlayersCamp(PlayerConfig playerConfig) {
-        int[] joinIds = playerConfig.getJoinIds();
-        if (joinIds != null && joinIds.length == 2) {
-            this.redPlayerId = joinIds[0];
-            this.bluePlayerId = joinIds[1];
-            log.info("Detected join players: {} choose red camp, {} choose blue camp!", redPlayerId, bluePlayerId);
+        if (playerConfig == null || playerConfig.getJoinIds() == null || playerConfig.getJoinIds().length != 2) {
+            redPlayerId = -1;
+            bluePlayerId = -1;
+            return;
         }
+        redPlayerId = playerConfig.getJoinIds()[0];
+        bluePlayerId = playerConfig.getJoinIds()[1];
+        log.info("预设阵营：RED={}, BLUE={}", redPlayerId, bluePlayerId);
     }
 
-    /**
-     * 注册玩家
-     * <p>
-     * 不同的玩家在不同的线程中注册，需要保持同步
-     *
-     * @param registration 注册信息
-     * @param startMessageConsumer 游戏开始消息消费者
-     */
     public synchronized void registerPlayer(GameRegistration registration, Consumer<String> startMessageConsumer) {
         int playerId = registration.getPlayerId();
         if (redPlayerId != -1 && bluePlayerId != -1 && redPlayerId != playerId && bluePlayerId != playerId) {
-            log.error("Unexpected player {} join the game, must is one of [{}, {}]!", playerId, redPlayerId,
-                    bluePlayerId);
+            log.error("玩家 {} 不在预设参赛列表 [{}, {}] 中。", playerId, redPlayerId, bluePlayerId);
             return;
         }
-        GameBattlefield gameBattlefield = gameContext.getRequiredBean(GameBattlefield.class);
-        if (gameBattlefield.getStatus() != GameStatus.IDLE) {
-            log.error("Not allow register player {} on running game!", playerId);
-            return;
-        }
-        String playerName = registration.getPlayerName();
-        log.info("Welcome player {}-{} join the game!", playerId, playerName);
-        // 游戏配置
-        GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
-        PlayerConfig playerConfig = gameConfig.getPlayer();
-        int playerNumber = playerConfig.getNumber();
-        // 注册玩家元数据
-        GamePlayerMetadata playerMetadata = new GamePlayerMetadata(playerId);
-        gameContext.putBean(playerId, playerMetadata);
-        playerMetadata.setPlayerName(playerName);
-        playerMetadata.setVersion(registration.getVersion());
-        gameMessageConsumers.put(playerId, startMessageConsumer);
-        Collection<GamePlayerMetadata> players = gameContext.getBeansOfType(GamePlayerMetadata.class).values();
-        if (players.size() < playerNumber) {
-            log.warn("The game need {} players join, waiting for players...", playerNumber);
-        } else if (players.size() == playerNumber) {
-            if (playerNumber == 1) {
-                GamePlayerMetadata computer = new GamePlayerMetadata(COMPUTER_PLAYER_ID);
-                computer.setPlayerName(SIMPLE_COMPUTER);
-                computer.setOnline(true);
-                computer.setVersion("v1.0");
-                gameContext.putBean(COMPUTER_PLAYER_ID, computer);
 
-                GameRoundManager gameRoundManager = gameContext.getRequiredBean(GameRoundManager.class);
-                gameRoundManager.reset();
-                log.info("Current player number is only one, the computer {} will join the game!", SIMPLE_COMPUTER);
-            }
-            GameStart gameStart = startGame();
-            // 初始化游戏战场
-            gameBattlefield.setStatus(GameStatus.STATING);
-            // 上下文加载游戏地图
-            gameBattlefield.getGameMap().loadMap(gameStart.getMap());
-            gameBattlefield.setGamePlayers(gameContext.getBeansOfType(GamePlayerMetadata.class)
-                    .values()
-                    .stream()
-                    .collect(toMap(GamePlayerMetadata::getPlayerId, gp -> gp)));
-            // 游戏开始，各角色管理者完成 Round 0 的初始化操作（这里只有地图上的城寨、基地等角色可以初始化）
-            roleKeepers.forEach(gameRoleKeeper -> gameRoleKeeper.init(gameContext));
-            // 追加start回放信息
-            replayStart(gameStart);
-            // 响应客户端
-            String gameStartMessage = MessageUtils.format(new GameStartMessage(gameStart));
-            gameMessageConsumers.values().forEach(consumer -> consumer.accept(gameStartMessage));
-            gameMessageConsumers.clear();
-            GameRecorder.INSTANCE.setGameStartTime(System.currentTimeMillis());
-            initStartTimer();
-        } else {
-            log.error("The game only support {} players join!", playerNumber);
-            throw new GameException(
-                    String.format(Locale.ENGLISH, "The game only support %d players join!", playerNumber));
+        GameBattlefield battlefield = gameContext.getRequiredBean(GameBattlefield.class);
+        if (battlefield.getStatus() != GameStatus.IDLE) {
+            log.error("比赛已开始，不允许玩家 {} 重新注册。", playerId);
+            return;
         }
+
+        GamePlayerMetadata metadata = new GamePlayerMetadata(playerId);
+        metadata.setPlayerName(trim(registration.getPlayerName(), 16));
+        metadata.setVersion(trim(registration.getVersion(), 8));
+        gameContext.putBean(playerId, metadata);
+        gameMessageConsumers.put(playerId, startMessageConsumer);
+        log.info("玩家注册：playerId={}, name={}, version={}", playerId, metadata.getPlayerName(), metadata.getVersion());
+
+        GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
+        int playerNumber = gameConfig.getPlayer().getNumber();
+        if (gameContext.getBeansOfType(GamePlayerMetadata.class).size() < playerNumber) {
+            log.info("当前注册人数不足，等待剩余玩家。need={}, current={}",
+                    playerNumber, gameContext.getBeansOfType(GamePlayerMetadata.class).size());
+            return;
+        }
+        if (gameContext.getBeansOfType(GamePlayerMetadata.class).size() > playerNumber) {
+            throw new GameException(String.format(Locale.ENGLISH, "Only support %d players.", playerNumber));
+        }
+        if (playerNumber == 1) {
+            addComputerPlayer();
+        }
+        startMatch();
+    }
+
+    private void addComputerPlayer() {
+        GamePlayerMetadata computer = new GamePlayerMetadata(COMPUTER_PLAYER_ID);
+        computer.setPlayerName(SIMPLE_COMPUTER);
+        computer.setVersion("v1.0");
+        computer.setOnline(true);
+        gameContext.putBean(COMPUTER_PLAYER_ID, computer);
+        log.info("单玩家模式补充电脑蓝方。");
+    }
+
+    private void startMatch() {
+        GameBattlefield battlefield = gameContext.getRequiredBean(GameBattlefield.class);
+        GameStart gameStart = startGame();
+        battlefield.setStatus(GameStatus.STATING);
+        battlefield.getGameMap().loadMap(gameStart.getMap());
+        battlefield.setGamePlayers(gameContext.getBeansOfType(GamePlayerMetadata.class)
+                .values()
+                .stream()
+                .collect(Collectors.toMap(GamePlayerMetadata::getPlayerId, gp -> gp)));
+
+        roleKeepers.forEach(roleKeeper -> roleKeeper.init(gameContext));
+        replayStart(gameStart);
+
+        String startMessage = MessageUtils.format(new GameStartMessage(gameStart));
+        gameMessageConsumers.values().forEach(consumer -> consumer.accept(startMessage));
+        gameMessageConsumers.clear();
+        GameRecorder.INSTANCE.setGameStartTime(System.currentTimeMillis());
+        initStartTimer();
+        log.info("比赛已开始，地图和初始状态已下发。");
     }
 
     private void replayStart(GameStart gameStart) {
-
+        ReplayMachine.INSTANCE.start(replayStart -> {
+            GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
+            replayStart.setMap(gameStart.getMap());
+            replayStart.setMapId(gameConfig.getMap() == null ? 0 : gameConfig.getMap().getMapId());
+            replayStart.setPlayers(LycheeGameRoleKeeper.toReplayPlayers(gameContext));
+            Optional.ofNullable(gameConfig.getRuntimeSettings())
+                    .map(RuntimeSettings::getMaxTime)
+                    .ifPresent(replayStart::setDurationRound);
+        }, CampType.NONE);
     }
 
     public synchronized void playerReady(GameReady gameReady, Consumer<String> inquireMessageConsumer) {
         int playerId = gameReady.getPlayerId();
-        gameContext.getBean(GamePlayerMetadata.class, String.valueOf(playerId))
-                .ifPresent(metadata -> metadata.setOnline(true));
+        gameContext.getBean(GamePlayerMetadata.class, playerId).ifPresent(metadata -> metadata.setOnline(true));
         gameMessageConsumers.putIfAbsent(playerId, inquireMessageConsumer);
-        GameBattlefield gameBattlefield = gameContext.getRequiredBean(GameBattlefield.class);
-        int playerNumber = gameContext.getRequiredBean(GameConfig.class).getPlayer().getNumber();
-        if (gameBattlefield.isPlayersOnline(playerNumber) && gameMessageConsumers.size() == playerNumber) {
-            gameBattlefield.setStatus(GameStatus.RUNNING);
 
-            initTaskTimer();
-            // 导演开始
-            for (Map.Entry<Integer, Consumer<String>> entry : gameMessageConsumers.entrySet()) {
-                Integer id = entry.getKey();
-
-                entry.getValue().accept(MessageUtils.format(new GameInquireMessage(inquire(1))));
-
-                gameContext.getRequiredBean(GameRoundManager.class).recordTimeStamp(1);
-                log.info("Inquire player {} and waiting for actions with round {}!", id, 1);
-            }
-        } else {
-            log.info("The {} online players not all ready with 3 heroes!", playerNumber);
+        GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
+        GameBattlefield battlefield = gameContext.getRequiredBean(GameBattlefield.class);
+        int playerNumber = gameConfig.getPlayer().getNumber();
+        if (!battlefield.isPlayersOnline(playerNumber) || gameMessageConsumers.size() < playerNumber) {
+            log.info("等待所有玩家 ready，need={}, current={}", playerNumber, gameMessageConsumers.size());
+            return;
         }
+
+        battlefield.setStatus(GameStatus.RUNNING);
+        initTaskTimer();
+        gameMessageConsumers.forEach((id, consumer) -> {
+            consumer.accept(MessageUtils.format(new GameInquireMessage(inquire(1))));
+            gameContext.getRequiredBean(GameRoundManager.class).recordTimeStamp(1);
+            log.info("下发第 1 回合询问帧，playerId={}", id);
+        });
     }
 
     public synchronized void playerAction(GameActions gameActions, Consumer<String> actionResultMessageConsumer) {
-        GameBattlefield gameBattlefield = gameContext.getRequiredBean(GameBattlefield.class);
-        int round = gameActions.getRound();
+        GameBattlefield battlefield = gameContext.getRequiredBean(GameBattlefield.class);
         int playerId = gameActions.getPlayerId();
-
-        if (round == 1) {
-            if (!gameActions.getActions()
-                    .stream()
-                    .map(RoleAction::getAction)
-                    .collect(Collectors.toSet())
-                    .contains(ActionType.PICK)) {
-                log.error("in round 1, must chose heroes!, player{} not chose", playerId);
-                return;
-            }
-            // 第一回合必须选择主车队，各角色管理者完成start操作
-            roleKeepers.forEach(gameRoleKeeper -> gameRoleKeeper.start(gameContext, gameActions));
-        }
-
-        GamePlayerMetadata playerMetadata = gameBattlefield.getGamePlayers().get(playerId);
-        if (playerMetadata == null) {
-            log.error("The player {} is not valid!", playerId);
+        if (!battlefield.getGamePlayers().containsKey(playerId)) {
+            log.error("非法玩家动作：playerId={}", playerId);
             return;
         }
-        if (gameBattlefield.isGameOver()) {
-            log.error("----------------over 1111111:{}", MessageUtils.format(gameOverMessage()));
+        if (battlefield.isGameOver()) {
             actionResultMessageConsumer.accept(MessageUtils.format(gameOverMessage()));
-            log.info("Inquire player {} game is over at round {}!", playerId, round);
             return;
         }
 
-        // 清理客户端的动作
         clearGameActions(gameActions);
-
-        // 追加，添加玩家的动作到当前回合
-        GameRoundManager gameRoundManager = gameContext.getRequiredBean(GameRoundManager.class);
-        gameRoundManager.appendActions(gameActions);
-        gameRoundManager.recordClientActionInfo(round, playerId);
+        GameRoundManager roundManager = gameContext.getRequiredBean(GameRoundManager.class);
+        roundManager.appendActions(gameActions);
+        roundManager.recordClientActionInfo(gameActions.getRound(), playerId);
         gameMessageConsumers.putIfAbsent(playerId, actionResultMessageConsumer);
+
         int playerNumber = gameContext.getRequiredBean(GameConfig.class).getPlayer().getNumber();
-        if (!gameBattlefield.isPlayersOnline(playerNumber)) {
-            log.error("The player is not online!");
-            return;
-        }
-        if (gameRoundManager.canAction(playerNumber)) {
+        if (roundManager.canAction(playerNumber)) {
             directPlay();
-        } else if (log.isDebugEnabled()) {
-            gameBattlefield.getGamePlayers()
-                    .keySet()
-                    .stream()
-                    .filter(id -> id != playerId)
-                    .findFirst()
-                    .ifPresent(
-                            anotherId -> log.debug("Waiting for another player {} actions on round {}", anotherId, round));
         }
     }
 
     private void clearGameActions(GameActions gameActions) {
-
+        if (gameActions.getActions() == null) {
+            gameActions.setActions(new ArrayList<>());
+        }
+        if (gameActions.getActions().isEmpty()) {
+            gameActions.getActions().add(RoleAction.builder().action(ActionType.WAIT).build());
+        }
     }
 
     public void initInitiateTimer() {
-        new Timer().schedule(new TimerTask() {
+        new Timer("lychee-register-timeout", true).schedule(new TimerTask() {
             @Override
             public void run() {
-                try {
-                    if (gameContext.getBean(GameBattlefield.class)
-                            .map(gb -> gb.getStatus() == GameStatus.IDLE)
-                            .orElse(false)) {
-                        GameConfig gameConfig = gameContext.getBean(GameConfig.class).orElse(null);
-                        if (gameConfig == null) {
-                            return;
-                        }
-                        log.debug("Max Register Timeout: {}", gameConfig.getRuntimeSettings().getMaxRegisterTimeout());
-                        log.debug("Register Check: {}",
-                                System.currentTimeMillis() - GameRecorder.INSTANCE.getGameInitiateTime());
-                        if (System.currentTimeMillis() - GameRecorder.INSTANCE.getGameInitiateTime()
-                                > gameConfig.getRuntimeSettings().getMaxRegisterTimeout()) {
-                            int playerNumber = gameConfig.getPlayer().getNumber();
-                            log.debug("Game Config playerNumber: {}", playerNumber);
-                            Collection<GamePlayerMetadata> players = gameContext.getBeansOfType(
-                                    GamePlayerMetadata.class).values();
-                            log.debug("Register playerNumber: {}", players.size());
-                            if (players.size() < playerNumber) {
-                                List<Integer> registerPlayers = players.stream()
-                                        .map(GamePlayerMetadata::getPlayerId)
-                                        .collect(Collectors.toList());
+                gameContext.getBean(GameBattlefield.class)
+                        .filter(battlefield -> battlefield.getStatus() == GameStatus.IDLE)
+                        .ifPresent(battlefield -> {
+                            GameConfig gameConfig = gameContext.getBean(GameConfig.class).orElse(null);
+                            if (gameConfig == null) {
+                                return;
+                            }
+                            long elapsed = System.currentTimeMillis() - GameRecorder.INSTANCE.getGameInitiateTime();
+                            if (elapsed > gameConfig.getRuntimeSettings().getMaxRegisterTimeout()) {
+                                log.warn("注册超时，比赛结束。registered={}",
+                                        gameContext.getBeansOfType(GamePlayerMetadata.class).keySet());
                                 gameMessageConsumers.values()
                                         .forEach(consumer -> consumer.accept(MessageUtils.format(gameOverMessage())));
-                                log.warn("only player {} register, game over.", JSONArray.toJSON(registerPlayers));
                                 gameOver();
                             }
-                        }
-                    }
-                } catch (Exception e) {
-                    log.warn("Initiate Timer Starting : {}" + e.getMessage());
-                }
+                        });
             }
-        }, 1000, 10);
+        }, 1000, 1000);
     }
 
     private void initStartTimer() {
-        new Timer().schedule(new TimerTask() {
+        new Timer("lychee-ready-timeout", true).schedule(new TimerTask() {
             @Override
             public void run() {
-                try {
-                    if (gameContext.getRequiredBean(GameBattlefield.class).getStatus() == GameStatus.STATING) {
-                        GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
-                        if (System.currentTimeMillis() - GameRecorder.INSTANCE.getGameStartTime()
-                                > gameConfig.getRuntimeSettings().getMaxReadyTimeout()) {
-                            log.debug("Max Ready Timeout: {}", gameConfig.getRuntimeSettings().getMaxReadyTimeout());
-                            int playerNumber = gameConfig.getPlayer().getNumber();
-                            log.debug("Game Config playerNumber: {}", playerNumber);
-                            Collection<GamePlayerMetadata> players = gameContext.getBeansOfType(
-                                    GamePlayerMetadata.class).values();
-                            List<Integer> readyPlayers = players.stream()
-                                    .filter(GamePlayerMetadata::isOnline)
-                                    .map(GamePlayerMetadata::getPlayerId)
-                                    .collect(Collectors.toList());
-                            log.debug("Ready playerNumber: {}", readyPlayers.size());
-                            if (readyPlayers.size() < 2) {
-                                gameMessageConsumers.values()
-                                        .forEach(consumer -> consumer.accept(MessageUtils.format(gameOverMessage())));
-                                log.debug("only player {} ready, game over.", JSONArray.toJSON(readyPlayers));
-                                gameOver();
-                            }
-                        }
-                    }
-                } catch (Exception e) {
-                    log.warn("Start Timer Starting : {}", e.getMessage());
+                GameBattlefield battlefield = gameContext.getBean(GameBattlefield.class).orElse(null);
+                if (battlefield == null || battlefield.getStatus() != GameStatus.STATING) {
+                    return;
                 }
+                GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
+                long elapsed = System.currentTimeMillis() - GameRecorder.INSTANCE.getGameStartTime();
+                if (elapsed <= gameConfig.getRuntimeSettings().getMaxReadyTimeout()) {
+                    return;
+                }
+                log.warn("ready 超时，比赛结束。");
+                gameMessageConsumers.values().forEach(consumer -> consumer.accept(MessageUtils.format(gameOverMessage())));
+                gameOver();
             }
-        }, 0, 10);
+        }, 1000, 1000);
     }
 
     private void initTaskTimer() {
-        new Timer().schedule(new TimerTask() {
+        new Timer("lychee-round-timeout", true).schedule(new TimerTask() {
             @Override
             public void run() {
-                if (gameContext.getRequiredBean(GameBattlefield.class).getStatus() == GameStatus.RUNNING) {
-                    GameRoundManager gameRoundManager = gameContext.getRequiredBean(GameRoundManager.class);
-                    // 判断当前回合时间是否超时（超过50ms）
-                    GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
-                    if (gameRoundManager.exceedMaxRoundTime(gameConfig)) {
-                        recordTimeout(gameRoundManager);
-                        log.debug("round {} exceed max timeout. info : {}", gameRoundManager.getRound(),
-                                JSONObject.toJSON(gameRoundManager.getTimeoutRoundCounter()));
-                        // 判断是否有客户端超时次数超过10次
-                        List<Integer> players = gameRoundManager.reachMaxTimeoutRoundPlayers(gameConfig);
-                        if (!players.isEmpty()) {
-                            players.forEach(playerId -> gameContext.getBean(GamePlayerMetadata.class, playerId)
-                                    .ifPresent(gamePlayerMetadata -> gamePlayerMetadata.setOnline(false)));
-                            gameMessageConsumers.values()
-                                    .forEach(consumer -> consumer.accept(MessageUtils.format(gameOverMessage())));
-                            log.warn("play {} reach max timeout round, game over.", JSONArray.toJSON(players));
-                            gameOver();
-                            return;
-                        }
-                        Executors.newSingleThreadExecutor().submit(() -> directPlay());
-                    }
+                GameBattlefield battlefield = gameContext.getBean(GameBattlefield.class).orElse(null);
+                if (battlefield == null || battlefield.getStatus() != GameStatus.RUNNING) {
+                    return;
+                }
+                GameRoundManager roundManager = gameContext.getRequiredBean(GameRoundManager.class);
+                if (roundManager.exceedMaxRoundTime(gameContext.getRequiredBean(GameConfig.class))) {
+                    appendWaitActionsForMissingPlayers(roundManager);
+                    directPlay();
                 }
             }
-        }, 0, 50);
+        }, 1000, 200);
     }
 
-    private void recordTimeout(GameRoundManager gameRoundManager) {
-        GameBattlefield gameBattlefield = gameContext.getRequiredBean(GameBattlefield.class);
-
-        GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
-        PlayerConfig playerConfig = gameConfig.getPlayer();
-        int playerNumber = playerConfig.getNumber();
-        List<Integer> actionPlayers = gameRoundManager.getClientRoundActionInfos().get(gameRoundManager.getRound());
-        Set<Integer> allPlayers = new HashSet<>(gameBattlefield.getGamePlayers().keySet());
-        log.debug("recordTimeout. allPlayers: {}, actionPlayers :{}", allPlayers, actionPlayers);
-        if (playerNumber == 1) {
-            allPlayers.remove(COMPUTER_PLAYER_ID);
+    private void appendWaitActionsForMissingPlayers(GameRoundManager roundManager) {
+        int round = roundManager.getRound();
+        Map<Integer, GameActions> currentActions = roundManager.getCurrentRoundActions();
+        for (Integer playerId : gameContext.getRequiredBean(GameBattlefield.class).getGamePlayers().keySet()) {
+            if (currentActions.containsKey(playerId)) {
+                continue;
+            }
+            GameActions wait = new GameActions();
+            wait.setRound(round);
+            wait.setPlayerId(playerId);
+            wait.getActions().add(RoleAction.builder().action(ActionType.WAIT).build());
+            roundManager.appendActions(wait);
+            log.info("玩家本回合未提交动作，按 WAIT 处理。round={}, playerId={}", round, playerId);
         }
-
-        if (actionPlayers != null) {
-            actionPlayers.forEach(allPlayers::remove);
-        }
-        allPlayers.forEach(gameRoundManager::recordTimeout);
     }
 
     private void directPlay() {
-        GameRoundManager gameRoundManager = gameContext.getRequiredBean(GameRoundManager.class);
-        int round = gameRoundManager.getRound();
+        GameRoundManager roundManager = gameContext.getRequiredBean(GameRoundManager.class);
+        int round = roundManager.getRound();
         if (executedRounds.contains(round)) {
-            log.debug("round {} has execute.", round);
             return;
         }
         executedRounds.add(round);
 
-        // 询问角色当前回合的行动计划，客户端已经反馈到RoundManager，对于服务端的NPC需要实现该接口
-        // 如果后续有单一模式，玩家的角色持有者也可以在该接口反馈行动
         roleKeepers.stream()
                 .map(roleKeeper -> roleKeeper.inquire(gameContext))
                 .filter(Objects::nonNull)
                 .flatMap(Collection::stream)
-                .forEach(gameRoundManager::appendActions);
-        // 所有角色行动开始前：buff效果结算，技能实施效果结算
+                .forEach(roundManager::appendActions);
         roleKeepers.forEach(roleKeeper -> roleKeeper.beforeAction(gameContext));
-        // 所有角色行动的数据结算：伤害
         roleKeepers.forEach(roleKeeper -> roleKeeper.action(gameContext));
-        /*
-         * 所有角色行动结束后的数据结算：
-         * 1、状态结算
-         * 2、状态后处理
-         * 3、计时递减：持续施法回合、状态回合
-         * 4、荔枝结算：城寨击杀粮草结算
-         * .........
-         */
         roleKeepers.forEach(roleKeeper -> roleKeeper.afterAction(gameContext));
-        // 生成当前回合的replay
         replayRound();
-        // 打扫战场
+
+        RuntimeSettings runtimeSettings = gameContext.getRequiredBean(GameConfig.class).getRuntimeSettings();
         GameBattlefield battlefield = gameContext.getRequiredBean(GameBattlefield.class);
-        battlefield.sweep();
-
-        // TODO 游戏是否结束判定, 如果超过总时间：600秒，则游戏结束
-        int maxTime = gameContext.getRequiredBean(GameConfig.class).getRuntimeSettings().getMaxTime();
-
-        GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
-        RuntimeSettings runtimeSettings = gameConfig.getRuntimeSettings();
-        int maxGameRound = runtimeSettings.getMaxGameRound();
-        if (maxGameRound > 0 && round >= maxGameRound) {
+        if (runtimeSettings.getMaxGameRound() > 0 && round >= runtimeSettings.getMaxGameRound()) {
             gameOver();
-            log.info("The game will over at the max round {}!", round);
+            log.info("达到最大回合，比赛结束。round={}", round);
         }
 
         if (battlefield.isGameOver()) {
-            for (Map.Entry<Integer, Consumer<String>> entry : gameMessageConsumers.entrySet()) {
-                Integer id = entry.getKey();
-                entry.getValue().accept(MessageUtils.format(gameOverMessage()));
-                log.error("----------------over 22222:{}", MessageUtils.format(gameOverMessage()));
-                log.info("Inquire player {} game is over at round {}!", id, round);
-            }
+            GameOverMessage overMessage = gameOverMessage();
+            gameMessageConsumers.values().forEach(consumer -> consumer.accept(MessageUtils.format(overMessage)));
             return;
         }
 
-        // 游戏进入下一回合
-        int nextRound = gameRoundManager.nextRound();
-        // 询问下个回合行动
-        for (Map.Entry<Integer, Consumer<String>> entry : gameMessageConsumers.entrySet()) {
-            Integer id = entry.getKey();
-            entry.getValue().accept(MessageUtils.format(new GameInquireMessage(inquire(nextRound))));
-            gameRoundManager.recordTimeStamp(nextRound);
-            log.info("Inquire player {} and waiting for actions with round {}!", id, nextRound);
-        }
+        int nextRound = roundManager.nextRound();
+        gameMessageConsumers.forEach((id, consumer) -> {
+            consumer.accept(MessageUtils.format(new GameInquireMessage(inquire(nextRound))));
+            roundManager.recordTimeStamp(nextRound);
+            log.info("下发询问帧，playerId={}, round={}", id, nextRound);
+        });
     }
 
     private void replayRound() {
-        GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
-        GameRoundManager gameRoundManager = gameContext.getRequiredBean(GameRoundManager.class);
-        int round = gameRoundManager.getRound();
-        for (CampType campType : CampType.values()) {
-            if (campType == CampType.NEUTRAL) {
-                continue;
+        int round = gameContext.getRequiredBean(GameRoundManager.class).getRound();
+        List<LycheeReplayEvent> events = gameContext.getBean(LycheeRoundEvents.class)
+                .map(LycheeRoundEvents::getEvents)
+                .orElse(Collections.emptyList());
+        ReplayMachine.INSTANCE.round(replayRound -> {
+            replayRound.setRound(round);
+            replayRound.setTick(round - 1);
+            replayRound.setMessages(events);
+            replayRound.setPlayers(LycheeGameRoleKeeper.toReplayPlayers(gameContext));
+            for (ReplayPlayer player : replayRound.getPlayers()) {
+                replayRound.getScores().put(player.getTeamId(), player.getTotalScore());
             }
-            // 如果不进行视野调测，则不生成双方阵营的Replay
-            if (!gameConfig.isDebugWithViewRange() && campType != CampType.NONE) {
-                continue;
-            }
-            //TODO 生成双方阵营的Replay文件
-        }
+        }, CampType.NONE);
     }
 
     public GameOverMessage gameOverMessage() {
         GameOver gameOver = new GameOver();
-        GameBattlefield battlefield = gameContext.getRequiredBean(GameBattlefield.class);
-        for (Map.Entry<Integer, GamePlayerMetadata> entry : battlefield.getGamePlayers().entrySet()) {
-            Integer playerId = entry.getKey();
-            GamePlayerMetadata playerMetadata = entry.getValue();
+        Map<Integer, LycheeTeamState> stateMap = gameContext.getBeansOfType(LycheeTeamState.class)
+                .values()
+                .stream()
+                .collect(Collectors.toMap(LycheeTeamState::getPlayerId, state -> state));
+        for (GamePlayerMetadata metadata : gameContext.getRequiredBean(GameBattlefield.class).getGamePlayers().values()) {
+            LycheeTeamState state = stateMap.get(metadata.getPlayerId());
             gameOver.addPlayer(GameOverPlayer.builder()
-                    .playerId(playerId)
-                    .playerName(playerMetadata.getPlayerName())
-                    .online(playerMetadata.isOnline())
-                    .totalGold(playerMetadata.getSupplies())
+                    .playerId(metadata.getPlayerId())
+                    .playerName(metadata.getPlayerName())
+                    .online(metadata.isOnline())
+                    .camp(state == null ? metadata.getCamp().getId() : state.getCamp().getId())
+                    .delivered(state != null && state.isDelivered())
+                    .deliverRound(state == null ? 0 : state.getDeliverRound())
+                    .freshness(state == null ? 0.0D : state.getFreshness())
+                    .goodFruit(state == null ? 0 : state.getGoodFruit())
+                    .badFruit(state == null ? 0 : state.getBadFruit())
+                    .totalScore(state == null ? 0 : state.getTotalScore())
+                    .totalGold(state == null ? 0 : state.getTotalScore())
+                    .scoreDetail(state == null ? null : state.getScoreDetail())
                     .build());
         }
-        //TODO 游戏结束消息
         replayFinish(gameOver);
         return new GameOverMessage(gameOver);
     }
 
     private void replayFinish(GameOver gameOver) {
-        GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
-        for (CampType campType : CampType.values()) {
-            if (campType == CampType.NEUTRAL) {
-                continue;
-            }
-            // 如果不进行视野调测，则不生成双方阵营的Replay
-            if (!gameConfig.isDebugWithViewRange() && campType != CampType.NONE) {
-                continue;
-            }
-            ReplayMachine.INSTANCE.finish(replayFinish -> replayFinish.setPlayers(gameOver.getPlayers()), campType);
-        }
+        ReplayMachine.INSTANCE.finish(replayFinish -> {
+            replayFinish.setOverRound(gameContext.getRequiredBean(GameRoundManager.class).getRound());
+            replayFinish.setPlayers(gameOver.getPlayers());
+            gameOver.getPlayers()
+                    .stream()
+                    .max(Comparator.comparingInt(GameOverPlayer::getTotalScore))
+                    .ifPresent(player -> replayFinish.setWinnerPlayerId(player.getPlayerId()));
+        }, CampType.NONE);
     }
 
     private GameInquire inquire(int round) {
         GameInquire gameInquire = new GameInquire();
         gameInquire.setRound(round);
         gameInquire.setPlayers(generateInquirePlayers());
-        //TODO 设置 地图上 关隘，驿站等信息
         gameInquire.setPostStationInquires(generatePostStation());
         return gameInquire;
     }
 
-    // 返回建筑物信息（关隘，驿站等信息）
     private List<PostStationInquire> generatePostStation() {
-        return null;
+        return Collections.emptyList();
     }
 
-    // 获取玩家信息并返回
     private List<PlayerInquire> generateInquirePlayers() {
-        GameBattlefield battlefield = gameContext.getRequiredBean(GameBattlefield.class);
-        return null;
+        return LycheeGameRoleKeeper.getTeamStates(gameContext)
+                .stream()
+                .map(this::toPlayerInquire)
+                .collect(Collectors.toList());
+    }
+
+    private PlayerInquire toPlayerInquire(LycheeTeamState state) {
+        PlayerInquire inquire = new PlayerInquire();
+        inquire.setPlayerId(state.getPlayerId());
+        inquire.setCamp(state.getCamp().getId());
+        inquire.setTeamId(state.getCamp().name());
+        inquire.setPlayerName(state.getPlayerName());
+        inquire.setOnline(state.isOnline());
+        inquire.setState(state.getState());
+        inquire.setCurrentNodeId(state.getCurrentNodeId());
+        inquire.setNextNodeId(state.getNextNodeId());
+        inquire.setRouteEdgeId(state.getRouteEdgeId());
+        inquire.setMoveProgress(state.getMoveProgress());
+        inquire.setFreshness(state.getFreshness());
+        inquire.setGoodFruit(state.getGoodFruit());
+        inquire.setBadFruit(state.getBadFruit());
+        inquire.setVerified(state.isVerified());
+        inquire.setDelivered(state.isDelivered());
+        inquire.setTotalScore(state.getTotalScore());
+        inquire.setScoreDetail(state.getScoreDetail());
+        inquire.setSupplies(state.getTotalScore());
+        inquire.setMorale(state.getGoodFruit());
+        return inquire;
     }
 
     private GameStart startGame() {
-        // 加载游戏启动的地图
         MapConfig mapConfig = gameContext.getRequiredBean(GameConfig.class).getMap();
-        // "path": "classpath:game-start-map.json"
         GameStartMap gameStartMap = JsonUtils.readObject(mapConfig.getPath(), GameStartMap.class);
-        // 获取所有已经注册的玩家ID
-        List<Integer> registeredPlayerIdList = gameContext.getBeansOfType(GamePlayerMetadata.class)
+        if (gameStartMap == null) {
+            throw new GameException("Failed to load map: " + mapConfig.getPath());
+        }
+
+        List<Integer> ids = gameContext.getBeansOfType(GamePlayerMetadata.class)
                 .values()
                 .stream()
                 .map(GamePlayerMetadata::getPlayerId)
+                .sorted()
                 .collect(Collectors.toList());
-        int minId = registeredPlayerIdList.stream()
-                .mapToInt(Integer::intValue)
-                .min()
-                .orElseThrow(() -> new GameException("Not found any player id!"));
-        int maxId = registeredPlayerIdList.stream()
-                .mapToInt(Integer::intValue)
-                .max()
-                .orElseThrow(() -> new GameException("Not found any player id!"));
-        // 构造游戏开始消息体
-        return GameStart.withPlayers(bindCampAndCreateStartPlayer(CampType.RED, redPlayerId, minId),
-                bindCampAndCreateStartPlayer(CampType.BLUE, bluePlayerId, maxId)).playOnMap(gameStartMap);
+        if (ids.isEmpty()) {
+            throw new GameException("Not found any player id.");
+        }
+        GameStartPlayer red = bindCampAndCreateStartPlayer(CampType.RED, redPlayerId, ids.get(0));
+        GameStartPlayer blue = bindCampAndCreateStartPlayer(CampType.BLUE, bluePlayerId, ids.get(ids.size() - 1));
+        return GameStart.withPlayers(red, blue).playOnMap(gameStartMap);
     }
 
-    private GameStartPlayer bindCampAndCreateStartPlayer(CampType campType, int playerId, int defaultPlayerId) {
+    private GameStartPlayer bindCampAndCreateStartPlayer(CampType campType, int presetPlayerId, int defaultPlayerId) {
+        int playerId = presetPlayerId == -1 ? defaultPlayerId : presetPlayerId;
         GameStartPlayer startPlayer = new GameStartPlayer();
         startPlayer.setCamp(campType.getId());
-        startPlayer.setPlayerId(playerId == -1 ? defaultPlayerId : playerId);
-        if (defaultPlayerId != playerId) {
-            log.error("Please check playerId in start.bat({}) or registration message({}).", playerId, defaultPlayerId);
-        }
-        // 更新上下文中玩家阵营
-        gameContext.getBean(GamePlayerMetadata.class, startPlayer.getPlayerId())
-                .ifPresent(metadata -> metadata.setCamp(campType));
+        startPlayer.setPlayerId(playerId);
+        gameContext.getBean(GamePlayerMetadata.class, playerId).ifPresent(metadata -> metadata.setCamp(campType));
         return startPlayer;
     }
 
-    /**
-     * 玩家掉线
-     *
-     * @param playerId 玩家ID
-     */
     public synchronized void breakDown(Integer playerId) {
-        log.info("The player {} is break down!", playerId);
+        log.warn("玩家断线，比赛进入结束流程。playerId={}", playerId);
         gameContext.getBean(GamePlayerMetadata.class, playerId).ifPresent(metadata -> metadata.setOnline(false));
+        gameContext.getBean(LycheeTeamState.class, playerId).ifPresent(state -> state.setOnline(false));
         gameOver();
         gameMessageConsumers.values().forEach(consumer -> consumer.accept(MessageUtils.format(gameOverMessage())));
-        gameContext.removeBean(playerId, GamePlayerMetadata.class);
-        gameContext.removeBean(COMPUTER_PLAYER_ID, GamePlayerMetadata.class);
-        gameContext.getRequiredBean(GameBattlefield.class).getGamePlayers().remove(playerId);
-        gameContext.getRequiredBean(GameBattlefield.class).getGamePlayers().remove(COMPUTER_PLAYER_ID);
-        log.info("Game is over at round {}!", gameContext.getRequiredBean(GameRoundManager.class).getRound());
     }
 
-    /**
-     * 游戏是否结束
-     *
-     * @return 结束返回{@code true}，未结束返回{@code false}
-     */
     public boolean isGameOver() {
         return gameContext.getBean(GameBattlefield.class).map(GameBattlefield::isGameOver).orElse(false);
     }
@@ -589,7 +518,11 @@ public class Director {
             return;
         }
         BattleRecorder.outputResultFile(gameContext);
-        gameContext.getBean(GameBattlefield.class)
-                .ifPresent(gameBattlefield -> gameBattlefield.setStatus(GameStatus.OVER));
+        gameContext.getBean(GameBattlefield.class).ifPresent(battlefield -> battlefield.setStatus(GameStatus.OVER));
+    }
+
+    private String trim(String value, int maxLength) {
+        String safe = Objects.toString(value, "");
+        return safe.length() <= maxLength ? safe : safe.substring(0, maxLength);
     }
 }

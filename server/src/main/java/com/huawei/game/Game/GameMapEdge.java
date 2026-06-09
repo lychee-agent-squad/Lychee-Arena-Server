@@ -1,0 +1,33 @@
+package com.huawei.game.Game;
+
+import lombok.Getter;
+import lombok.Setter;
+
+/**
+ * 站点路线边配置。distance 按 Tick 计，bidirectional=true 时可双向通行。
+ */
+@Getter
+@Setter
+public class GameMapEdge {
+    private String edgeId;
+
+    private String fromNode;
+
+    private String toNode;
+
+    private String routeType;
+
+    private int distance;
+
+    private boolean bidirectional = true;
+
+    public boolean matches(String from, String to) {
+        if (from == null || to == null) {
+            return false;
+        }
+        if (from.equals(fromNode) && to.equals(toNode)) {
+            return true;
+        }
+        return bidirectional && from.equals(toNode) && to.equals(fromNode);
+    }
+}

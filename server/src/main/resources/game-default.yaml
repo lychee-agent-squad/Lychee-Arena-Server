@@ -1,0 +1,31 @@
+game:
+  debugWithViewRange: false
+  debugWithoutPlayers: false
+  player:
+    number: 2
+    heroNumber: 0
+  runtimeSettings:
+    maxGameRound: 600
+    maxTime: 600
+    roundMaxTimeout: 1000
+    maxRegisterTimeout: 30000
+    maxReadyTimeout: 30000
+    maxTimeoutRound: 10
+  map:
+    path: classpath:game-start-map.json
+    mapId: 1
+    maxX: 8
+    maxY: 5
+  output:
+    replayFilePath: ./replay.txt
+    dataFilePath: ./result.json
+  lychee:
+    initialGoodFruit: 100
+    initialFreshness: 100.0
+    movingFreshnessLoss: 0.5
+    waitingFreshnessLoss: 0.2
+    deliveryScore: 300
+    goodFruitScore: 220
+    freshnessScore: 220
+    timeScore: 140
+    freshnessThresholdStep: 10

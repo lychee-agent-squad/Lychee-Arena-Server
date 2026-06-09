@@ -20,13 +20,15 @@ public class GameConfig {
 
     private boolean debugWithoutPlayers = false;
 
-    private PlayerConfig player;
+    private PlayerConfig player = new PlayerConfig();
 
     private List<MessageConfig> messages = new ArrayList<>();
 
-    private RuntimeSettings runtimeSettings;
+    private RuntimeSettings runtimeSettings = new RuntimeSettings();
 
-    private GameOutput output;
+    private GameOutput output = new GameOutput();
 
-    private MapConfig map;
+    private MapConfig map = new MapConfig();
+
+    private LycheeRuleConfig lychee = new LycheeRuleConfig();
 }

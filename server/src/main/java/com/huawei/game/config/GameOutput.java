@@ -10,7 +10,7 @@ import lombok.Setter;
 @Getter
 @Setter
 public class GameOutput {
-    private String replayFilePath;
+    private String replayFilePath = "./replay.txt";
 
-    private String dataFilePath;
+    private String dataFilePath = "./result.json";
 }

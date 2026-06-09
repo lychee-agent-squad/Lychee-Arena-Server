@@ -21,6 +21,36 @@ public class ReplayPlayer {
 
     private String name;
 
+    private Integer playerId;
+
+    private String teamId;
+
+    private boolean online = true;
+
+    private String state;
+
+    private String currentNodeId;
+
+    private String nextNodeId;
+
+    private String routeEdgeId;
+
+    private double freshness;
+
+    private int goodFruit;
+
+    private int badFruit;
+
+    private boolean verified;
+
+    private boolean delivered;
+
+    private int deliverRound;
+
+    private int totalScore;
+
+    private Object scoreDetail;
+
     private int totalKilled;
 
     private ReplayDashboard dashboard;

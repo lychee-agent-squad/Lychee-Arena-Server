@@ -14,7 +14,13 @@ import java.util.List;
 @Getter
 @Setter
 public class ReplayFinish {
-    private String type = "finish";
+    private String type = "over";
+
+    private String matchId = "match_001";
+
+    private int overRound;
+
+    private int winnerPlayerId;
 
     private List<GameOverPlayer> players = new ArrayList<>();
 }

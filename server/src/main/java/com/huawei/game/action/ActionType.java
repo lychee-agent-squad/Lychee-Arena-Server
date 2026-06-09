@@ -19,9 +19,17 @@ public enum ActionType {
      */
     BUFF,
     /**
+     * 等待，本 Tick 不执行主动操作
+     */
+    WAIT,
+    /**
      * 移动
      */
     MOVE,
+    /**
+     * 到达终点后交付荔枝
+     */
+    DELIVER,
     /**
      * 占领驿站
      */

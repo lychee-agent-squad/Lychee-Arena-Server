@@ -33,6 +33,11 @@ public class RoleAction {
     private Position position;
 
     /**
+     * 路线图模式下的目标站点，例如 S07。
+     */
+    private String targetNodeId;
+
+    /**
      * PICK选择主车队，必选
      */
     private List<Integer> roles;

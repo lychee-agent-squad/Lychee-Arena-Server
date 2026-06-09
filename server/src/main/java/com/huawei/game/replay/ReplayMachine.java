@@ -1,14 +1,11 @@
 package com.huawei.game.replay;
+
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.serializer.SerializerFeature;
-
 import com.huawei.game.Game.CampType;
-import com.huawei.game.Game.GameContexts;
-import com.huawei.game.config.GameConfig;
 import lombok.Getter;
 import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
-
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 
@@ -18,17 +15,15 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
-import java.util.HashMap;
+import java.util.EnumMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+
 /**
- * @FileName ReplayMachine
- * @Description
- * @Author ThreeStone
- * @date 2026-06-08
- **/
+ * 一行一帧的 replay 写入器。
+ */
 @Getter
 @Setter
 @Slf4j
@@ -37,47 +32,41 @@ public class ReplayMachine {
 
     private static final String REPLAY_SUFFIX = ".txt";
 
-    private Map<CampType, AtomicBoolean> startRecorded = new HashMap<>();
+    private final Map<CampType, AtomicBoolean> startRecorded = new EnumMap<>(CampType.class);
 
-    private Map<CampType, AtomicBoolean> finishRecorded = new HashMap<>();
+    private final Map<CampType, AtomicBoolean> finishRecorded = new EnumMap<>(CampType.class);
 
-    private String replayFilePath;
+    private String replayFilePath = "./replay.txt";
 
     private ReplayMachine() {
-        this.replayFilePath = GameContexts.getGameContext()
-                .getRequiredBean(GameConfig.class)
-                .getOutput()
-                .getReplayFilePath();
     }
 
     public void reset() {
         startRecorded.clear();
         finishRecorded.clear();
-        ReplayMessage.reset();
         for (CampType campType : CampType.values()) {
             if (campType == CampType.NEUTRAL) {
                 continue;
             }
             startRecorded.put(campType, new AtomicBoolean(false));
             finishRecorded.put(campType, new AtomicBoolean(false));
-            Path replayPath = getReplayPath(campType);
             try {
-                Files.deleteIfExists(replayPath);
+                Files.deleteIfExists(getReplayPath(campType));
             } catch (IOException ex) {
-                log.error("Failed to delete replay file {}", replayPath);
+                log.error("删除 replay 文件失败：{}", ExceptionUtils.getStackTrace(ex));
             }
         }
     }
 
     public synchronized void start(Consumer<ReplayStart> startConsumer, CampType campType) {
-        AtomicBoolean recorded = startRecorded.get(campType);
-        if (Optional.ofNullable(recorded).map(AtomicBoolean::get).orElse(false)) {
+        AtomicBoolean recorded = startRecorded.computeIfAbsent(campType, key -> new AtomicBoolean(false));
+        if (recorded.get()) {
             return;
         }
         ReplayStart replayStart = new ReplayStart();
         startConsumer.accept(replayStart);
         appendLine(replayStart, campType);
-        Optional.ofNullable(recorded).ifPresent(rd -> rd.set(true));
+        recorded.set(true);
     }
 
     public synchronized void round(Consumer<ReplayRound> roundConsumer, CampType campType) {
@@ -87,35 +76,43 @@ public class ReplayMachine {
     }
 
     public synchronized void finish(Consumer<ReplayFinish> finishConsumer, CampType campType) {
-        AtomicBoolean recorded = finishRecorded.get(campType);
-        if (Optional.ofNullable(recorded).map(AtomicBoolean::get).orElse(false)) {
+        AtomicBoolean recorded = finishRecorded.computeIfAbsent(campType, key -> new AtomicBoolean(false));
+        if (recorded.get()) {
             return;
         }
         ReplayFinish replayFinish = new ReplayFinish();
         finishConsumer.accept(replayFinish);
         appendLine(replayFinish, campType);
-        Optional.ofNullable(recorded).ifPresent(rd -> rd.set(true));
+        recorded.set(true);
     }
 
     private void appendLine(Object lineObj, CampType campType) {
         try {
+            Path replayPath = getReplayPath(campType);
+            Optional.ofNullable(replayPath.getParent()).ifPresent(parent -> {
+                try {
+                    Files.createDirectories(parent);
+                } catch (IOException ex) {
+                    throw new IllegalStateException(ex);
+                }
+            });
             String jsonString = JSON.toJSONString(lineObj, SerializerFeature.DisableCircularReferenceDetect)
                     + System.lineSeparator();
-            Path originReplayPath = getReplayPath(campType);
-            Files.write(originReplayPath, jsonString.getBytes(StandardCharsets.UTF_8), StandardOpenOption.CREATE,
+            Files.write(replayPath, jsonString.getBytes(StandardCharsets.UTF_8), StandardOpenOption.CREATE,
                     StandardOpenOption.WRITE, StandardOpenOption.APPEND);
-        } catch (IOException ex) {
-            log.error("Failed to append replay line cause by {}", ExceptionUtils.getStackTrace(ex));
+        } catch (Exception ex) {
+            log.error("写入 replay 失败：{}", ExceptionUtils.getStackTrace(ex));
         }
     }
 
     private Path getReplayPath(CampType campType) {
-        Path originReplayPath = Paths.get(replayFilePath);
-        if (campType != CampType.NONE) {
-            originReplayPath = originReplayPath.getParent()
-                    .resolve(StringUtils.removeEndIgnoreCase(originReplayPath.getFileName().toString(), REPLAY_SUFFIX) + "-"
-                            + campType + REPLAY_SUFFIX);
+        Path originReplayPath = Paths.get(StringUtils.defaultIfBlank(replayFilePath, "./replay.txt"));
+        if (campType == CampType.NONE) {
+            return originReplayPath;
         }
-        return originReplayPath;
+        String fileName = StringUtils.removeEndIgnoreCase(originReplayPath.getFileName().toString(), REPLAY_SUFFIX)
+                + "-" + campType + REPLAY_SUFFIX;
+        Path parent = originReplayPath.getParent();
+        return parent == null ? Paths.get(fileName) : parent.resolve(fileName);
     }
 }

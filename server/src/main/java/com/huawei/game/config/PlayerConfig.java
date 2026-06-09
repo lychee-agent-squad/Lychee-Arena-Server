@@ -10,7 +10,7 @@ import lombok.Setter;
 @Getter
 @Setter
 public class PlayerConfig {
-    private int number;
+    private int number = 2;
 
     private int heroNumber;
 

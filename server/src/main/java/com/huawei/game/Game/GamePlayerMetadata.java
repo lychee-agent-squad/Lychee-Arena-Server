@@ -19,7 +19,7 @@ public class GamePlayerMetadata {
 
     private String version;
 
-    private CampType camp;
+    private CampType camp = CampType.NONE;
 
     private int supplies = 100;
 
