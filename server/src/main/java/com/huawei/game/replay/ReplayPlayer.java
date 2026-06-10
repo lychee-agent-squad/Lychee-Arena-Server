@@ -2,8 +2,6 @@ package com.huawei.game.replay;
 import lombok.Getter;
 import lombok.Setter;
 
-import java.util.ArrayList;
-import java.util.List;
 /**
  * @FileName ReplayPlayer
  * @Description
@@ -68,10 +66,6 @@ public class ReplayPlayer {
     private boolean breakOrderReady;
 
     private int totalKilled;
-
-    private ReplayDashboard dashboard;
-
-    private List<ReplayObject> objs = new ArrayList<>();
 
     /**
      * 粮草数

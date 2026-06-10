@@ -43,7 +43,6 @@ import com.huawei.game.message.GameStartMessage;
 import com.huawei.game.message.inquire.ActionResult;
 import com.huawei.game.message.inquire.GameInquire;
 import com.huawei.game.message.inquire.PlayerInquire;
-import com.huawei.game.message.inquire.PostStationInquire;
 import com.huawei.game.message.inquire.ProcessInquire;
 import com.huawei.game.model.GameActions;
 import com.huawei.game.model.GameReady;
@@ -549,7 +548,6 @@ public class Director {
         gameInquire.setTick(Math.max(0, round - 1));
         gameInquire.setPhase(phase(round));
         gameInquire.setPlayers(generateInquirePlayers());
-        gameInquire.setPostStationInquires(generatePostStation());
         gameInquire.setNodes(generateNodeView(matchState, viewerPlayerId));
         gameInquire.setEdges(map.getEdges());
         gameInquire.setWeather(generateWeather(round));
@@ -741,10 +739,6 @@ public class Director {
             return ActionType.WAIT.name();
         }
         return actions.getActions().get(0).getAction().name();
-    }
-
-    private List<PostStationInquire> generatePostStation() {
-        return Collections.emptyList();
     }
 
     private List<PlayerInquire> generateInquirePlayers() {

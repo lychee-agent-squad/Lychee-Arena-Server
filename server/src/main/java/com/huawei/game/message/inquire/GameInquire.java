@@ -33,8 +33,6 @@ public class GameInquire {
 
     private List<PlayerInquire> players = new LinkedList<>();
 
-    private List<PostStationInquire> postStationInquires = new LinkedList<>();
-
     private List<LycheeNodeState> nodes = new ArrayList<>();
 
     private List<GameMapEdge> edges = new ArrayList<>();
