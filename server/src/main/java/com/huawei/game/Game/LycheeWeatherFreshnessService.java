@@ -7,7 +7,7 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
- * Owns weather, freshness decay and temporary movement/freshness buffs.
+ * 负责天气、生鲜度衰减以及临时移动/保鲜 Buff 规则。
  */
 @Slf4j
 class LycheeWeatherFreshnessService {
@@ -71,7 +71,7 @@ class LycheeWeatherFreshnessService {
         if (round <= 0 || processType == null) {
             return 0;
         }
-        // Process weather delays are configuration-driven, e.g. heavy rain slows dock/water handling.
+        // 处理站点的天气加时来自配置，例如暴雨会拖慢码头/水路处理。
         return activeWeather(gameContext, round)
                 .stream()
                 .mapToInt(weather -> weather.getProcessRoundAdd().getOrDefault(processType, 0))
@@ -104,7 +104,7 @@ class LycheeWeatherFreshnessService {
         double before = state.getFreshness();
         double loss = movingThisRound ? routeFreshnessLoss(gameContext, state.getRouteType())
                 : stateFreshnessLoss(gameContext, state);
-        // Freshness loss is multiplicative: base state/route loss * weather * active protection buffs.
+        // 生鲜度损耗按乘法叠加：基础状态/路线损耗 * 天气倍率 * 当前保鲜 Buff。
         loss = loss * weatherFreshnessMultiplier(gameContext, round) * buffFreshnessMultiplier(state);
         state.setFreshness(Math.max(0.0D, before - loss));
         addEvent(roundEvents, round, "FRESHNESS_DROP")
@@ -184,7 +184,7 @@ class LycheeWeatherFreshnessService {
         }
         String processType = state.getCurrentProcessType();
         String targetNodeId = state.getProcessTargetNodeId();
-        // A team has only one main process bar; if frozen good fruit cost is liquidated, that bar is cancelled.
+        // 每队同一时刻只有一个主读条；冻结好果成本被清算时，直接中断该读条。
         state.setState("COST_BANKRUPT");
         state.setCurrentProcessType(null);
         state.setProcessTargetNodeId(null);

@@ -6,7 +6,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * Handles bounty creation and score-only claim rules.
+ * 负责皇榜悬赏创建与只奖励分数的领取规则。
  */
 class LycheeBountyService {
 
@@ -87,7 +87,7 @@ class LycheeBountyService {
 
     private void createBounty(GameContext gameContext, LycheeNodeState nodeState, String reason, int round,
                               LycheeRoundEvents roundEvents) {
-        // A node has at most one active bounty; cooldown prevents farming the same guard repeatedly.
+        // 同一节点同时最多一个激活悬赏；冷却时间用于避免反复刷同一处设卡。
         LycheeGuardState guard = nodeState.getGuard();
         if (guard == null || !guard.isActive()
                 || hasActiveBounty(gameContext, nodeState.getNodeId())

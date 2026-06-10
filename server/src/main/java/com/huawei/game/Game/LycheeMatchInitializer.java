@@ -12,14 +12,14 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
- * Builds the authoritative dynamic match state from the static map and rule set.
+ * 根据静态地图和规则配置构建权威比赛动态状态。
  */
 class LycheeMatchInitializer {
 
     LycheeMatchState initMatchState(GameContext gameContext, GameStartMap map) {
         LycheeRuleSet ruleSet = LycheeGameRoleKeeper.ruleSet(gameContext);
         LycheeMatchState matchState = new LycheeMatchState();
-        // Map nodes are static geometry; resources, process stations, obstacles and weather are match state.
+        // 地图节点是静态几何结构；资源、处理站点、障碍和天气属于本局动态状态。
         for (GameMapNode node : map.getNodes()) {
             LycheeNodeState nodeState = LycheeNodeState.fromNode(node);
             matchState.getNodes().put(node.getNodeId(), nodeState);
@@ -128,7 +128,7 @@ class LycheeMatchInitializer {
     }
 
     private void seedObstacles(GameContext gameContext, LycheeMatchState matchState) {
-        // Obstacle placement is deterministic by seed so replay and online adjudication match exactly.
+        // 障碍生成由 seed 决定，确保回放和线上裁判结果一致。
         LycheeRuleSet.ObstacleRules obstacleRules = LycheeGameRoleKeeper.ruleSet(gameContext).getObstacles();
         List<String> types = obstacleRules.getTypes();
         for (String nodeId : obstacleRules.getCandidateNodeIds()) {

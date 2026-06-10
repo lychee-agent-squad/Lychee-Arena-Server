@@ -12,7 +12,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * Calculates final score details and penalty deltas.
+ * 负责总分明细、非法动作惩罚和交付后惩罚结算。
  */
 class LycheeScoringService {
 
@@ -49,7 +49,7 @@ class LycheeScoringService {
     }
 
     void calculateScore(GameContext gameContext, LycheeTeamState state, int round) {
-        // Score details remain explainable: delivery, fruit, freshness, time, tasks, bounty and penalties.
+        // 分数明细保持可解释：交付、果量、鲜度、时间、任务、悬赏、罚分分别记录。
         int durationRound = Optional.ofNullable(gameContext.getBean(GameConfig.class).orElse(null))
                 .map(GameConfig::getRuntimeSettings)
                 .map(RuntimeSettings::getMaxTime)

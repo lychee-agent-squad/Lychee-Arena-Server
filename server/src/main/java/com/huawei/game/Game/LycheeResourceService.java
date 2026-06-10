@@ -6,7 +6,7 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Shared inventory operations for resources carried by teams or stocked on nodes.
+ * 统一处理队伍背包和节点库存中的资源增减。
  */
 class LycheeResourceService {
 
@@ -15,7 +15,7 @@ class LycheeResourceService {
     }
 
     static void decrementResource(Map<String, Integer> resources, String resourceType, int amount) {
-        // Keep zero-count entries because existing replay/state assertions expose depleted resources as 0 stock.
+        // 保留 0 库存项，兼容现有回放和状态断言中“资源已耗尽但仍显示 0”的语义。
         resources.put(resourceType, Math.max(0, resources.getOrDefault(resourceType, 0) - amount));
     }
 
