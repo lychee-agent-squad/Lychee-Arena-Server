@@ -323,7 +323,6 @@ public class Director {
         clearGameActions(gameActions);
         GameRoundManager roundManager = gameContext.getRequiredBean(GameRoundManager.class);
         roundManager.appendActions(gameActions);
-        roundManager.recordClientActionInfo(gameActions.getRound(), playerId);
         gameMessageConsumers.putIfAbsent(playerId, actionResultMessageConsumer);
         // 回合窗口是固定时长：即使双方都提前提交，也要等 roundMaxTimeout 到期后统一结算。
         log.info("已收到玩家动作，等待回合窗口到期后结算。round={}, playerId={}", gameActions.getRound(), playerId);

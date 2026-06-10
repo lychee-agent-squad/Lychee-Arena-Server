@@ -1,10 +1,5 @@
 package com.huawei.game.config;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
 
-import com.huawei.game.Game.CampType;
 import lombok.Getter;
 import lombok.Setter;
 /**
@@ -29,8 +24,6 @@ public class GameConfig {
     private boolean debugWithoutPlayers = false;
 
     private PlayerConfig player = new PlayerConfig();
-
-    private List<MessageConfig> messages = new ArrayList<>();
 
     private RuntimeSettings runtimeSettings = new RuntimeSettings();
 

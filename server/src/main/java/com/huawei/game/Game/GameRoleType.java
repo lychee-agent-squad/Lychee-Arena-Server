@@ -1,8 +1,6 @@
 package com.huawei.game.Game;
 import lombok.Getter;
 
-import org.apache.commons.lang3.StringUtils;
-
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
@@ -62,42 +60,6 @@ public enum GameRoleType {
         return codeTypes.getOrDefault(code, MOUNTAIN);
     }
 
-    public static String getRoleTypeFromValue(int roleId) {
-        if (roleId >= 40 && roleId <= 42) {
-            return "GENERAL";
-        } else if (roleId >= 43 && roleId <= 45) {
-            return "COMMANDER";
-        } else if (roleId >= 46 && roleId <= 48) {
-            return "COUNSELOR";
-        }
-        return StringUtils.EMPTY;
-    }
-
-    public static GameRoleType fromValue(int roleId) {
-        return codeTypes.getOrDefault(String.valueOf(roleId), MOUNTAIN);
-    }
-
-    public boolean isHero() {
-        return value >= 40 && value <= 48;
-    }
-
-    public boolean isSoldier() {
-        return value >= 7 && value <= 8;
-    }
-
-    public boolean isBase() {
-        return GameRoleType.BASE_BLUE == this || GameRoleType.BASE_RED == this;
-    }
-
-    public boolean isBuildings() {
-        return isBaseOrCity() || GameRoleType.FLAG == this;
-    }
-
-    public boolean isBaseOrCity() {
-        return GameRoleType.BASE_BLUE == this || GameRoleType.BASE_RED == this|| GameRoleType.SMALL_CITY == this || GameRoleType.MIDDLE_CITY == this
-                || GameRoleType.BIG_CITY == this;
-    }
-
     public boolean isCity() {
         return GameRoleType.SMALL_CITY == this || GameRoleType.MIDDLE_CITY == this || GameRoleType.BIG_CITY == this;
     }
@@ -108,18 +70,5 @@ public enum GameRoleType {
 
     public boolean isStatic() {
         return this == WATER || this == MOUNTAIN ;
-    }
-
-    public boolean isMovable() {
-        return !(isStatic() || isBaseOrCity());
-    }
-
-    /**
-     * 是否是敌对角色
-     *
-     * @return 小分队或主车队为敌对角色
-     */
-    public boolean isHostile() {
-        return isSoldier() || isHero() || isBaseOrCity();
     }
 }

@@ -30,7 +30,6 @@ public class Application {
         options.addOption(Option.builder().option("n").required(false).hasArg(true).desc("Player Number").build());
         options.addOption(
                 Option.builder().option("c").required(false).hasArg(true).desc("Client registration timeout").build());
-        options.addOption(Option.builder().option("e").required(false).hasArg(true).desc("Max Error Round").build());
         options.addOption(
                 Option.builder().option("d").required(false).hasArg(true).desc("Client ready timeout").build());
         options.addOption(Option.builder().option("o").required(false).hasArg(true).desc("Debug Mode").build());
@@ -62,10 +61,6 @@ public class Application {
         String playerNum = requireTwoPlayers(cmd.getOptionValue("n", "2"));
         System.setProperty("game.player.number", playerNum);
         log.info("game playerNum: {}", playerNum);
-
-        String maxTimeoutRound = cmd.getOptionValue("e", "10");
-        System.setProperty("game.runtimeSettings.maxTimeoutRound", maxTimeoutRound);
-        log.info("game maxTimeoutRound: {}", maxTimeoutRound);
 
         String maxRegisterTimeout = cmd.getOptionValue("c", "30000");
         System.setProperty("game.runtimeSettings.maxRegisterTimeout", maxRegisterTimeout);

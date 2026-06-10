@@ -13,7 +13,6 @@ game:
     roundMaxTimeout: 1000
     maxRegisterTimeout: 30000
     maxReadyTimeout: 30000
-    maxTimeoutRound: 10
   map:
     path: file:./ui_map_config_unity_full_coverage_v2.json
     mapId: 1
