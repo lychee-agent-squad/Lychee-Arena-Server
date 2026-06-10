@@ -65,7 +65,7 @@ class LycheeGameRoleKeeperTest {
         assertThat(map.getMaxY()).isEqualTo(60);
         assertThat(map.getData().split(",")).hasSize(80 * 60);
         assertThat(map.getNodes()).hasSize(15);
-        assertThat(map.getEdges()).hasSize(18);
+        assertThat(map.getEdges()).hasSize(21);
         assertThat(map.getNodes()).anySatisfy(node -> {
             assertThat(node.getNodeId()).isEqualTo("S01");
             assertThat(node.isStart()).isTrue();
@@ -74,6 +74,13 @@ class LycheeGameRoleKeeperTest {
             assertThat(node.getNodeId()).isEqualTo("S15");
             assertThat(node.isTerminal()).isTrue();
         });
+        assertXlsxEdge(map, "E03", "S03", "S07", "OFFICIAL_ROAD", 54);
+        assertXlsxEdge(map, "E12", "S04", "S05", "WATER", 44);
+        assertXlsxEdge(map, "E14", "S09", "S11", "BRANCH", 72);
+        assertXlsxEdge(map, "E18", "S03", "S06", "BRANCH", 38);
+        assertXlsxEdge(map, "E19", "S05", "S09", "WATER", 48);
+        assertXlsxEdge(map, "E20", "S07", "S08", "MOUNTAIN", 42);
+        assertXlsxEdge(map, "E21", "S04", "S07", "BRANCH", 54);
         new GenericGameMap().loadMap(map);
     }
 
@@ -119,6 +126,11 @@ class LycheeGameRoleKeeperTest {
         assertThat(ruleSet.getBounty().getRewards().keySet()).contains("NORMAL_BOUNTY", "KEY_BOUNTY");
         assertThat(ruleSet.getObstacles().getTypes())
                 .contains("ROCKFALL", "FLOOD", "MUD", "DOCK_BLOCK", "PASS_CROWD", "BROKEN_BRIDGE", "LANDSLIDE");
+        assertThat(ruleSet.getObstacles().getCandidateNodeIds()).containsExactly("S06", "S08", "S11");
+        assertThat(ruleSet.getTasks().getTemplates()).anySatisfy(template -> {
+            assertThat(template.getTaskTemplateId()).isEqualTo("T04");
+            assertThat(template.getCandidateNodeIds()).containsExactly("S06", "S08", "S11");
+        });
         assertThat(ruleSet.getSafety().getSafeZoneNodeIds()).contains("S15");
         assertThat(ruleSet.getSafety().getSafeZoneForbiddenActions()).contains("PROCESS", "dock");
         assertThat(ruleSet.getPenalty().getPostDeliverPenaltyActions()).contains("PROCESS", "dock");
@@ -528,5 +540,16 @@ class LycheeGameRoleKeeperTest {
         actions.setPlayerId(playerId);
         actions.getActions().add(RoleAction.builder().action(ActionType.WAIT).build());
         context.getRequiredBean(GameRoundManager.class).appendActions(actions);
+    }
+
+    private void assertXlsxEdge(GameStartMap map, String edgeId, String fromNode, String toNode,
+                                String routeType, int distance) {
+        assertThat(map.getEdges()).anySatisfy(edge -> {
+            assertThat(edge.getEdgeId()).isEqualTo(edgeId);
+            assertThat(edge.getFromNode()).isEqualTo(fromNode);
+            assertThat(edge.getToNode()).isEqualTo(toNode);
+            assertThat(edge.getRouteType()).isEqualTo(routeType);
+            assertThat(edge.getDistance()).isEqualTo(distance);
+        });
     }
 }

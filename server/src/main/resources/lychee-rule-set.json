@@ -164,7 +164,7 @@
       {"taskTemplateId": "T01", "name": "限时过关", "candidateNodeIds": ["S03", "S10", "S11"], "processType": "PASS_NODE", "processRound": 3, "score": 15},
       {"taskTemplateId": "T02", "name": "抵驿催运", "candidateNodeIds": ["S02", "S07", "S09", "S13"], "processType": "STATION_PROCESS", "processRound": 4, "score": 15},
       {"taskTemplateId": "T03", "name": "比鲜验收", "candidateNodeIds": ["S07", "S09", "S14"], "processType": "FRESHNESS_CHECK", "processRound": 4, "requiredFreshness": 80.0, "score": 15},
-      {"taskTemplateId": "T04", "name": "清障任务", "candidateNodeIds": ["S06", "S08"], "processType": "CLEAR_OBSTACLE", "processRound": 8, "score": 15},
+      {"taskTemplateId": "T04", "name": "清障任务", "candidateNodeIds": ["S06", "S08", "S11"], "processType": "CLEAR_OBSTACLE", "processRound": 8, "score": 15},
       {"taskTemplateId": "T05", "name": "争柜取冰", "candidateNodeIds": ["S03", "S07"], "processType": "WIN_RESOURCE_WINDOW", "processRound": 4, "requiredResourceTypes": ["ICE_BOX"], "score": 15},
       {"taskTemplateId": "T06", "name": "争马换乘", "candidateNodeIds": ["S04", "S07", "S09"], "processType": "WIN_HORSE_WINDOW", "processRound": 4, "requiredResourceTypes": ["FAST_HORSE", "SHORT_HORSE"], "score": 15},
       {"taskTemplateId": "T07", "name": "官凭验牒", "candidateNodeIds": ["S03", "S10", "S14"], "processType": "PERMIT_PROCESS", "processRound": 4, "requiredResourceTypes": ["OFFICIAL_PERMIT", "PASS_TOKEN"], "score": 15},
@@ -204,7 +204,7 @@
   "obstacles": {
     "types": ["ROCKFALL", "FLOOD", "MUD", "DOCK_BLOCK", "PASS_CROWD", "BROKEN_BRIDGE", "LANDSLIDE"],
     "clearActions": ["CLEAR", "SQUAD_CLEAR", "FORCED_PASS"],
-    "candidateNodeIds": ["S06", "S08"],
+    "candidateNodeIds": ["S06", "S08", "S11"],
     "mainClearRound": 3,
     "mainClearGoodFruitCost": 1
   },

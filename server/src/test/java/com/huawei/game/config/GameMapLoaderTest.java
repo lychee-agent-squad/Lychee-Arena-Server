@@ -1,5 +1,6 @@
 package com.huawei.game.config;
 
+import com.alibaba.fastjson.JSONObject;
 import com.huawei.game.Game.GameException;
 import com.huawei.game.Game.GameMapEdge;
 import com.huawei.game.Game.GameMapNode;
@@ -40,14 +41,28 @@ class GameMapLoaderTest {
         assertThat(map.getData().split(",")).hasSize(4800);
         assertThat(map.getLayers()).containsKeys("terrainData", "objectData", "weatherData");
         assertThat(map.getNodes()).hasSize(15);
-        assertThat(map.getEdges()).hasSize(17);
-        assertThat(map.getRoutePaths()).hasSize(17);
+        assertThat(map.getMapName()).contains("中等难度竞技地图");
+        assertThat(map.getDesignVersion()).isEqualTo("V4.2-MEDIUM");
+        assertThat(map.getEdges()).hasSize(21);
+        assertThat(map.getRoutePaths()).hasSize(21);
+        assertThat(map.getEdges()).filteredOn(edge -> "ROAD".equals(edge.getRouteType())).hasSize(11);
+        assertThat(map.getEdges()).filteredOn(edge -> "WATER".equals(edge.getRouteType())).hasSize(3);
+        assertThat(map.getEdges()).filteredOn(edge -> "MOUNTAIN".equals(edge.getRouteType())).hasSize(3);
+        assertThat(map.getEdges()).filteredOn(edge -> "BRANCH".equals(edge.getRouteType())).hasSize(4);
         assertThat(map.getNodes().get(0).getCode()).isEqualTo(101);
         assertThat(map.getNodes().get(0).getType()).isEqualTo("START");
         assertThat(map.getNodes().get(0).getIcon()).isEqualTo("node_start");
         assertThat(map.getEdges().get(0).getFromNodeId()).isEqualTo("S01");
         assertThat(map.getEdges().get(0).getToNodeId()).isEqualTo("S02");
         assertThat(map.getEdges().get(0).getPathId()).isEqualTo("P_E01");
+        assertEdge(map, "E14", "S09", "S11", "BRANCH", 72);
+        assertEdge(map, "E18", "S03", "S06", "BRANCH", 38);
+        assertEdge(map, "E19", "S05", "S09", "WATER", 48);
+        assertEdge(map, "E20", "S07", "S08", "MOUNTAIN", 42);
+        assertEdge(map, "E21", "S04", "S07", "BRANCH", 54);
+        assertThat(map.getRoutePaths())
+                .extracting(path -> ((JSONObject) path).getString("edgeId"))
+                .contains("E18", "E19", "E20", "E21");
         new GenericGameMap().loadMap(map);
     }
 
@@ -215,6 +230,17 @@ class GameMapLoaderTest {
         for (int i = 0; i < values.length; i++) {
             row.createCell(i).setCellValue(values[i]);
         }
+    }
+
+    private void assertEdge(GameStartMap map, String edgeId, String fromNodeId, String toNodeId,
+                            String routeType, int distance) {
+        assertThat(map.getEdges()).anySatisfy(edge -> {
+            assertThat(edge.getEdgeId()).isEqualTo(edgeId);
+            assertThat(edge.getFromNodeId()).isEqualTo(fromNodeId);
+            assertThat(edge.getToNodeId()).isEqualTo(toNodeId);
+            assertThat(edge.getRouteType()).isEqualTo(routeType);
+            assertThat(edge.getDistance()).isEqualTo(distance);
+        });
     }
 
     private CapturingAppender attachAppender(Class<?> loggerClass) {
