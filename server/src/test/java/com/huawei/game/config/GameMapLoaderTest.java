@@ -5,6 +5,12 @@ import com.huawei.game.Game.GameMapEdge;
 import com.huawei.game.Game.GameMapNode;
 import com.huawei.game.Game.GameStartMap;
 import com.huawei.game.Game.GenericGameMap;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Property;
+import org.apache.logging.log4j.core.layout.PatternLayout;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -15,6 +21,8 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -103,6 +111,27 @@ class GameMapLoaderTest {
                 .hasMessageContaining("weather_grid");
     }
 
+    @Test
+    void loadMapConfigXlsxValidationFailureDoesNotLogError(@TempDir Path tempDir) throws Exception {
+        Path workbookPath = tempDir.resolve("bad_resource.xlsx");
+        writeWorkbook(workbookPath, workbook -> {
+            Sheet resources = workbook.getSheet("resources");
+            writeRow(resources.createRow(1), new String[]{"S99", "ICE_BOX", "1", "STATIC", "3"});
+        });
+
+        CapturingAppender appender = attachAppender(GameMapLoader.class);
+        try {
+            assertThatThrownBy(() -> GameMapLoader.load(workbookPath.toUri().toString()))
+                    .isInstanceOf(GameException.class)
+                    .hasMessageContaining("resource node");
+
+            assertThat(appender.getEvents())
+                    .noneMatch(event -> event.getLevel().isMoreSpecificThan(Level.ERROR));
+        } finally {
+            detachAppender(GameMapLoader.class, appender);
+        }
+    }
+
     private void writeWorkbook(Path workbookPath) throws Exception {
         writeWorkbook(workbookPath, workbook -> {
         });
@@ -185,6 +214,40 @@ class GameMapLoaderTest {
     private void writeRow(Row row, String[] values) {
         for (int i = 0; i < values.length; i++) {
             row.createCell(i).setCellValue(values[i]);
+        }
+    }
+
+    private CapturingAppender attachAppender(Class<?> loggerClass) {
+        org.apache.logging.log4j.core.Logger logger =
+                (org.apache.logging.log4j.core.Logger) LogManager.getLogger(loggerClass);
+        CapturingAppender appender = new CapturingAppender("capture-" + loggerClass.getSimpleName());
+        appender.start();
+        logger.addAppender(appender);
+        return appender;
+    }
+
+    private void detachAppender(Class<?> loggerClass, CapturingAppender appender) {
+        org.apache.logging.log4j.core.Logger logger =
+                (org.apache.logging.log4j.core.Logger) LogManager.getLogger(loggerClass);
+        logger.removeAppender(appender);
+        appender.stop();
+    }
+
+    private static final class CapturingAppender extends AbstractAppender {
+        private final List<LogEvent> events = new ArrayList<>();
+
+        private CapturingAppender(String name) {
+            super(name, null, PatternLayout.newBuilder().withPattern("%m").build(),
+                    false, Property.EMPTY_ARRAY);
+        }
+
+        @Override
+        public void append(LogEvent event) {
+            events.add(event.toImmutable());
+        }
+
+        private List<LogEvent> getEvents() {
+            return events;
         }
     }
 }

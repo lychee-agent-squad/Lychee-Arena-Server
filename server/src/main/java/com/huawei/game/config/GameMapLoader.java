@@ -9,7 +9,6 @@ import com.huawei.game.Game.GameMapNode;
 import com.huawei.game.Game.GameStartMap;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.DataFormatter;
@@ -63,9 +62,12 @@ public final class GameMapLoader {
             normalizeAliases(map);
             return map;
         } catch (Exception ex) {
-            log.error("Failed to read json map {} cause by {}", path, ExceptionUtils.getStackTrace(ex));
-            throw ex instanceof GameException ? (GameException) ex
-                    : new GameException("Failed to load json map: " + path, ex);
+            if (ex instanceof GameException) {
+                log.debug("Rejected invalid json map {}: {}", path, ex.getMessage());
+                throw (GameException) ex;
+            }
+            log.error("Failed to read json map {}", path, ex);
+            throw new GameException("Failed to load json map: " + path, ex);
         }
     }
 
@@ -230,9 +232,12 @@ public final class GameMapLoader {
             validateWorkbookSheets(workbook, map, weatherData);
             return map;
         } catch (Exception ex) {
-            log.error("Failed to read xlsx map {} cause by {}", path, ExceptionUtils.getStackTrace(ex));
-            throw ex instanceof GameException ? (GameException) ex
-                    : new GameException("Failed to load xlsx map: " + path, ex);
+            if (ex instanceof GameException) {
+                log.debug("Rejected invalid xlsx map {}: {}", path, ex.getMessage());
+                throw (GameException) ex;
+            }
+            log.error("Failed to read xlsx map {}", path, ex);
+            throw new GameException("Failed to load xlsx map: " + path, ex);
         }
     }
 
