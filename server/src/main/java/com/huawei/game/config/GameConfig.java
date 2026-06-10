@@ -22,7 +22,7 @@ public class GameConfig {
 
     private String seedHash = "sha256_dev_seed";
 
-    private long seed = 20260609L;
+    private long seed = 0L;
 
     private boolean debugWithViewRange = false;
 

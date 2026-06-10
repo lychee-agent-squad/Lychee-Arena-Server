@@ -54,6 +54,9 @@ import com.huawei.game.utils.MessageUtils;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -68,6 +71,8 @@ import java.util.Optional;
 import java.util.ServiceLoader;
 import java.util.Timer;
 import java.util.TimerTask;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
@@ -79,6 +84,8 @@ import java.util.stream.StreamSupport;
 @Slf4j
 public class Director {
     public static final Director INSTANCE = new Director();
+
+    private static final AtomicLong MATCH_SEED_SEQUENCE = new AtomicLong();
 
     private final Map<Integer, Consumer<String>> gameMessageConsumers = new HashMap<>();
 
@@ -108,6 +115,7 @@ public class Director {
         GameContexts.setGameContext(gameContext);
 
         GameConfig gameConfig = GameConfigurer.bindAndCreate("game", GameConfig.class);
+        resolveMatchSeed(gameConfig);
         requireTwoPlayers(gameConfig);
         gameContext.putBean(gameConfig);
         gameContext.putBean(new GameBattlefield());
@@ -122,6 +130,36 @@ public class Director {
                 .ifPresent(ReplayMachine.INSTANCE::setDebugReplayFilePath);
         ReplayMachine.INSTANCE.reset();
         log.info("等待玩家接入，playerNumber={}", gameConfig.getPlayer().getNumber());
+    }
+
+    static long resolveMatchSeed(GameConfig gameConfig) {
+        long configuredSeed = gameConfig.getSeed();
+        if (configuredSeed != 0L) {
+            return configuredSeed;
+        }
+        long sequence = MATCH_SEED_SEQUENCE.incrementAndGet() & 0xFFFFL;
+        long randomBits = ThreadLocalRandom.current().nextLong() & 0x0000FFFFFFFFFFFFL;
+        long generatedSeed = (sequence << 48) | randomBits;
+        if (generatedSeed == 0L) {
+            generatedSeed = MATCH_SEED_SEQUENCE.incrementAndGet();
+        }
+        gameConfig.setSeed(generatedSeed);
+        gameConfig.setSeedHash(seedHash(generatedSeed));
+        return generatedSeed;
+    }
+
+    private static String seedHash(long seed) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hashed = digest.digest(Long.toString(seed).getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(hashed.length * 2);
+            for (byte value : hashed) {
+                hex.append(String.format("%02x", value & 0xff));
+            }
+            return "sha256:" + hex;
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 is not available.", ex);
+        }
     }
 
     private void detectedPresetPlayersCamp(PlayerConfig playerConfig) {

@@ -48,6 +48,33 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class DirectorInquireProjectionTest {
     @Test
+    void matchSeedIsGeneratedPerMatchWhenNotConfiguredAndExplicitSeedIsPreserved() {
+        GameConfig first = new GameConfig();
+        first.setSeed(0L);
+        long firstSeed = Director.resolveMatchSeed(first);
+        assertThat(firstSeed).isNotEqualTo(0L);
+        assertThat(first.getSeed()).isEqualTo(firstSeed);
+        assertThat(first.getSeedHash()).startsWith("sha256:");
+        assertThat(first.getSeedHash()).isNotEqualTo("sha256_dev_seed");
+
+        GameConfig second = new GameConfig();
+        second.setSeed(0L);
+        long secondSeed = Director.resolveMatchSeed(second);
+        assertThat(secondSeed).isNotEqualTo(0L);
+        assertThat(secondSeed).isNotEqualTo(firstSeed);
+        assertThat(second.getSeed()).isEqualTo(secondSeed);
+        assertThat(second.getSeedHash()).startsWith("sha256:");
+        assertThat(second.getSeedHash()).isNotEqualTo(first.getSeedHash());
+
+        GameConfig explicit = new GameConfig();
+        explicit.setSeed(123456789L);
+        explicit.setSeedHash("sha256_fixed_seed");
+        assertThat(Director.resolveMatchSeed(explicit)).isEqualTo(123456789L);
+        assertThat(explicit.getSeed()).isEqualTo(123456789L);
+        assertThat(explicit.getSeedHash()).isEqualTo("sha256_fixed_seed");
+    }
+
+    @Test
     void realtimeStartHidesConfiguredResourcesAndTaskTemplates() throws Exception {
         Director director = Director.INSTANCE;
         GameContext context = director.getGameContext();

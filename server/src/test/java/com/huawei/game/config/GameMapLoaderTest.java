@@ -23,6 +23,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -88,6 +89,27 @@ class GameMapLoaderTest {
         });
         assertThat(map.getEdges()).hasSize(14);
         new GenericGameMap().loadMap(map);
+    }
+
+    @Test
+    void loadGeneratedMapVariantsFromXlsxAndJson() {
+        List<String> slugs = Arrays.asList(
+                "map_01_guandao_jingsu",
+                "map_02_dongting_fengyu",
+                "map_03_qinling_wuzhan",
+                "map_04_guanzhong_zhengmen");
+
+        for (String slug : slugs) {
+            Path xlsxPath = generatedMapPath(slug, ".xlsx");
+            GameStartMap xlsxMap = GameMapLoader.load(xlsxPath.toUri().toString());
+            assertGeneratedMap(xlsxMap);
+
+            Path jsonPath = generatedMapPath(slug, ".json");
+            GameStartMap jsonMap = GameMapLoader.load(jsonPath.toUri().toString());
+            assertGeneratedMap(jsonMap);
+            assertThat(jsonMap.getRoutePaths()).hasSize(21);
+            assertThat(jsonMap.getMapId()).contains(slug.substring(7));
+        }
     }
 
     @Test
@@ -241,6 +263,38 @@ class GameMapLoaderTest {
             assertThat(edge.getRouteType()).isEqualTo(routeType);
             assertThat(edge.getDistance()).isEqualTo(distance);
         });
+    }
+
+    private void assertGeneratedMap(GameStartMap map) {
+        assertThat(map.getMaxX()).isEqualTo(80);
+        assertThat(map.getMaxY()).isEqualTo(60);
+        assertThat(map.getData().split(",")).hasSize(4800);
+        assertThat(map.getLayers()).containsKeys("terrainData", "objectData", "weatherData");
+        assertThat(map.getNodes()).hasSize(15);
+        assertThat(map.getEdges()).hasSize(21);
+        assertThat(map.getNodes()).anySatisfy(node -> {
+            assertThat(node.getNodeId()).isEqualTo("S01");
+            assertThat(node.isStart()).isTrue();
+        });
+        assertThat(map.getNodes()).anySatisfy(node -> {
+            assertThat(node.getNodeId()).isEqualTo("S15");
+            assertThat(node.isTerminal()).isTrue();
+        });
+        assertThat(map.getEdges())
+                .filteredOn(edge -> "ROAD".equals(edge.getRouteType()) || "OFFICIAL_ROAD".equals(edge.getRouteType()))
+                .hasSize(11);
+        assertThat(map.getEdges()).filteredOn(edge -> "WATER".equals(edge.getRouteType())).hasSize(3);
+        assertThat(map.getEdges()).filteredOn(edge -> "MOUNTAIN".equals(edge.getRouteType())).hasSize(3);
+        assertThat(map.getEdges()).filteredOn(edge -> "BRANCH".equals(edge.getRouteType())).hasSize(4);
+        new GenericGameMap().loadMap(map);
+    }
+
+    private Path generatedMapPath(String slug, String extension) {
+        Path modulePath = Paths.get("src/main/resources/maps", slug + extension).toAbsolutePath();
+        if (Files.exists(modulePath)) {
+            return modulePath;
+        }
+        return Paths.get("server/src/main/resources/maps", slug + extension).toAbsolutePath();
     }
 
     private CapturingAppender attachAppender(Class<?> loggerClass) {
