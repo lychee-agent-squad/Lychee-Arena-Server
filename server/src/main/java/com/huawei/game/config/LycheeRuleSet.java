@@ -98,7 +98,9 @@ public class LycheeRuleSet {
 
         private int timeScore = 140;
 
-        private int taskScoreCap = 120;
+        private int taskScoreCap = 80;
+
+        private int bountyScoreCap = 40;
 
         private int unfinishedTaskScoreCap = 40;
     }

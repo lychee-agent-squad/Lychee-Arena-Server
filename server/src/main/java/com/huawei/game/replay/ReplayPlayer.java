@@ -35,6 +35,12 @@ public class ReplayPlayer {
 
     private String routeEdgeId;
 
+    private int edgeProgressPermille;
+
+    private int edgeProgressMs;
+
+    private int edgeTotalMs;
+
     private double freshness;
 
     private int goodFruit;

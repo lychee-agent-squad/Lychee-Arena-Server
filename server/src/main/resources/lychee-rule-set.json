@@ -14,7 +14,8 @@
     "goodFruitScore": 220,
     "freshnessScore": 220,
     "timeScore": 140,
-    "taskScoreCap": 120,
+    "taskScoreCap": 80,
+    "bountyScoreCap": 40,
     "unfinishedTaskScoreCap": 40
   },
   "routeCost": {

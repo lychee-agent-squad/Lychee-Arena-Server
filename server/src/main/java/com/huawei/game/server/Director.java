@@ -512,10 +512,12 @@ public class Director {
         LycheeRuleSet.ScoringRules scoring = LycheeGameRoleKeeper.ruleSet(gameContext).getScoring();
         int taskScore = Math.min(Math.max(0, scoring.getUnfinishedTaskScoreCap()),
                 Math.max(0, state.getTaskScore()));
+        int bountyScore = Math.min(Math.max(0, scoring.getBountyScoreCap()),
+                Math.max(0, state.getBountyScore()));
         LycheeScoreDetail scoreDetail = new LycheeScoreDetail();
         // 未交付时，交付、果量、鲜度、用时分全部归零，只保留封顶后的任务分和罚分。
         scoreDetail.setTasks(taskScore);
-        scoreDetail.setBounty(state.getBountyScore());
+        scoreDetail.setBounty(bountyScore);
         scoreDetail.setPenalty(state.getPenaltyScore());
         scoreDetail.setTotal(Math.max(0, scoreDetail.getTasks() + scoreDetail.getBounty() - scoreDetail.getPenalty()));
         state.setScoreDetail(scoreDetail);
@@ -593,20 +595,9 @@ public class Director {
         view.setHasObstacle(node.isHasObstacle());
         view.setObstacleType(node.getObstacleType());
         view.setCanWindow(node.isCanWindow());
-        boolean revealResource = resourceVisibleTo(node, viewer);
-        view.setResourceVisible(revealResource);
-        view.setResourceStock(revealResource ? new LinkedHashMap<>(node.getResourceStock()) : null);
+        view.setResourceVisible(true);
+        view.setResourceStock(new LinkedHashMap<>(node.getResourceStock()));
         return view;
-    }
-
-    private boolean resourceVisibleTo(LycheeNodeState node, LycheeTeamState viewer) {
-        if (node.getResourceStock() == null || node.getResourceStock().isEmpty()) {
-            return true;
-        }
-        if (node.isResourceVisible()) {
-            return true;
-        }
-        return viewer != null && viewer.getScoutedNodeIds().contains(node.getNodeId());
     }
 
     private List<LycheeBountyState> generateBountyView(LycheeMatchState matchState) {
@@ -778,6 +769,9 @@ public class Director {
         inquire.setMoveProgress(state.getMoveProgress());
         inquire.setMoveProgressRound(state.getMoveProgressRound());
         inquire.setCurrentEdgeCost(state.getCurrentEdgeCost());
+        inquire.setEdgeProgressPermille(state.getEdgeProgressPermille());
+        inquire.setEdgeProgressMs(state.getEdgeProgressMs());
+        inquire.setEdgeTotalMs(state.getEdgeTotalMs());
         inquire.setFreshness(state.getFreshness());
         inquire.setGoodFruit(state.getGoodFruit());
         inquire.setBadFruit(state.getBadFruit());

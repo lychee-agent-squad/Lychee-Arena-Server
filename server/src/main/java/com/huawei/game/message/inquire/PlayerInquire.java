@@ -44,6 +44,12 @@ public class PlayerInquire {
 
     private int currentEdgeCost;
 
+    private int edgeProgressPermille;
+
+    private int edgeProgressMs;
+
+    private int edgeTotalMs;
+
     private double freshness;
 
     private int goodFruit;

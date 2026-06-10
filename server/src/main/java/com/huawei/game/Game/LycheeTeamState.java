@@ -40,6 +40,12 @@ public class LycheeTeamState {
 
     private double moveProgress;
 
+    private int edgeProgressPermille;
+
+    private int edgeProgressMs;
+
+    private int edgeTotalMs;
+
     private double freshness = 100.0D;
 
     private int goodFruit = 100;
@@ -107,6 +113,8 @@ public class LycheeTeamState {
     private int rushTacticUsedCount;
 
     private boolean breakOrderReady;
+
+    private boolean rushRetroTaskCompleted;
 
     private Map<String, Integer> resources = new LinkedHashMap<>();
 

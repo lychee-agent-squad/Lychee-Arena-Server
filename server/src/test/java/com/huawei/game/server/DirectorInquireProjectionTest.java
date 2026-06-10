@@ -37,6 +37,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -241,7 +242,7 @@ class DirectorInquireProjectionTest {
         replayStartMethod.setAccessible(true);
         replayStartMethod.invoke(director, new GameStart().playOnMap(map()));
 
-        JSONObject startFrame = JSON.parseObject(Files.readString(replayPath));
+        JSONObject startFrame = JSON.parseObject(readUtf8(replayPath));
         assertThat(startFrame.getLongValue("seed")).isEqualTo(123456789L);
         assertThat(startFrame.getJSONArray("weatherEvents")).hasSize(1);
         assertThat(startFrame.getJSONArray("weatherEvents").getJSONObject(0))
@@ -282,7 +283,7 @@ class DirectorInquireProjectionTest {
         replayStartMethod.invoke(director, new GameStart().playOnMap(GameMapLoader.load(
                 Paths.get("ui_map_config_unity_full_coverage_v2.json").toAbsolutePath().toUri().toString())));
 
-        JSONObject startFrame = JSON.parseObject(Files.readString(replayPath));
+        JSONObject startFrame = JSON.parseObject(readUtf8(replayPath));
         assertThat(startFrame.getString("type")).isEqualTo("start");
         assertThat(startFrame.getString("mapConfigFile")).isEqualTo("ui_map_config_unity_full_coverage_v2.json");
         assertThat(startFrame.getJSONArray("nodes")).hasSize(15);
@@ -345,7 +346,7 @@ class DirectorInquireProjectionTest {
         replayRoundMethod.setAccessible(true);
         replayRoundMethod.invoke(director);
 
-        JSONObject roundFrame = JSON.parseObject(Files.readString(replayPath));
+        JSONObject roundFrame = JSON.parseObject(readUtf8(replayPath));
         assertThat(roundFrame.getString("type")).isEqualTo("round");
         assertThat(roundFrame.getJSONArray("nodes")).hasSize(1);
         assertThat(roundFrame.getJSONObject("weather").getJSONArray("active")).hasSize(1);
@@ -390,20 +391,20 @@ class DirectorInquireProjectionTest {
         replayRoundMethod.setAccessible(true);
         replayRoundMethod.invoke(director);
 
-        JSONObject debugFrame = JSON.parseObject(Files.readString(debugReplayPath));
+        JSONObject debugFrame = JSON.parseObject(readUtf8(debugReplayPath));
         assertThat(debugFrame.getString("type")).isEqualTo("debug_round");
         assertThat(debugFrame.getJSONArray("actions").getJSONObject(0)).containsEntry("playerId", 1001);
         assertThat(debugFrame.getJSONArray("events").getJSONObject(0)).containsEntry("type", "WAIT");
     }
 
     @Test
-    void inquireHidesResourceStockUntilViewerScoutsNode() throws Exception {
+    void inquirePublishesResourceStockWithoutScout() throws Exception {
         Director director = Director.INSTANCE;
         GameContext context = director.getGameContext();
         context.clear();
 
         GameConfig config = new GameConfig();
-        config.setMatchId("match_hidden_resources");
+        config.setMatchId("match_public_resources");
         context.putBean(config);
         context.putBean(new GameBattlefield());
         context.putBean(new GameRoundManager());
@@ -414,6 +415,8 @@ class DirectorInquireProjectionTest {
         resourceNode.setResourceVisible(false);
         resourceNode.getResourceStock().put("ICE_BOX", 1);
         matchState.getNodes().put(resourceNode.getNodeId(), resourceNode);
+        LycheeNodeState emptyNode = LycheeNodeState.fromNode(map().getNodes().get(2));
+        matchState.getNodes().put(emptyNode.getNodeId(), emptyNode);
         context.putBean(matchState);
 
         LycheeTeamState red = new LycheeTeamState();
@@ -430,17 +433,50 @@ class DirectorInquireProjectionTest {
                 .filter(node -> "S14".equals(node.getNodeId()))
                 .findFirst()
                 .orElseThrow(AssertionError::new);
-        assertThat(hiddenNode.isResourceVisible()).isFalse();
-        assertThat(hiddenNode.getResourceStock()).isNull();
+        assertThat(hiddenNode.isResourceVisible()).isTrue();
+        assertThat(hiddenNode.getResourceStock()).containsEntry("ICE_BOX", 1);
 
-        red.getScoutedNodeIds().add("S14");
-        GameInquire revealed = (GameInquire) inquireMethod.invoke(director, 1, 1001);
-        LycheeNodeState revealedNode = revealed.getNodes().stream()
-                .filter(node -> "S14".equals(node.getNodeId()))
+        LycheeNodeState emptyResourceNode = hidden.getNodes().stream()
+                .filter(node -> "S15".equals(node.getNodeId()))
                 .findFirst()
                 .orElseThrow(AssertionError::new);
-        assertThat(revealedNode.isResourceVisible()).isTrue();
-        assertThat(revealedNode.getResourceStock()).containsEntry("ICE_BOX", 1);
+        assertThat(emptyResourceNode.isResourceVisible()).isTrue();
+        assertThat(emptyResourceNode.getResourceStock()).isEmpty();
+    }
+
+    @Test
+    void inquireProjectsV483MovementFields() throws Exception {
+        Director director = Director.INSTANCE;
+        GameContext context = director.getGameContext();
+        context.clear();
+
+        GameConfig config = new GameConfig();
+        config.setMatchId("match_edge_progress");
+        context.putBean(config);
+        context.putBean(new GameBattlefield());
+        context.putBean(new GameRoundManager());
+        context.getRequiredBean(GameBattlefield.class).getGameMap().loadMap(map());
+        context.putBean(new LycheeMatchState());
+
+        LycheeTeamState red = new LycheeTeamState();
+        red.setPlayerId(1001);
+        red.setCamp(CampType.RED);
+        red.setCurrentNodeId("S01");
+        red.setNextNodeId("S14");
+        red.setRouteEdgeId("E01");
+        red.setEdgeProgressMs(1000);
+        red.setEdgeTotalMs(1400);
+        red.setEdgeProgressPermille(714);
+        context.putBean(red.getPlayerId(), red);
+
+        Method inquireMethod = Director.class.getDeclaredMethod("inquire", int.class, Integer.class);
+        inquireMethod.setAccessible(true);
+        GameInquire inquire = (GameInquire) inquireMethod.invoke(director, 1, 1001);
+
+        PlayerInquire player = inquire.getPlayers().get(0);
+        assertThat(player.getEdgeProgressMs()).isEqualTo(1000);
+        assertThat(player.getEdgeTotalMs()).isEqualTo(1400);
+        assertThat(player.getEdgeProgressPermille()).isEqualTo(714);
     }
 
     @Test
@@ -744,7 +780,7 @@ class DirectorInquireProjectionTest {
 
         director.gameOverMessage();
 
-        JSONObject overFrame = JSON.parseObject(Files.readString(replayPath));
+        JSONObject overFrame = JSON.parseObject(readUtf8(replayPath));
         assertThat(overFrame.getString("type")).isEqualTo("over");
         assertThat(overFrame.getString("matchId")).isEqualTo("match_replay_over");
         assertThat(overFrame.getIntValue("winnerPlayerId")).isEqualTo(1001);
@@ -754,8 +790,12 @@ class DirectorInquireProjectionTest {
                 .map(JSONObject.class::cast)
                 .filter(player -> player.getIntValue("playerId") == 1001)
                 .findFirst()
-                .orElseThrow();
+                .orElseThrow(() -> new AssertionError("red player missing from replay over frame"));
         assertThat(redFrame.getJSONObject("scoreDetail").getIntValue("total")).isEqualTo(77);
+    }
+
+    private String readUtf8(Path path) throws Exception {
+        return new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
     }
 
     private GameStartMap map() {

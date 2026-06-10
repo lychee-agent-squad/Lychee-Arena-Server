@@ -1,4 +1,4 @@
-# Backend Design: Lychee Arena Server
+0# Backend Design: Lychee Arena Server
 
 日期：2026-06-09
 
@@ -209,7 +209,7 @@ MVP 不必一次性拆文件，但设计上应避免把全部 V3.9 继续堆进�
 - 控制可见性字段。
 - 保证前端和 Agent 不依赖后端内部类。
 
-当前实时 `inquire` 按玩家视角单独生成。资源点默认 `resourceVisible=false`，未侦察时 `resourceStock=null`；玩家通过 `SQUAD_SCOUT` 落地或主动使用 `INTEL` 的 `REVEAL_NODE` 效果后，该节点加入本队 `scoutedNodeIds`，后续本队视角显示完整 `resourceStock`。未侦察节点上的非法 `CLAIM_RESOURCE` 试探只返回泛化 `ACTION_REJECTED`，不通过 `RESOURCE_NOT_ENOUGH` 泄露库存。活跃未完成悬赏的 `rewardResourceType` 在实时 `bounties[]` 和 `BOUNTY_CREATE` 事件中隐藏，完成/领取后才公开。Replay/debug replay 保留完整资源与悬赏状态，用于赛后审计和回放。
+当前实时 `inquire` 按玩家视角单独生成。V4.8.3 定稿版将资源点库存调整为公开信息，`nodes[].resourceVisible` 固定为 `true`，资源点返回完整 `resourceStock`，非资源点返回空对象；资源领取失败按实际库存返回 `RESOURCE_NOT_ENOUGH`。`SQUAD_SCOUT` 和 `INTEL` 仍可维护 `scoutedNodeIds`，但不再用于控制资源库存可见性。活跃未完成悬赏的 `rewardResourceType` 在实时 `bounties[]` 和 `BOUNTY_CREATE` 事件中隐藏，完成/领取后才公开。Replay/debug replay 保留完整资源与悬赏状态，用于赛后审计和回放。
 
 ### 4.7 Event Log
 
@@ -526,3 +526,44 @@ MVP 验收：
 - 按 `MovementRule/ResourceRule/GuardRule/ContestRule/TaskRule/SquadRule/ScoreCalculator` 拆分当前较大的 `LycheeGameRoleKeeper`。
 - 收敛实时 `inquire`、公开 `reply.txt`、审计 `debug_reply.txt` 的字段边界，避免隐藏信息误发。
 - 增加双 demo 客户端完整局联调脚本，并把生成的 `reply.txt/result.json` 纳入样例回归。
+
+## 12. V4.8.3 定稿差异落地
+
+本节记录从旧版设计文档迁移到《一骑红尘：荔枝争运战 游戏逻辑设计文档（定稿）》时，本轮服务端已实现的变化点和后续优化点。当前实现仍保持 `LycheeGameRoleKeeper` 单 Keeper 主体，但按模块边界组织新增逻辑，后续拆分时可以直接迁移到独立规则组件。
+
+### 12.1 模块设计方案
+
+- `RuleSetConfig`：统一承载定稿版静态规则。`taskScoreCap` 调整为 80，新增 `bountyScoreCap=40`，配置文件 `lychee-rule-set.json` 与 Java 默认值保持一致。
+- `MovementRule`：以毫秒制边进度作为权威移动进度，路线总耗时由边距离、基础路线耗时和天气倍率决定；马匹和 RUSH 加速只影响每 Tick 推进量，不再缩短边总耗时。
+- `ActionSourceRule`：区分服务端超时自动补的 `WAIT` 和玩家主动提交的 `WAIT`。自动 `WAIT` 在移动中继续滑行，主动 `WAIT` 仍按刹车/等待处理。
+- `ResourceRule`：资源点库存改为公开信息，实时 `inquire.nodes[].resourceStock` 始终投影实际库存，非资源点返回空对象；资源不足统一返回 `RESOURCE_NOT_ENOUGH`。
+- `BuffRule`：马匹类移动资源改为覆盖语义。再次使用马匹资源会替换当前马匹 buff，并刷新持续回合，不再因为已有马匹 buff 直接拒绝。
+- `TaskRushRule`：RUSH 实际触发 Tick 支持对已验关队伍补完成终局验关任务。已满足条件的队伍只补发一次任务分，并记录 `TASK_RETRO_COMPLETE` 事件。
+- `ScoreCalculator`：任务分和悬赏分分别封顶。最终 `scoreDetail` 对任务分使用 `taskScoreCap`，对悬赏分使用 `bountyScoreCap`，避免二者共用同一上限。
+- `StateProjector`：`PlayerInquire` 和 Replay 玩家帧新增 `edgeProgressMs`、`edgeTotalMs`、`edgeProgressPermille`，保留旧字段 `moveProgress/currentEdgeCost` 作为过渡兼容字段。
+
+### 12.2 已实现变化点
+
+- 定稿版计分上限：任务分默认上限从 120 调整到 80，悬赏分独立上限为 40。
+- 毫秒制移动进度：移动中每 Tick 暴露边进度毫秒值和千分比；抵达节点时清零边进度。
+- 自动等待滑行：超时补 `WAIT` 不再让正在移动的队伍立刻停车，玩家主动 `WAIT` 行为保持原语义。
+- 资源公开：实时状态帧公开资源点库存，资源领取失败不会再通过隐藏库存语义返回泛化错误。
+- 马匹覆盖：`FAST_HORSE`、`SHORT_HORSE` 以及同类移动 buff 按新资源覆盖旧资源，刷新持续回合。
+- RUSH 回溯任务：RUSH 启动时，已完成验关状态的队伍可回溯完成终局验关任务并获得封顶内任务分。
+- 独立悬赏封顶：悬赏得分在领取和最终结算时均按 `bountyScoreCap` 约束。
+- 协议投影补齐：`inquire` 与 Replay 均输出新增移动进度字段，便于前端显示定稿版行进条。
+
+### 12.3 测试覆盖
+
+- `LycheeGameRoleKeeperTest` 覆盖 V4.8.3 静态配置、移动进度毫秒字段和千分比。
+- `DirectorInquireProjectionTest` 覆盖资源库存公开投影，以及 `PlayerInquire` 新移动字段投影。
+- `LycheePhase3RuleTest` 覆盖马匹资源覆盖刷新、资源不足错误、RUSH 回溯任务完成、任务分和悬赏分独立封顶。
+
+### 12.4 后续优化点
+
+- 将 `LycheeGameRoleKeeper` 中新增的移动、资源、RUSH 任务和计分逻辑拆到 `MovementRule/ResourceRule/TaskRushRule/ScoreCalculator`，降低单类复杂度。
+- 逐步废弃 `moveProgress/currentEdgeCost` 等旧移动兼容字段，待前端和 Bot 全量切换到毫秒制字段后移除。
+- 若后续仍需要“已侦察节点”展示，可单独新增 `nodes[].scouted` 或队伍视角字段；当前定稿版资源公开后不再依赖该字段控制库存可见性。
+- 为 `TASK_RETRO_COMPLETE`、`BUFF_OVERWRITE`、`MOVE_PROGRESS` 新字段建立 Replay JSON Schema，避免前端播放工具遗漏新增事件字段。
+- 将 RUSH 回溯任务从“按 `processType=RUSH_VERIFY_GATE` 查找”升级为显式配置任务 id，降低后续多终局任务并存时的歧义。
+- 补充长局集成测试，覆盖天气倍率、马匹推进量、自动等待滑行和交付计分在完整路径中的组合效果。

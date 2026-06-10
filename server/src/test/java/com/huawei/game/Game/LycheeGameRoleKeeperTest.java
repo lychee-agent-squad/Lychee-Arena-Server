@@ -78,7 +78,7 @@ class LycheeGameRoleKeeperTest {
     }
 
     @Test
-    void defaultRuleSetContainsV41StaticSettings() {
+    void defaultRuleSetContainsV483StaticSettings() {
         LycheeRuleSet ruleSet = JsonUtils.readObject("classpath:lychee-rule-set.json", LycheeRuleSet.class);
 
         assertThat(ruleSet).isNotNull();
@@ -89,7 +89,8 @@ class LycheeGameRoleKeeperTest {
         assertThat(ruleSet.getFreshness().getThresholds())
                 .containsExactly(90, 80, 70, 60, 50, 40, 30, 20, 10);
         assertThat(ruleSet.getScoring().getDeliveryScore()).isEqualTo(300);
-        assertThat(ruleSet.getScoring().getTaskScoreCap()).isEqualTo(120);
+        assertThat(ruleSet.getScoring().getTaskScoreCap()).isEqualTo(80);
+        assertThat(ruleSet.getScoring().getBountyScoreCap()).isEqualTo(40);
         assertThat(ruleSet.getResources())
                 .extracting(resource -> resource.getNodeId() + ":" + resource.getResourceType() + ":" + resource.getCount())
                 .containsExactly(
@@ -196,6 +197,9 @@ class LycheeGameRoleKeeperTest {
         assertThat(red.getCurrentNodeId()).isEqualTo("S01");
         assertThat(red.getNextNodeId()).isEqualTo("S02");
         assertThat(red.getMoveProgress()).isEqualTo(0.5D);
+        assertThat(red.getEdgeProgressMs()).isEqualTo(1000);
+        assertThat(red.getEdgeTotalMs()).isEqualTo(2000);
+        assertThat(red.getEdgeProgressPermille()).isEqualTo(500);
         assertThat(red.getFreshness()).isEqualTo(99.5D);
         assertThat(red.getGoodFruit()).isEqualTo(100);
     }
