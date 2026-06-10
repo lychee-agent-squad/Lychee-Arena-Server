@@ -122,8 +122,16 @@ class LycheeGameRoleKeeperTest {
             assertThat(weather.getProcessRoundAdd()).containsEntry("BOARD", 3)
                     .containsEntry("WATER_TRANSFER", 3);
         });
-        assertThat(ruleSet.getTasks().getTemplates()).hasSize(10);
+        assertThat(ruleSet.getResourceEffects().get("BOAT_RIGHT").getEffectType()).isEqualTo("DOCK_MARKER");
+        assertThat(ruleSet.getWindow().getExtremeTie()).isEmpty();
+        assertThat(ruleSet.getTasks().getTemplates())
+                .extracting(LycheeRuleSet.TaskTemplateRule::getTaskTemplateId)
+                .doesNotContain("T05", "T07");
+        assertThat(ruleSet.getTasks().getTemplates()).hasSize(8);
         assertThat(ruleSet.getBounty().getRewards().keySet()).contains("NORMAL_BOUNTY", "KEY_BOUNTY");
+        assertThat(ruleSet.getBounty().getRandomRewardPool()).isEmpty();
+        assertThat(ruleSet.getBounty().getRewards().values())
+                .allSatisfy(reward -> assertThat(reward.getResourcePool()).isEmpty());
         assertThat(ruleSet.getObstacles().getTypes())
                 .contains("ROCKFALL", "FLOOD", "MUD", "DOCK_BLOCK", "PASS_CROWD", "BROKEN_BRIDGE", "LANDSLIDE");
         assertThat(ruleSet.getObstacles().getCandidateNodeIds()).containsExactly("S06", "S08", "S11");
