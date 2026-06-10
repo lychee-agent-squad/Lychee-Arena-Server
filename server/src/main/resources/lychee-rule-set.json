@@ -116,14 +116,6 @@
       "QIANG_XING": ["XIAN_GONG"],
       "BING_ZHENG": ["YAN_DIE", "QIANG_XING"],
       "XIAN_GONG": ["BING_ZHENG"]
-    },
-    "extremeTie": {
-      "RESOURCE": "RESOURCE_DESTROY_REST_3",
-      "TASK": "TASK_FAILED",
-      "PASS": "REST_5_BOTH_PASS_RIGHT",
-      "DOCK": "REST_5_DOCK_CANCEL",
-      "GATE": "REST_5_GATE_CANCEL",
-      "OBSTACLE": "REST_5_CLEAR_FAILED"
     }
   },
   "resourceEffects": {
@@ -133,7 +125,7 @@
     "PASS_TOKEN": {"effectType": "WINDOW_COST"},
     "OFFICIAL_PERMIT": {"effectType": "WINDOW_COST"},
     "INTEL": {"effectType": "REVEAL_NODE"},
-    "BOAT_RIGHT": {"effectType": "DOCK_RIGHT", "dockContestPointBonus": 1}
+    "BOAT_RIGHT": {"effectType": "DOCK_MARKER"}
   },
   "squad": {
     "maxActionsPerRound": 1,
@@ -165,9 +157,7 @@
       {"taskTemplateId": "T02", "name": "抵驿催运", "candidateNodeIds": ["S02", "S07", "S09", "S13"], "processType": "STATION_PROCESS", "processRound": 4, "score": 15},
       {"taskTemplateId": "T03", "name": "比鲜验收", "candidateNodeIds": ["S07", "S09", "S14"], "processType": "FRESHNESS_CHECK", "processRound": 4, "requiredFreshness": 80.0, "score": 15},
       {"taskTemplateId": "T04", "name": "清障任务", "candidateNodeIds": ["S06", "S08", "S11"], "processType": "CLEAR_OBSTACLE", "processRound": 8, "score": 15},
-      {"taskTemplateId": "T05", "name": "争柜取冰", "candidateNodeIds": ["S03", "S07"], "processType": "WIN_RESOURCE_WINDOW", "processRound": 4, "requiredResourceTypes": ["ICE_BOX"], "score": 15},
       {"taskTemplateId": "T06", "name": "争马换乘", "candidateNodeIds": ["S04", "S07", "S09"], "processType": "WIN_HORSE_WINDOW", "processRound": 4, "requiredResourceTypes": ["FAST_HORSE", "SHORT_HORSE"], "score": 15},
-      {"taskTemplateId": "T07", "name": "官凭验牒", "candidateNodeIds": ["S03", "S10", "S14"], "processType": "PERMIT_PROCESS", "processRound": 4, "requiredResourceTypes": ["OFFICIAL_PERMIT", "PASS_TOKEN"], "score": 15},
       {"taskTemplateId": "T08", "name": "码头争船", "candidateNodeIds": ["S04", "S05"], "processType": "WIN_DOCK_WINDOW", "processRound": 6, "score": 15},
       {"taskTemplateId": "T09", "name": "宫门催运", "candidateNodeIds": ["S14"], "processType": "RUSH_VERIFY_GATE", "processRound": 6, "score": 20},
       {"taskTemplateId": "T10", "name": "御前验鲜", "candidateNodeIds": ["S15"], "processType": "DELIVER_FRESHNESS_CHECK", "processRound": 0, "requiredFreshness": 80.0, "score": 20}
@@ -179,10 +169,9 @@
     "blockTriggerCount": 2,
     "keyPassCombatTriggerCount": 3,
     "cooldownRound": 120,
-    "randomRewardPool": ["ICE_BOX", "SHORT_HORSE", "PASS_TOKEN", "OFFICIAL_PERMIT"],
     "rewards": {
-      "NORMAL_BOUNTY": {"score": 10, "resourcePool": ["INTEL", "SHORT_HORSE"]},
-      "KEY_BOUNTY": {"score": 15, "resourcePool": ["ICE_BOX", "PASS_TOKEN", "OFFICIAL_PERMIT", "SHORT_HORSE"]}
+      "NORMAL_BOUNTY": {"score": 10},
+      "KEY_BOUNTY": {"score": 15}
     }
   },
   "rush": {
