@@ -5,7 +5,6 @@ import com.huawei.game.action.RoleAction;
 import com.huawei.game.config.GameConfig;
 import com.huawei.game.config.LycheeRuleConfig;
 import com.huawei.game.config.LycheeRuleSet;
-import com.huawei.game.config.RuntimeSettings;
 import com.huawei.game.model.GameActions;
 import com.huawei.game.replay.ReplayPlayer;
 import com.huawei.game.utils.JsonUtils;
@@ -36,6 +35,14 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
 
     private static final Set<ActionType> SQUAD_ACTIONS = new HashSet<>();
 
+    private final LycheeMatchInitializer matchInitializer = new LycheeMatchInitializer();
+
+    private final LycheeWeatherFreshnessService weatherFreshnessService = new LycheeWeatherFreshnessService();
+
+    private final LycheeBountyService bountyService = new LycheeBountyService();
+
+    private final LycheeScoringService scoringService = new LycheeScoringService();
+
     static {
         Collections.addAll(MAIN_ACTIONS, ActionType.WAIT, ActionType.MOVE, ActionType.DELIVER,
                 ActionType.VERIFY_GATE, ActionType.SET_GUARD, ActionType.BREAK_GUARD,
@@ -51,7 +58,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         LycheeRuleSet ruleSet = ruleSet(gameContext);
         GameStartMap map = getStartMap(gameContext);
         GameMapNode startNode = findStartNode(map);
-        gameContext.putBean(initMatchState(gameContext, map));
+        gameContext.putBean(matchInitializer.initMatchState(gameContext, map));
         GameBattlefield battlefield = gameContext.getRequiredBean(GameBattlefield.class);
         Collection<GamePlayerMetadata> players = battlefield.getGamePlayers().isEmpty()
                 ? gameContext.getBeansOfType(GamePlayerMetadata.class).values()
@@ -68,141 +75,12 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             state.setFreshness(ruleSet.getInitial().getFreshness());
             state.setSquadAvailable(ruleSet.getInitial().getSquadAvailable());
             state.setGuardActionPoint(ruleSet.getInitial().getGuardActionPoint());
-            state.setNextFreshnessThreshold(firstFreshnessThreshold(gameContext));
+            state.setNextFreshnessThreshold(weatherFreshnessService.firstFreshnessThreshold(gameContext));
             gameContext.putBean(player.getPlayerId(), state);
             log.info("初始化荔枝贡运队，playerId={}, camp={}, startNode={}",
                     player.getPlayerId(), player.getCamp(), startNode.getNodeId());
         }
         gameContext.putBean(new LycheeRoundEvents());
-    }
-
-    private LycheeMatchState initMatchState(GameContext gameContext, GameStartMap map) {
-        LycheeRuleSet ruleSet = ruleSet(gameContext);
-        LycheeMatchState matchState = new LycheeMatchState();
-        // 地图静态结构来自 map，资源/天气/障碍等动态初始状态统一从规则配置灌入。
-        for (GameMapNode node : map.getNodes()) {
-            LycheeNodeState nodeState = LycheeNodeState.fromNode(node);
-            matchState.getNodes().put(node.getNodeId(), nodeState);
-        }
-        seedProcessNodes(ruleSet, matchState);
-        for (LycheeRuleSet.ResourceStock resource : ruleSet.getResources()) {
-            seedResource(matchState, resource.getNodeId(), resource.getResourceType(), resource.getCount());
-        }
-        seedObstacles(gameContext, matchState);
-        for (LycheeRuleSet.WeatherRule weatherRule : buildWeatherEvents(gameContext)) {
-            LycheeWeatherEvent event = new LycheeWeatherEvent();
-            event.setWeatherId(weatherRule.getWeatherId());
-            event.setType(weatherRule.getType());
-            event.setStartRound(weatherRule.getStartRound());
-            event.setDurationRound(weatherRule.getDurationRound());
-            event.setFreshnessMultiplier(weatherRule.getFreshnessMultiplier());
-            event.setRouteCostMultiplier(weatherRule.getRouteCostMultiplier());
-            event.setProcessRoundAdd(weatherRule.getProcessRoundAdd());
-            matchState.getWeatherEvents().add(event);
-        }
-        return matchState;
-    }
-
-    private void seedProcessNodes(LycheeRuleSet ruleSet, LycheeMatchState matchState) {
-        for (LycheeRuleSet.ProcessNodeRule processNodeRule : ruleSet.getProcessNodes()) {
-            LycheeNodeState nodeState = matchState.getNodes().get(processNodeRule.getNodeId());
-            if (nodeState == null) {
-                continue;
-            }
-            nodeState.setProcessType(processNodeRule.getProcessType());
-            nodeState.setProcessRound(processNodeRule.getProcessRound());
-            nodeState.setCanWindow(processNodeRule.isCanWindow());
-        }
-    }
-
-    private List<LycheeRuleSet.WeatherRule> buildWeatherEvents(GameContext gameContext) {
-        LycheeRuleSet ruleSet = ruleSet(gameContext);
-        LycheeRuleSet.WeatherPolicy policy = ruleSet.getWeatherPolicy();
-        if (policy.getPool().isEmpty() || policy.getWindows().isEmpty()) {
-            return ruleSet.getWeatherEvents();
-        }
-        Map<String, LycheeRuleSet.WeatherRule> templatesByType = ruleSet.getWeatherEvents()
-                .stream()
-                .filter(template -> template.getType() != null)
-                .collect(Collectors.toMap(
-                        LycheeRuleSet.WeatherRule::getType,
-                        template -> template,
-                        (left, right) -> left,
-                        LinkedHashMap::new));
-        List<LycheeRuleSet.WeatherRule> generated = new ArrayList<>();
-        String previousType = null;
-        long seed = gameContext.getBean(GameConfig.class).map(GameConfig::getSeed).orElse(0L);
-        for (int i = 0; i < policy.getWindows().size(); i++) {
-            LycheeRuleSet.WeatherWindow window = policy.getWindows().get(i);
-            String weatherType = selectWeatherType(policy, seed, i, previousType);
-            previousType = weatherType;
-            LycheeRuleSet.WeatherRule template = templatesByType.get(weatherType);
-            LycheeRuleSet.WeatherRule generatedRule = new LycheeRuleSet.WeatherRule();
-            int eventIndex = window.getEventIndex() > 0 ? window.getEventIndex() : i + 1;
-            generatedRule.setWeatherId(String.format("W_POLICY_%02d", eventIndex));
-            generatedRule.setType(weatherType);
-            generatedRule.setStartRound(weatherStartRound(seed, eventIndex, window));
-            generatedRule.setDurationRound(Math.max(1, window.getDurationRound()));
-            if (template != null) {
-                generatedRule.setFreshnessMultiplier(template.getFreshnessMultiplier());
-                generatedRule.setRouteCostMultiplier(new LinkedHashMap<>(template.getRouteCostMultiplier()));
-                generatedRule.setProcessRoundAdd(new LinkedHashMap<>(template.getProcessRoundAdd()));
-            }
-            generated.add(generatedRule);
-        }
-        return generated.stream()
-                .sorted(Comparator.comparingInt(LycheeRuleSet.WeatherRule::getStartRound))
-                .collect(Collectors.toList());
-    }
-
-    private String selectWeatherType(LycheeRuleSet.WeatherPolicy policy, long seed, int index, String previousType) {
-        List<String> pool = policy.getPool();
-        int selected = Math.floorMod(Objects.hash(seed, index, "weatherType"), pool.size());
-        String weatherType = pool.get(selected);
-        if (!policy.isAvoidConsecutiveSame() || previousType == null || !Objects.equals(previousType, weatherType)) {
-            return weatherType;
-        }
-        for (int offset = 1; offset < pool.size(); offset++) {
-            String candidate = pool.get((selected + offset) % pool.size());
-            if (!Objects.equals(previousType, candidate)) {
-                return candidate;
-            }
-        }
-        return weatherType;
-    }
-
-    private int weatherStartRound(long seed, int eventIndex, LycheeRuleSet.WeatherWindow window) {
-        int min = Math.min(window.getStartMin(), window.getStartMax());
-        int max = Math.max(window.getStartMin(), window.getStartMax());
-        if (max <= min) {
-            return min;
-        }
-        return min + Math.floorMod(Objects.hash(seed, eventIndex, "weatherStart"), max - min + 1);
-    }
-
-    private void seedResource(LycheeMatchState matchState, String nodeId, String resourceType, int count) {
-        LycheeNodeState nodeState = matchState.getNodes().get(nodeId);
-        if (nodeState != null) {
-            nodeState.getResourceStock().put(resourceType, count);
-        }
-    }
-
-    private void seedObstacles(GameContext gameContext, LycheeMatchState matchState) {
-        // 障碍候选点和类型都由配置决定；同一 seed 下选择保持确定，便于回放复现。
-        LycheeRuleSet.ObstacleRules obstacleRules = ruleSet(gameContext).getObstacles();
-        List<String> types = obstacleRules.getTypes();
-        for (String nodeId : obstacleRules.getCandidateNodeIds()) {
-            LycheeNodeState nodeState = matchState.getNodes().get(nodeId);
-            if (nodeState == null) {
-                continue;
-            }
-            nodeState.setHasObstacle(true);
-            if (!types.isEmpty()) {
-                long seed = gameContext.getBean(GameConfig.class).map(GameConfig::getSeed).orElse(0L);
-                int index = Math.floorMod(Objects.hash(seed, nodeId), types.size());
-                nodeState.setObstacleType(types.get(index));
-            }
-        }
     }
 
     @Override
@@ -227,13 +105,13 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         Map<Integer, GameActions> actionMap = roundManager.getCurrentRoundActions();
         LycheeRoundEvents roundEvents = gameContext.getRequiredBean(LycheeRoundEvents.class);
         // Tick 顺序很重要：先结算跨 Tick 状态，再创建新争夺，最后执行本 Tick 主动作。
-        tickBuffs(gameContext);
-        weatherGuards(gameContext, round, roundEvents);
+        weatherFreshnessService.tickBuffs(gameContext);
+        weatherFreshnessService.weatherGuards(gameContext, round, roundEvents);
         updateRushPhase(gameContext, round, roundEvents);
         refreshTasks(gameContext, round, roundEvents);
         completeRushRetroTasks(gameContext, round, roundEvents);
         expireTasks(gameContext, round, roundEvents);
-        triggerGuardHoldBounties(gameContext, round, roundEvents);
+        bountyService.triggerGuardHoldBounties(gameContext, round, roundEvents);
         resolveSquadOrders(gameContext, round, roundEvents);
         resolveWindowCards(gameContext, actionMap, round, roundEvents);
         dispatchSquadActions(gameContext, actionMap, round, roundEvents);
@@ -255,19 +133,19 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 continue;
             }
             if (state.isDelivered()) {
-                applyPostDeliverPenalty(gameContext, state, playerActions, round, roundEvents);
+                scoringService.applyPostDeliverPenalty(gameContext, state, playerActions, round, roundEvents);
                 syncPlayerMetadata(gameContext, state);
                 continue;
             }
             if (contestedPlayers.contains(state.getPlayerId()) || isContesting(gameContext, state)) {
                 state.setState("CONTESTING");
-                applyFreshnessLoss(gameContext, state, false, round, roundEvents);
+                weatherFreshnessService.applyFreshnessLoss(gameContext, state, false, round, roundEvents);
                 syncPlayerMetadata(gameContext, state);
                 continue;
             }
             RoleAction action = mainAction(gameContext, playerActions, state, round, roundEvents);
             boolean movingThisRound = executeAction(gameContext, state, action, playerActions, round, roundEvents);
-            applyFreshnessLoss(gameContext, state, movingThisRound, round, roundEvents);
+            weatherFreshnessService.applyFreshnessLoss(gameContext, state, movingThisRound, round, roundEvents);
             syncPlayerMetadata(gameContext, state);
         }
     }
@@ -401,36 +279,6 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             return null;
         }
         return survivor.getCamp().name();
-    }
-
-    private void applyPostDeliverPenalty(GameContext gameContext, LycheeTeamState state, GameActions actions,
-                                         int round, LycheeRoundEvents roundEvents) {
-        if (actions == null || actions.getActions() == null || actions.getActions().isEmpty()) {
-            return;
-        }
-        List<String> penaltyActions = ruleSet(gameContext).getPenalty().getPostDeliverPenaltyActions();
-        long count = actions.getActions()
-                .stream()
-                .map(RoleAction::getAction)
-                .filter(Objects::nonNull)
-                .map(ActionType::name)
-                .filter(penaltyActions::contains)
-                .count();
-        if (count <= 0) {
-            return;
-        }
-        LycheeRuleSet.PenaltyRules penalty = ruleSet(gameContext).getPenalty();
-        int before = state.getPostDeliverPenaltyScore();
-        int after = Math.min(Math.max(0, penalty.getPostDeliverPenaltyCap()),
-                before + (int) count * Math.max(0, penalty.getPostDeliverPenaltyPerAction()));
-        state.setPostDeliverPenaltyScore(after);
-        refreshPenaltyScore(state);
-        applyPenaltyToScoreDetail(state);
-        addEvent(roundEvents, round, "POST_DELIVER_PENALTY")
-                .put("playerId", state.getPlayerId())
-                .put("actionCount", count)
-                .put("penaltyApplied", after - before)
-                .put("penaltyScore", state.getPenaltyScore());
     }
 
     private boolean executeAction(GameContext gameContext, LycheeTeamState state, RoleAction action,
@@ -582,7 +430,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         }
         if (isBlockedByEnemyGuard(state, targetNodeState, roundEvents)
                 && !Objects.equals(state.getForcedPassReadyNodeId(), targetNodeId)) {
-            recordGuardBlock(gameContext, targetNodeState, round, roundEvents);
+            bountyService.recordGuardBlock(gameContext, targetNodeState, round, roundEvents);
             addInvalidEvent(gameContext, roundEvents, round, state, "MOVE_BLOCKED_BY_GUARD");
             return false;
         }
@@ -660,21 +508,9 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 .anyMatch(event -> Objects.equals(event.getPayload().get("nodeId"), targetNodeState.getNodeId()));
     }
 
-    private void recordGuardBlock(GameContext gameContext, LycheeNodeState nodeState, int round,
-                                  LycheeRoundEvents roundEvents) {
-        if (nodeState == null || nodeState.getGuard() == null || !nodeState.getGuard().isActive()) {
-            return;
-        }
-        nodeState.setGuardBlockCount(nodeState.getGuardBlockCount() + 1);
-        int threshold = Math.max(1, ruleSet(gameContext).getBounty().getBlockTriggerCount());
-        if (nodeState.getGuardBlockCount() >= threshold) {
-            createBounty(gameContext, nodeState, "BLOCK_TRIGGER", round, roundEvents);
-        }
-    }
-
     private int travelCostMs(GameContext gameContext, GameMapEdge edge, int round) {
-        double routeCostSeconds = routeCostMultiplier(gameContext, edge.getRouteType());
-        double weatherMultiplier = weatherMoveMultiplier(gameContext, edge.getRouteType(), round);
+        double routeCostSeconds = LycheeWeatherFreshnessService.routeCostMultiplier(gameContext, edge.getRouteType());
+        double weatherMultiplier = weatherFreshnessService.weatherMoveMultiplier(gameContext, edge.getRouteType(), round);
         return Math.max(1, (int) Math.ceil(edge.getDistance() * routeCostSeconds * 1000.0D * weatherMultiplier));
     }
 
@@ -697,11 +533,6 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             return 0;
         }
         return Math.min(1000, (int) Math.floor(state.getEdgeProgressMs() * 1000.0D / state.getEdgeTotalMs()));
-    }
-
-    private static double routeCostMultiplier(GameContext gameContext, String routeType) {
-        String safeRouteType = Objects.toString(routeType, "");
-        return ruleSet(gameContext).getRouteCost().getOrDefault(safeRouteType, 1.0D);
     }
 
     private void claimResource(GameContext gameContext, LycheeTeamState state, RoleAction action, int round,
@@ -742,7 +573,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         }
         LycheeRuleSet.ResourceEffect effect = ruleSet(gameContext).getResourceEffects().get(resourceType);
         if (effect != null && "FRESHNESS_ADD".equals(effect.getEffectType())) {
-            decrementResource(state.getResources(), resourceType, 1);
+            LycheeResourceService.decrementResource(state.getResources(), resourceType, 1);
             double before = state.getFreshness();
             state.setFreshness(Math.min(100.0D, state.getFreshness() + effect.getFreshnessAdd()));
             addEvent(roundEvents, round, "RESOURCE_USE")
@@ -753,8 +584,8 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             return;
         }
         if (effect != null && "MOVE_BUFF".equals(effect.getEffectType())) {
-            decrementResource(state.getResources(), resourceType, 1);
-            LycheeBuffState previous = currentHorseBuff(state);
+            LycheeResourceService.decrementResource(state.getResources(), resourceType, 1);
+            LycheeBuffState previous = weatherFreshnessService.currentHorseBuff(state);
             if (previous != null) {
                 state.getBuffs().remove(previous);
             }
@@ -776,7 +607,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 addInvalidEvent(gameContext, roundEvents, round, state, "TARGET_NOT_FOUND");
                 return;
             }
-            decrementResource(state.getResources(), resourceType, 1);
+            LycheeResourceService.decrementResource(state.getResources(), resourceType, 1);
             state.getScoutedNodeIds().add(targetNodeId);
             addEvent(roundEvents, round, "RESOURCE_USE")
                     .put("playerId", state.getPlayerId())
@@ -793,22 +624,11 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                     .put("effect", "NO_OP");
             return;
         }
-        decrementResource(state.getResources(), resourceType, 1);
+        LycheeResourceService.decrementResource(state.getResources(), resourceType, 1);
         addEvent(roundEvents, round, "RESOURCE_USE")
                 .put("playerId", state.getPlayerId())
                 .put("resourceType", resourceType)
                 .put("effect", "NO_OP");
-    }
-
-    private LycheeBuffState currentHorseBuff(LycheeTeamState state) {
-        return state.getBuffs().stream().filter(buff -> "FAST_HORSE".equals(buff.getType())
-                || "SHORT_HORSE".equals(buff.getType()))
-                .findFirst()
-                .orElse(null);
-    }
-
-    private boolean hasHorseBuff(LycheeTeamState state) {
-        return currentHorseBuff(state) != null;
     }
 
     private void refreshTasks(GameContext gameContext, int round, LycheeRoundEvents roundEvents) {
@@ -1020,7 +840,8 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
 
     private static int theoreticalEdgeCost(GameContext gameContext, GameMapEdge edge) {
         // 任务刷新公平使用静态理论时间：路线配置成本参与，天气和 buff 不参与。
-        return Math.max(1, (int) Math.ceil(edge.getDistance() * routeCostMultiplier(gameContext, edge.getRouteType())));
+        return Math.max(1, (int) Math.ceil(edge.getDistance()
+                * LycheeWeatherFreshnessService.routeCostMultiplier(gameContext, edge.getRouteType())));
     }
 
     private long activeNormalTaskCount(GameContext gameContext) {
@@ -1107,7 +928,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         }
         for (String resourceType : template.getRequiredResourceTypes()) {
             if (state.getResources().getOrDefault(resourceType, 0) > 0) {
-                decrementResource(state.getResources(), resourceType, 1);
+                LycheeResourceService.decrementResource(state.getResources(), resourceType, 1);
                 return true;
             }
         }
@@ -1210,7 +1031,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             addInvalidEvent(gameContext, roundEvents, round, state, "INVALID_ACTION_TYPE");
             return;
         }
-        if (tactic.getMoveMultiplier() < 1.0D && hasHorseBuff(state)) {
+        if (tactic.getMoveMultiplier() < 1.0D && weatherFreshnessService.hasHorseBuff(state)) {
             addInvalidEvent(gameContext, roundEvents, round, state, "HORSE_BUFF_CONFLICT");
             return;
         }
@@ -1371,7 +1192,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         LycheeRuleSet.SquadRules squadRules = ruleSet(gameContext).getSquad();
         int delay = Math.max(squadRules.getDelayMinRound(),
                 (int) Math.ceil(distance / (double) Math.max(1, squadRules.getDelayDivisor())));
-        if ("SCOUT".equals(squadEffectType(actionType.name(), tactic)) && activeWeather(gameContext, round)
+        if ("SCOUT".equals(squadEffectType(actionType.name(), tactic)) && weatherFreshnessService.activeWeather(gameContext, round)
                 .stream()
                 .anyMatch(weather -> "MOUNTAIN_FOG".equals(weather.getType()))) {
             delay += squadRules.getMountainFogScoutExtraRound();
@@ -1546,10 +1367,10 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 round, roundEvents);
         int breakOrderAttackBonus = breakOrder == null ? 0 : Math.max(0, breakOrder.getAttackBonus());
         int attackValue = goodFruit * 2 + badFruit * 4 + breakOrderAttackBonus;
-        recordKeyPassCombat(gameContext, nodeState, round, roundEvents);
+        bountyService.recordKeyPassCombat(gameContext, nodeState, round, roundEvents);
         if (attackValue >= guard.getDefense()) {
             guard.setDefense(0);
-            claimBountyReward(gameContext, state, nodeState, round, roundEvents);
+            bountyService.claimBountyReward(gameContext, state, nodeState, round, roundEvents);
             addEvent(roundEvents, round, "GUARD_BREAK")
                     .put("playerId", state.getPlayerId())
                     .put("targetNodeId", targetNodeId)
@@ -1650,10 +1471,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         if (round <= 0 || processType == null) {
             return baseRound;
         }
-        int weatherAdd = activeWeather(gameContext, round)
-                .stream()
-                .mapToInt(weather -> weather.getProcessRoundAdd().getOrDefault(processType, 0))
-                .sum();
+        int weatherAdd = weatherFreshnessService.processRoundAdd(gameContext, processType, round);
         // 处理站点的天气加时来自配置，主要覆盖暴雨下码头/水驿处理 +3 秒。
         return Math.max(1, baseRound + weatherAdd);
     }
@@ -1727,157 +1545,6 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         return "PROCESSING";
     }
 
-    private void weatherGuards(GameContext gameContext, int round, LycheeRoundEvents roundEvents) {
-        LycheeRuleSet.GuardRules guardRules = ruleSet(gameContext).getGuard();
-        int interval = Math.max(1, guardRules.getWeatheringIntervalRound());
-        int loss = Math.max(0, guardRules.getWeatheringDefenseLoss());
-        if (loss <= 0) {
-            return;
-        }
-        for (LycheeNodeState nodeState : matchState(gameContext).getNodes().values()) {
-            LycheeGuardState guard = nodeState.getGuard();
-            if (guard == null || !guard.isActive()) {
-                continue;
-            }
-            int elapsed = round - guard.getCompleteRound();
-            if (elapsed <= 0 || elapsed % interval != 0) {
-                continue;
-            }
-            int before = guard.getDefense();
-            guard.setDefense(Math.max(0, guard.getDefense() - loss));
-            addEvent(roundEvents, round, "GUARD_WEATHERING")
-                    .put("nodeId", nodeState.getNodeId())
-                    .put("ownerTeamId", guard.getOwnerTeamId())
-                    .put("before", before)
-                    .put("after", guard.getDefense());
-        }
-    }
-
-    private void triggerGuardHoldBounties(GameContext gameContext, int round, LycheeRoundEvents roundEvents) {
-        LycheeRuleSet.BountyRules bountyRules = ruleSet(gameContext).getBounty();
-        for (LycheeNodeState nodeState : matchState(gameContext).getNodes().values()) {
-            LycheeGuardState guard = nodeState.getGuard();
-            if (guard == null || !guard.isActive()) {
-                continue;
-            }
-            int elapsed = round - guard.getCompleteRound();
-            if (bountyRules.getFullDefenseHoldRound() > 0
-                    && guard.getDefense() >= guard.getMaxDefense()
-                    && elapsed >= bountyRules.getFullDefenseHoldRound()) {
-                createBounty(gameContext, nodeState, "FULL_DEFENSE_HOLD", round, roundEvents);
-            } else if (bountyRules.getSameOwnerHoldRound() > 0
-                    && elapsed >= bountyRules.getSameOwnerHoldRound()) {
-                createBounty(gameContext, nodeState, "SAME_OWNER_HOLD", round, roundEvents);
-            }
-        }
-    }
-
-    private void recordKeyPassCombat(GameContext gameContext, LycheeNodeState nodeState, int round,
-                                     LycheeRoundEvents roundEvents) {
-        if (nodeState == null || !"KEY_PASS".equals(nodeState.getNodeType())) {
-            return;
-        }
-        nodeState.setEffectiveCombatCount(nodeState.getEffectiveCombatCount() + 1);
-        nodeState.setKeyPassCombatCount(nodeState.getKeyPassCombatCount() + 1);
-        int threshold = Math.max(1, ruleSet(gameContext).getBounty().getKeyPassCombatTriggerCount());
-        if (nodeState.getKeyPassCombatCount() >= threshold) {
-            createBounty(gameContext, nodeState, "KEY_PASS_COMBAT", round, roundEvents);
-        }
-    }
-
-    private void createBounty(GameContext gameContext, LycheeNodeState nodeState, String reason, int round,
-                              LycheeRoundEvents roundEvents) {
-        // 一个节点同一时间只挂一个悬赏；完成后按 cooldown 避免反复刷奖励。
-        LycheeGuardState guard = nodeState.getGuard();
-        if (guard == null || !guard.isActive()
-                || hasActiveBounty(gameContext, nodeState.getNodeId())
-                || isBountyCoolingDown(gameContext, nodeState.getNodeId(), round)) {
-            return;
-        }
-        String bountyType = bountyType(nodeState);
-        LycheeRuleSet.BountyRewardRule rewardRule = ruleSet(gameContext).getBounty().getRewards().get(bountyType);
-        if (rewardRule == null) {
-            return;
-        }
-        LycheeMatchState matchState = matchState(gameContext);
-        int sequence = matchState.getBountySequence() + 1;
-        matchState.setBountySequence(sequence);
-        LycheeBountyState bounty = new LycheeBountyState();
-        bounty.setBountyId(String.format("B_%03d_%03d", round, sequence));
-        bounty.setBountyType(bountyType);
-        bounty.setNodeId(nodeState.getNodeId());
-        bounty.setOwnerTeamId(guard.getOwnerTeamId());
-        bounty.setTriggerReason(reason);
-        bounty.setTriggerRound(round);
-        bounty.setCooldownUntilRound(round + Math.max(0, ruleSet(gameContext).getBounty().getCooldownRound()));
-        bounty.setRewardScore(Math.max(0, rewardRule.getScore()));
-        matchState.getBounties().add(bounty);
-        addEvent(roundEvents, round, "BOUNTY_CREATE")
-                .put("bountyId", bounty.getBountyId())
-                .put("bountyType", bounty.getBountyType())
-                .put("nodeId", bounty.getNodeId())
-                .put("triggerReason", reason)
-                .put("rewardScore", bounty.getRewardScore());
-    }
-
-    private boolean hasActiveBounty(GameContext gameContext, String nodeId) {
-        return matchState(gameContext).getBounties()
-                .stream()
-                .anyMatch(bounty -> bounty.isActive() && Objects.equals(bounty.getNodeId(), nodeId));
-    }
-
-    private boolean isBountyCoolingDown(GameContext gameContext, String nodeId, int round) {
-        return matchState(gameContext).getBounties()
-                .stream()
-                .filter(bounty -> Objects.equals(bounty.getNodeId(), nodeId))
-                .anyMatch(bounty -> round <= bounty.getCooldownUntilRound());
-    }
-
-    private String bountyType(LycheeNodeState nodeState) {
-        return "KEY_PASS".equals(nodeState.getNodeType()) ? "KEY_BOUNTY" : "NORMAL_BOUNTY";
-    }
-
-    private void claimBountyReward(GameContext gameContext, LycheeTeamState state, LycheeNodeState nodeState,
-                                   int round, LycheeRoundEvents roundEvents) {
-        LycheeBountyState bounty = matchState(gameContext).getBounties()
-                .stream()
-                .filter(candidate -> candidate.isActive() && Objects.equals(candidate.getNodeId(), nodeState.getNodeId()))
-                .findFirst()
-                .orElse(null);
-        if (bounty == null) {
-            return;
-        }
-        bounty.setActive(false);
-        bounty.setCompleted(true);
-        bounty.setWinnerPlayerId(state.getPlayerId());
-        LycheeTeamState defender = findTeamByCamp(gameContext, bounty.getOwnerTeamId()).orElse(null);
-        boolean scoreGranted = defender != null && bountyComparableScore(state) < bountyComparableScore(defender);
-        if (scoreGranted) {
-            int cap = Math.max(0, ruleSet(gameContext).getScoring().getBountyScoreCap());
-            state.setBountyScore(Math.min(cap, state.getBountyScore() + Math.max(0, bounty.getRewardScore())));
-        }
-        if (scoreGranted && state.isDelivered()) {
-            applyBountyToScoreDetail(gameContext, state);
-        }
-        addEvent(roundEvents, round, "BOUNTY_CLAIM")
-                .put("bountyId", bounty.getBountyId())
-                .put("playerId", state.getPlayerId())
-                .put("nodeId", bounty.getNodeId())
-                .put("rewardScore", bounty.getRewardScore())
-                .put("scoreGranted", scoreGranted)
-                .put("bountyScore", state.getBountyScore());
-    }
-
-    private int bountyComparableScore(LycheeTeamState state) {
-        if (state == null) {
-            return 0;
-        }
-        if (state.isDelivered() || state.getTotalScore() > 0) {
-            return state.getTotalScore();
-        }
-        return Math.max(0, state.getTaskScore() + state.getBountyScore() - state.getPenaltyScore());
-    }
-
     private void completeClaimResource(GameContext gameContext, LycheeTeamState state, int round,
                                        LycheeRoundEvents roundEvents) {
         LycheeNodeState nodeState = matchState(gameContext).getNodes().get(state.getProcessTargetNodeId());
@@ -1888,8 +1555,8 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             state.setState("IDLE");
             return;
         }
-        decrementResource(nodeState.getResourceStock(), resourceType, 1);
-        incrementResource(state.getResources(), resourceType, 1);
+        LycheeResourceService.decrementResource(nodeState.getResourceStock(), resourceType, 1);
+        LycheeResourceService.incrementResource(state.getResources(), resourceType, 1);
         state.setState("IDLE");
         addEvent(roundEvents, round, "RESOURCE_CLAIM")
                 .put("playerId", state.getPlayerId())
@@ -2031,7 +1698,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         state.setState("DELIVERED");
         state.setDeliverRound(round);
         completeAutoTasks(gameContext, state, state.getCurrentNodeId(), "DELIVER_FRESHNESS_CHECK", round, roundEvents);
-        calculateScore(gameContext, state, round);
+        scoringService.calculateScore(gameContext, state, round);
         addEvent(roundEvents, round, "DELIVER_SUCCESS")
                 .put("playerId", state.getPlayerId())
                 .put("goodFruit", state.getGoodFruit())
@@ -2039,141 +1706,6 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 .put("score", state.getTotalScore());
         log.info("交付成功：playerId={}, goodFruit={}, freshness={}, score={}",
                 state.getPlayerId(), state.getGoodFruit(), state.getFreshness(), state.getTotalScore());
-    }
-
-    private void applyFreshnessLoss(GameContext gameContext, LycheeTeamState state, boolean movingThisRound, int round,
-                                    LycheeRoundEvents roundEvents) {
-        if (state.isDelivered()) {
-            return;
-        }
-        double before = state.getFreshness();
-        LycheeRuleConfig ruleConfig = ruleConfig(gameContext);
-        double loss = movingThisRound ? routeFreshnessLoss(gameContext, state.getRouteType())
-                : stateFreshnessLoss(gameContext, state);
-        loss = loss * weatherFreshnessMultiplier(gameContext, round) * buffFreshnessMultiplier(state);
-        state.setFreshness(Math.max(0.0D, before - loss));
-        addEvent(roundEvents, round, "FRESHNESS_DROP")
-                .put("playerId", state.getPlayerId())
-                .put("before", before)
-                .put("after", state.getFreshness())
-                .put("loss", loss);
-        while (state.getNextFreshnessThreshold() > 0
-                && state.getFreshness() < state.getNextFreshnessThreshold()
-                && state.getGoodFruit() > 0) {
-            int threshold = state.getNextFreshnessThreshold();
-            int availableGoodFruit = Math.max(0, state.getGoodFruit() - state.getFrozenGoodFruit());
-            boolean consumedFrozenCost = availableGoodFruit <= 0 && state.getFrozenGoodFruit() > 0;
-            state.setGoodFruit(Math.max(0, state.getGoodFruit() - 1));
-            if (consumedFrozenCost) {
-                state.setFrozenGoodFruit(Math.max(0, state.getFrozenGoodFruit() - 1));
-            }
-            state.setBadFruit(state.getBadFruit() + 1);
-            state.setNextFreshnessThreshold(nextFreshnessThreshold(gameContext, threshold));
-            addEvent(roundEvents, round, "GOOD_TO_BAD")
-                    .put("playerId", state.getPlayerId())
-                    .put("threshold", threshold)
-                    .put("goodFruit", state.getGoodFruit())
-                    .put("badFruit", state.getBadFruit())
-                    .put("consumedFrozenCost", consumedFrozenCost);
-            if (consumedFrozenCost) {
-                bankruptFrozenProcess(state, threshold, round, roundEvents);
-            }
-            log.info("鲜度跌破阈值，好果转坏果：playerId={}, threshold={}, good={}, bad={}",
-                    state.getPlayerId(), threshold, state.getGoodFruit(), state.getBadFruit());
-        }
-    }
-
-    private void bankruptFrozenProcess(LycheeTeamState state, int threshold, int round,
-                                       LycheeRoundEvents roundEvents) {
-        if (state.getCurrentProcessType() == null) {
-            state.setFrozenGoodFruit(0);
-            return;
-        }
-        String processType = state.getCurrentProcessType();
-        String targetNodeId = state.getProcessTargetNodeId();
-        // 当前版本每队同一时刻只有一个主读条；冻结成本被清算时直接中断该读条。
-        state.setState("COST_BANKRUPT");
-        state.setCurrentProcessType(null);
-        state.setProcessTargetNodeId(null);
-        state.setProcessRemainingRound(0);
-        state.setProcessTotalRound(0);
-        state.setProcessResourceType(null);
-        state.setProcessTaskId(null);
-        state.setProcessDefense(0);
-        state.setFrozenGoodFruit(0);
-        addEvent(roundEvents, round, "COST_BANKRUPT")
-                .put("playerId", state.getPlayerId())
-                .put("processType", processType)
-                .put("targetNodeId", targetNodeId)
-                .put("threshold", threshold);
-    }
-
-    private int firstFreshnessThreshold(GameContext gameContext) {
-        List<Integer> thresholds = ruleSet(gameContext).getFreshness().getThresholds();
-        if (thresholds == null || thresholds.isEmpty()) {
-            return 90;
-        }
-        return thresholds.get(0);
-    }
-
-    private int nextFreshnessThreshold(GameContext gameContext, int currentThreshold) {
-        List<Integer> thresholds = ruleSet(gameContext).getFreshness().getThresholds();
-        if (thresholds == null || thresholds.isEmpty()) {
-            return 0;
-        }
-        for (int i = 0; i < thresholds.size(); i++) {
-            if (thresholds.get(i) == currentThreshold) {
-                return i + 1 < thresholds.size() ? thresholds.get(i + 1) : 0;
-            }
-        }
-        return 0;
-    }
-
-    private double routeFreshnessLoss(GameContext gameContext, String routeType) {
-        String safeRouteType = Objects.toString(routeType, "");
-        return ruleSet(gameContext).getRouteFreshnessLoss().getOrDefault(safeRouteType,
-                ruleSet(gameContext).getRouteFreshnessLoss().getOrDefault("DEFAULT_MOVE", 0.0D));
-    }
-
-    private double stateFreshnessLoss(GameContext gameContext, LycheeTeamState state) {
-        String stateName = Objects.toString(state.getState(), "WAITING");
-        return ruleSet(gameContext).getRouteFreshnessLoss().getOrDefault(stateName,
-                ruleSet(gameContext).getRouteFreshnessLoss().getOrDefault("WAITING", 0.0D));
-    }
-
-    private double buffFreshnessMultiplier(LycheeTeamState state) {
-        return state.getBuffs().stream()
-                .mapToDouble(LycheeBuffState::getFreshnessMultiplier)
-                .reduce(1.0D, (left, right) -> left * right);
-    }
-
-    private void tickBuffs(GameContext gameContext) {
-        for (LycheeTeamState state : getTeamStates(gameContext)) {
-            state.getBuffs().forEach(buff -> buff.setRemainingRound(buff.getRemainingRound() - 1));
-            state.getBuffs().removeIf(buff -> buff.getRemainingRound() <= 0);
-        }
-    }
-
-    private double weatherMoveMultiplier(GameContext gameContext, String routeType, int round) {
-        String safeRouteType = Objects.toString(routeType, "");
-        return activeWeather(gameContext, round)
-                .stream()
-                .mapToDouble(weather -> weather.getRouteCostMultiplier().getOrDefault(safeRouteType, 1.0D))
-                .reduce(1.0D, (left, right) -> left * right);
-    }
-
-    private double weatherFreshnessMultiplier(GameContext gameContext, int round) {
-        return activeWeather(gameContext, round)
-                .stream()
-                .mapToDouble(LycheeWeatherEvent::getFreshnessMultiplier)
-                .reduce(1.0D, (left, right) -> left * right);
-    }
-
-    private List<LycheeWeatherEvent> activeWeather(GameContext gameContext, int round) {
-        return matchState(gameContext).getWeatherEvents()
-                .stream()
-                .filter(weather -> weather.isActive(round))
-                .collect(Collectors.toList());
     }
 
     private Set<Integer> createResourceContests(GameContext gameContext, Map<Integer, GameActions> actionMap,
@@ -2669,29 +2201,29 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             return 1;
         }
         if ("QIANG_XING".equals(card)) {
-            if (hasHorseBuff(state)) {
+            if (weatherFreshnessService.hasHorseBuff(state)) {
                 return 0;
             }
             if (state.getResources().getOrDefault("FAST_HORSE", 0) > 0) {
-                decrementResource(state.getResources(), "FAST_HORSE", 1);
+                LycheeResourceService.decrementResource(state.getResources(), "FAST_HORSE", 1);
                 return 1;
             }
             if (state.getResources().getOrDefault("SHORT_HORSE", 0) > 0) {
-                decrementResource(state.getResources(), "SHORT_HORSE", 1);
+                LycheeResourceService.decrementResource(state.getResources(), "SHORT_HORSE", 1);
                 return 1;
             }
             return -1;
         }
         if ("YAN_DIE".equals(card)) {
-            if (consumeResourceByEffect(gameContext, state, "WINDOW_COST")) {
+            if (LycheeResourceService.consumeResourceByEffect(gameContext, state, "WINDOW_COST")) {
                 return 1;
             }
             if (state.getResources().getOrDefault("PASS_TOKEN", 0) > 0) {
-                decrementResource(state.getResources(), "PASS_TOKEN", 1);
+                LycheeResourceService.decrementResource(state.getResources(), "PASS_TOKEN", 1);
                 return 1;
             }
             if (state.getResources().getOrDefault("OFFICIAL_PERMIT", 0) > 0) {
-                decrementResource(state.getResources(), "OFFICIAL_PERMIT", 1);
+                LycheeResourceService.decrementResource(state.getResources(), "OFFICIAL_PERMIT", 1);
                 return 1;
             }
             return -1;
@@ -2704,20 +2236,6 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             return 1;
         }
         return -1;
-    }
-
-    private boolean consumeResourceByEffect(GameContext gameContext, LycheeTeamState state, String effectType) {
-        for (Map.Entry<String, Integer> entry : state.getResources().entrySet()) {
-            if (entry.getValue() == null || entry.getValue() <= 0) {
-                continue;
-            }
-            LycheeRuleSet.ResourceEffect effect = ruleSet(gameContext).getResourceEffects().get(entry.getKey());
-            if (effect != null && Objects.equals(effectType, effect.getEffectType())) {
-                decrementResource(state.getResources(), entry.getKey(), 1);
-                return true;
-            }
-        }
-        return false;
     }
 
     private void recordWindowCost(LycheeContestState contest, LycheeTeamState state, int costCount) {
@@ -2772,8 +2290,8 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             LycheeNodeState nodeState = matchState(gameContext).getNodes().get(contest.getTargetNodeId());
             if (winner != null && nodeState != null
                     && nodeState.getResourceStock().getOrDefault(contest.getResourceType(), 0) > 0) {
-                decrementResource(nodeState.getResourceStock(), contest.getResourceType(), 1);
-                incrementResource(winner.getResources(), contest.getResourceType(), 1);
+                LycheeResourceService.decrementResource(nodeState.getResourceStock(), contest.getResourceType(), 1);
+                LycheeResourceService.incrementResource(winner.getResources(), contest.getResourceType(), 1);
                 completeResourceWindowTasks(gameContext, winner, contest, round, roundEvents);
             }
         } else if ("GATE".equals(contest.getContestType())) {
@@ -2870,7 +2388,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             return;
         }
         // 有效窗口定义为双方都非弃权且都实际付出成本；KEY_PASS 要纳入破关悬赏交火计数。
-        recordKeyPassCombat(gameContext, nodeState, round, roundEvents);
+        bountyService.recordKeyPassCombat(gameContext, nodeState, round, roundEvents);
         addEvent(roundEvents, round, "WINDOW_EFFECTIVE_COMBAT")
                 .put("contestId", contest.getContestId())
                 .put("contestType", contest.getContestType())
@@ -2881,7 +2399,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         LycheeTeamState attacker = gameContext.getBean(LycheeTeamState.class, contest.getInitiatorPlayerId()).orElse(null);
         if (attacker != null && !"DRAW".equals(contest.getWinnerTeamId())
                 && !Objects.equals(attacker.getCamp().name(), contest.getWinnerTeamId())) {
-            recordGuardBlock(gameContext, nodeState, round, roundEvents);
+            bountyService.recordGuardBlock(gameContext, nodeState, round, roundEvents);
         }
     }
 
@@ -2998,94 +2516,6 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         state.setState(processStateName(processType));
     }
 
-    private void incrementResource(Map<String, Integer> resources, String resourceType, int amount) {
-        resources.put(resourceType, resources.getOrDefault(resourceType, 0) + amount);
-    }
-
-    private void decrementResource(Map<String, Integer> resources, String resourceType, int amount) {
-        resources.put(resourceType, Math.max(0, resources.getOrDefault(resourceType, 0) - amount));
-    }
-
-    private void calculateScore(GameContext gameContext, LycheeTeamState state, int round) {
-        // 结算分保持分项可解释：基础交付、果量、鲜度、时间、任务/悬赏、罚分分别记录。
-        int durationRound = Optional.ofNullable(gameContext.getBean(GameConfig.class).orElse(null))
-                .map(GameConfig::getRuntimeSettings)
-                .map(RuntimeSettings::getMaxTime)
-                .orElse(600);
-        if (durationRound <= 0) {
-            durationRound = 600;
-        }
-        LycheeScoreDetail scoreDetail = new LycheeScoreDetail();
-        LycheeRuleSet ruleSet = ruleSet(gameContext);
-        LycheeRuleSet.ScoringRules scoring = ruleSet.getScoring();
-        scoreDetail.setDelivery(scoring.getDeliveryScore());
-        scoreDetail.setGoodFruit((int) Math.floor(state.getGoodFruit()
-                / (double) Math.max(1, ruleSet.getInitial().getGoodFruit()) * scoring.getGoodFruitScore()));
-        scoreDetail.setFreshness((int) Math.floor(state.getFreshness()
-                / Math.max(1.0D, ruleSet.getInitial().getFreshness()) * scoring.getFreshnessScore()));
-        scoreDetail.setTime((int) Math.floor(Math.max(0, durationRound - round)
-                / (double) durationRound * scoring.getTimeScore()));
-        scoreDetail.setTasks(cappedTaskScore(gameContext, state));
-        scoreDetail.setBounty(cappedBountyScore(gameContext, state));
-        scoreDetail.setPenalty(state.getPenaltyScore());
-        scoreDetail.setTotal(Math.max(0, scoreDetail.getDelivery() + scoreDetail.getGoodFruit()
-                + scoreDetail.getFreshness() + scoreDetail.getTime() + scoreDetail.getTasks()
-                + scoreDetail.getBounty() - scoreDetail.getPenalty()));
-        state.setScoreDetail(scoreDetail);
-        state.setTotalScore(scoreDetail.getTotal());
-    }
-
-    private void applyIllegalPenalty(GameContext gameContext, LycheeTeamState state) {
-        state.setIllegalActionCount(state.getIllegalActionCount() + 1);
-        LycheeRuleSet.PenaltyRules penalty = ruleSet(gameContext).getPenalty();
-        int chargeableCount = Math.max(0, state.getIllegalActionCount() - Math.max(0, penalty.getIllegalFreeCount()));
-        int illegalPenalty = Math.min(Math.max(0, penalty.getIllegalPenaltyCap()),
-                chargeableCount * Math.max(0, penalty.getIllegalPenaltyPerAction()));
-        state.setIllegalPenaltyScore(illegalPenalty);
-        refreshPenaltyScore(state);
-        if (state.isDelivered()) {
-            applyPenaltyToScoreDetail(state);
-        }
-    }
-
-    private void refreshPenaltyScore(LycheeTeamState state) {
-        state.setPenaltyScore(state.getIllegalPenaltyScore() + state.getPostDeliverPenaltyScore());
-    }
-
-    private void applyPenaltyToScoreDetail(LycheeTeamState state) {
-        LycheeScoreDetail scoreDetail = state.getScoreDetail();
-        if (scoreDetail == null) {
-            return;
-        }
-        scoreDetail.setPenalty(state.getPenaltyScore());
-        scoreDetail.setTotal(Math.max(0, scoreDetail.getDelivery() + scoreDetail.getGoodFruit()
-                + scoreDetail.getFreshness() + scoreDetail.getTime() + scoreDetail.getTasks()
-                + scoreDetail.getBounty() - scoreDetail.getPenalty()));
-        state.setTotalScore(scoreDetail.getTotal());
-    }
-
-    private void applyBountyToScoreDetail(GameContext gameContext, LycheeTeamState state) {
-        LycheeScoreDetail scoreDetail = state.getScoreDetail();
-        if (scoreDetail == null) {
-            return;
-        }
-        scoreDetail.setBounty(cappedBountyScore(gameContext, state));
-        scoreDetail.setTotal(Math.max(0, scoreDetail.getDelivery() + scoreDetail.getGoodFruit()
-                + scoreDetail.getFreshness() + scoreDetail.getTime() + scoreDetail.getTasks()
-                + scoreDetail.getBounty() - scoreDetail.getPenalty()));
-        state.setTotalScore(scoreDetail.getTotal());
-    }
-
-    private int cappedTaskScore(GameContext gameContext, LycheeTeamState state) {
-        int cap = Math.max(0, ruleSet(gameContext).getScoring().getTaskScoreCap());
-        return Math.min(cap, Math.max(0, state.getTaskScore()));
-    }
-
-    private int cappedBountyScore(GameContext gameContext, LycheeTeamState state) {
-        int cap = Math.max(0, ruleSet(gameContext).getScoring().getBountyScoreCap());
-        return Math.min(cap, Math.max(0, state.getBountyScore()));
-    }
-
     private void syncPlayerMetadata(GameContext gameContext, LycheeTeamState state) {
         gameContext.getBean(GamePlayerMetadata.class, state.getPlayerId()).ifPresent(player -> {
             player.setOnline(state.isOnline());
@@ -3109,7 +2539,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
 
     private void addInvalidEvent(GameContext gameContext, LycheeRoundEvents roundEvents, int round,
                                  LycheeTeamState state, String errorCode) {
-        applyIllegalPenalty(gameContext, state);
+        scoringService.applyIllegalPenalty(gameContext, state);
         addEvent(roundEvents, round, "INVALID_ACTION")
                 .put("playerId", state.getPlayerId())
                 .put("errorCode", errorCode)

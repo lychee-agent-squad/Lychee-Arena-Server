@@ -1,0 +1,124 @@
+package com.huawei.game.Game;
+
+import com.huawei.game.action.ActionType;
+import com.huawei.game.action.RoleAction;
+import com.huawei.game.config.GameConfig;
+import com.huawei.game.config.LycheeRuleSet;
+import com.huawei.game.config.RuntimeSettings;
+import com.huawei.game.model.GameActions;
+
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+
+/**
+ * Calculates final score details and penalty deltas.
+ */
+class LycheeScoringService {
+
+    void applyPostDeliverPenalty(GameContext gameContext, LycheeTeamState state, GameActions actions,
+                                 int round, LycheeRoundEvents roundEvents) {
+        if (actions == null || actions.getActions() == null || actions.getActions().isEmpty()) {
+            return;
+        }
+        List<String> penaltyActions = LycheeGameRoleKeeper.ruleSet(gameContext)
+                .getPenalty()
+                .getPostDeliverPenaltyActions();
+        long count = actions.getActions()
+                .stream()
+                .map(RoleAction::getAction)
+                .filter(Objects::nonNull)
+                .map(ActionType::name)
+                .filter(penaltyActions::contains)
+                .count();
+        if (count <= 0) {
+            return;
+        }
+        LycheeRuleSet.PenaltyRules penalty = LycheeGameRoleKeeper.ruleSet(gameContext).getPenalty();
+        int before = state.getPostDeliverPenaltyScore();
+        int after = Math.min(Math.max(0, penalty.getPostDeliverPenaltyCap()),
+                before + (int) count * Math.max(0, penalty.getPostDeliverPenaltyPerAction()));
+        state.setPostDeliverPenaltyScore(after);
+        refreshPenaltyScore(state);
+        applyPenaltyToScoreDetail(state);
+        addEvent(roundEvents, round, "POST_DELIVER_PENALTY")
+                .put("playerId", state.getPlayerId())
+                .put("actionCount", count)
+                .put("penaltyApplied", after - before)
+                .put("penaltyScore", state.getPenaltyScore());
+    }
+
+    void calculateScore(GameContext gameContext, LycheeTeamState state, int round) {
+        // Score details remain explainable: delivery, fruit, freshness, time, tasks, bounty and penalties.
+        int durationRound = Optional.ofNullable(gameContext.getBean(GameConfig.class).orElse(null))
+                .map(GameConfig::getRuntimeSettings)
+                .map(RuntimeSettings::getMaxTime)
+                .orElse(600);
+        if (durationRound <= 0) {
+            durationRound = 600;
+        }
+        LycheeScoreDetail scoreDetail = new LycheeScoreDetail();
+        LycheeRuleSet ruleSet = LycheeGameRoleKeeper.ruleSet(gameContext);
+        LycheeRuleSet.ScoringRules scoring = ruleSet.getScoring();
+        scoreDetail.setDelivery(scoring.getDeliveryScore());
+        scoreDetail.setGoodFruit((int) Math.floor(state.getGoodFruit()
+                / (double) Math.max(1, ruleSet.getInitial().getGoodFruit()) * scoring.getGoodFruitScore()));
+        scoreDetail.setFreshness((int) Math.floor(state.getFreshness()
+                / Math.max(1.0D, ruleSet.getInitial().getFreshness()) * scoring.getFreshnessScore()));
+        scoreDetail.setTime((int) Math.floor(Math.max(0, durationRound - round)
+                / (double) durationRound * scoring.getTimeScore()));
+        scoreDetail.setTasks(cappedTaskScore(gameContext, state));
+        scoreDetail.setBounty(cappedBountyScore(gameContext, state));
+        scoreDetail.setPenalty(state.getPenaltyScore());
+        scoreDetail.setTotal(Math.max(0, scoreDetail.getDelivery() + scoreDetail.getGoodFruit()
+                + scoreDetail.getFreshness() + scoreDetail.getTime() + scoreDetail.getTasks()
+                + scoreDetail.getBounty() - scoreDetail.getPenalty()));
+        state.setScoreDetail(scoreDetail);
+        state.setTotalScore(scoreDetail.getTotal());
+    }
+
+    void applyIllegalPenalty(GameContext gameContext, LycheeTeamState state) {
+        state.setIllegalActionCount(state.getIllegalActionCount() + 1);
+        LycheeRuleSet.PenaltyRules penalty = LycheeGameRoleKeeper.ruleSet(gameContext).getPenalty();
+        int chargeableCount = Math.max(0, state.getIllegalActionCount() - Math.max(0, penalty.getIllegalFreeCount()));
+        int illegalPenalty = Math.min(Math.max(0, penalty.getIllegalPenaltyCap()),
+                chargeableCount * Math.max(0, penalty.getIllegalPenaltyPerAction()));
+        state.setIllegalPenaltyScore(illegalPenalty);
+        refreshPenaltyScore(state);
+        if (state.isDelivered()) {
+            applyPenaltyToScoreDetail(state);
+        }
+    }
+
+    private void refreshPenaltyScore(LycheeTeamState state) {
+        state.setPenaltyScore(state.getIllegalPenaltyScore() + state.getPostDeliverPenaltyScore());
+    }
+
+    private void applyPenaltyToScoreDetail(LycheeTeamState state) {
+        LycheeScoreDetail scoreDetail = state.getScoreDetail();
+        if (scoreDetail == null) {
+            return;
+        }
+        scoreDetail.setPenalty(state.getPenaltyScore());
+        scoreDetail.setTotal(Math.max(0, scoreDetail.getDelivery() + scoreDetail.getGoodFruit()
+                + scoreDetail.getFreshness() + scoreDetail.getTime() + scoreDetail.getTasks()
+                + scoreDetail.getBounty() - scoreDetail.getPenalty()));
+        state.setTotalScore(scoreDetail.getTotal());
+    }
+
+    private int cappedTaskScore(GameContext gameContext, LycheeTeamState state) {
+        int cap = Math.max(0, LycheeGameRoleKeeper.ruleSet(gameContext).getScoring().getTaskScoreCap());
+        return Math.min(cap, Math.max(0, state.getTaskScore()));
+    }
+
+    private int cappedBountyScore(GameContext gameContext, LycheeTeamState state) {
+        int cap = Math.max(0, LycheeGameRoleKeeper.ruleSet(gameContext).getScoring().getBountyScoreCap());
+        return Math.min(cap, Math.max(0, state.getBountyScore()));
+    }
+
+    private LycheeReplayEvent addEvent(LycheeRoundEvents roundEvents, int round, String type) {
+        LycheeReplayEvent event = LycheeReplayEvent.of(round, type, roundEvents.getEvents().size() + 1);
+        roundEvents.getEvents().add(event);
+        return event;
+    }
+}
