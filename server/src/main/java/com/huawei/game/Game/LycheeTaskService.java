@@ -25,6 +25,7 @@ class LycheeTaskService {
         this.keeper = keeper;
     }
 
+    // 刷新皇榜任务：按回合规则和Rush触发条件生成新任务并记日志。
     void refreshTasks(GameContext gameContext, int round, LycheeRoundEvents roundEvents) {
         LycheeRuleSet.TaskRules taskRules = LycheeGameRoleKeeper.ruleSet(gameContext).getTasks();
         if (taskRules.getTemplates().isEmpty()) {
@@ -56,6 +57,7 @@ class LycheeTaskService {
         }
     }
 
+    // 急策触发后补发任务分：只在急策触发回合给已达门或已交付队伍结算。
     void completeRushRetroTasks(GameContext gameContext, int round, LycheeRoundEvents roundEvents) {
         LycheeMatchState matchState = LycheeGameRoleKeeper.matchState(gameContext);
         if (!matchState.isRushActive() || matchState.getRushTriggerRound() != round) {
@@ -91,6 +93,7 @@ class LycheeTaskService {
         }
     }
 
+    // 到期任务失效：过期的任务从活跃池移除。
     void expireTasks(GameContext gameContext, int round, LycheeRoundEvents roundEvents) {
         for (LycheeTaskState task : LycheeGameRoleKeeper.matchState(gameContext).getTasks()) {
             if (!task.isActive() || task.isCompleted() || task.getExpireRound() <= 0 || round <= task.getExpireRound()) {
@@ -103,6 +106,7 @@ class LycheeTaskService {
         }
     }
 
+    // 处理 CLAIM_TASK 前置校验：任务存在、在位、未过期、资源与鲜度都满足才进入读条。
     void claimTask(GameContext gameContext, LycheeTeamState state, RoleAction action, int round,
                    LycheeRoundEvents roundEvents) {
         String taskId = action == null ? null : action.getTaskId();
@@ -134,6 +138,7 @@ class LycheeTaskService {
         keeper.startProcess(gameContext, state, "CLAIM_TASK", task.getNodeId(), task.getProcessRound(), round, roundEvents);
     }
 
+    // 按taskId查找任务，供动作和窗口争夺统一使用。
     Optional<LycheeTaskState> findTask(GameContext gameContext, String taskId) {
         return LycheeGameRoleKeeper.matchState(gameContext).getTasks()
                 .stream()
@@ -141,6 +146,7 @@ class LycheeTaskService {
                 .findFirst();
     }
 
+    // 查找任务模板：任务执行/校验统一走模板定义。
     Optional<LycheeRuleSet.TaskTemplateRule> taskTemplateRule(GameContext gameContext, LycheeTaskState task) {
         return LycheeGameRoleKeeper.ruleSet(gameContext).getTasks().getTemplates()
                 .stream()
@@ -148,6 +154,7 @@ class LycheeTaskService {
                 .findFirst();
     }
 
+    // 判断任务是否可开始：鲜度和节点状态都满足才允许。
     boolean canStartTask(GameContext gameContext, LycheeTeamState state, LycheeTaskState task,
                          LycheeRuleSet.TaskTemplateRule template) {
         if (template != null && template.getRequiredFreshness() > 0
@@ -161,6 +168,7 @@ class LycheeTaskService {
         return true;
     }
 
+    // 消耗任务启动资源：仅扣减一类满足需求的资源。
     boolean consumeTaskStartCost(LycheeTeamState state, LycheeRuleSet.TaskTemplateRule template) {
         if (template == null || template.getRequiredResourceTypes().isEmpty()) {
             return true;
@@ -174,6 +182,7 @@ class LycheeTaskService {
         return false;
     }
 
+    // 校验任务启动资源是否足够，但不修改状态。
     boolean hasTaskStartCost(LycheeTeamState state, LycheeRuleSet.TaskTemplateRule template) {
         if (template == null || template.getRequiredResourceTypes().isEmpty()) {
             return true;
@@ -183,6 +192,7 @@ class LycheeTaskService {
                 .anyMatch(resourceType -> state.getResources().getOrDefault(resourceType, 0) > 0);
     }
 
+    // 供窗口争夺校验的任务领取逻辑：只允许满足到位条件和启动成本的任务进入争夺。
     Optional<LycheeTaskState> validTaskClaimForContest(GameContext gameContext, LycheeTeamState state,
                                                        RoleAction action, int round) {
         if (state == null || action == null) {
@@ -205,6 +215,7 @@ class LycheeTaskService {
         return Optional.of(task);
     }
 
+    // 主/竞逐读条完成后，按任务模板收尾，处理清障类副作用并结算任务完成。
     void completeClaimTask(GameContext gameContext, LycheeTeamState state, int round,
                            LycheeRoundEvents roundEvents) {
         LycheeTaskState task = findTask(gameContext, state.getProcessTaskId()).orElse(null);
@@ -223,6 +234,7 @@ class LycheeTaskService {
         completeTask(gameContext, state, task, round, roundEvents);
     }
 
+    // 自动完成类型任务：交付、验宫、窗口触发任务在到达目标时统一收口。
     void completeAutoTasks(GameContext gameContext, LycheeTeamState state, String nodeId,
                            String processType, int round, LycheeRoundEvents roundEvents) {
         if ("RUSH_VERIFY_GATE".equals(processType) && !LycheeGameRoleKeeper.isRushPhase(gameContext, round)) {
@@ -247,6 +259,7 @@ class LycheeTaskService {
         }
     }
 
+    // 资源窗口胜利后触发对应任务：按资源类型匹配并结算对应任务目标。
     void completeResourceWindowTasks(GameContext gameContext, LycheeTeamState winner,
                                      LycheeContestState contest, int round,
                                      LycheeRoundEvents roundEvents) {
@@ -270,6 +283,7 @@ class LycheeTaskService {
         }
     }
 
+    // 码头窗口胜利后触发任务完成，按任务目标节点和类型过滤。
     void completeDockWindowTasks(GameContext gameContext, LycheeTeamState winner,
                                  LycheeContestState contest, int round,
                                  LycheeRoundEvents roundEvents) {
@@ -288,6 +302,7 @@ class LycheeTaskService {
         }
     }
 
+    // 判断当前回合是否该执行这条刷新规则（rush规则与普通定点刷新分流）。
     private boolean shouldRefreshTasks(GameContext gameContext, LycheeRuleSet.TaskRefreshRule refresh, int round) {
         // 普通任务按配置轮次刷新；RUSH 任务只在实际触发急策的 Tick 刷新一次。
         if (refresh.isRush()) {
@@ -297,6 +312,7 @@ class LycheeTaskService {
         return refresh.getRound() == round;
     }
 
+    // 生成单条任务实例：分配唯一ID、刷新来源、过期和rush属性。
     private Optional<LycheeTaskState> createTask(GameContext gameContext, LycheeRuleSet.TaskRefreshRule refresh,
                                                  int round, Set<String> batchTargetNodeIds) {
         LycheeMatchState matchState = LycheeGameRoleKeeper.matchState(gameContext);
@@ -322,6 +338,7 @@ class LycheeTaskService {
         return Optional.of(task);
     }
 
+    // 选目标节点：基于候选列表、当前占用、同批互斥和公平性约束。
     private String selectTaskTargetNode(GameContext gameContext, LycheeRuleSet.TaskTemplateRule template,
                                         LycheeRuleSet.TaskRefreshRule refresh, int sequence,
                                         Set<String> batchTargetNodeIds) {
@@ -346,6 +363,7 @@ class LycheeTaskService {
         return null;
     }
 
+    // 判断目标公平：校验双方到达区间差距、最小到达阈值和过期前完成窗口。
     private boolean taskTargetFair(GameContext gameContext, String targetNodeId,
                                    LycheeRuleSet.TaskTemplateRule template,
                                    LycheeRuleSet.TaskRefreshRule refresh) {
@@ -376,6 +394,7 @@ class LycheeTaskService {
         return arrivalRounds.stream().allMatch(arrivalRound -> arrivalRound + processRound <= expireRound);
     }
 
+    // 任务刷新用最短路估算（静态边权），用于公平和可达性判断。
     static int theoreticalArrivalRound(GameContext gameContext, String fromNodeId, String targetNodeId) {
         if (Objects.equals(fromNodeId, targetNodeId)) {
             return 0;
@@ -408,6 +427,7 @@ class LycheeTaskService {
         return Integer.MAX_VALUE;
     }
 
+    // 从一条边找下一跳，兼容双向边定义。
     private static String nextNodeOnEdge(GameMapEdge edge, String currentNodeId) {
         if (Objects.equals(edge.getFromNode(), currentNodeId)) {
             return edge.getToNode();
@@ -418,12 +438,14 @@ class LycheeTaskService {
         return null;
     }
 
+    // 静态任务估算路权，不参与buff和动态天气修正。
     private static int theoreticalEdgeCost(GameContext gameContext, GameMapEdge edge) {
         // 任务刷新公平性只使用静态路线成本；实时天气和 Buff 不参与估算。
         return Math.max(1, (int) Math.ceil(edge.getDistance()
                 * LycheeWeatherFreshnessService.routeCostMultiplier(gameContext, edge.getRouteType())));
     }
 
+    // 当前非rush活跃任务数，避免超量刷新。
     private long activeNormalTaskCount(GameContext gameContext) {
         return LycheeGameRoleKeeper.matchState(gameContext).getTasks()
                 .stream()
@@ -432,6 +454,7 @@ class LycheeTaskService {
                 .count();
     }
 
+    // 通用任务完成流程：状态切换、任务积分上限、清理与事件记录。
     private void completeTask(GameContext gameContext, LycheeTeamState state, LycheeTaskState task, int round,
                               LycheeRoundEvents roundEvents) {
         task.setActive(false);

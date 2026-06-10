@@ -7,11 +7,16 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
- * 负责天气、生鲜度衰减以及临时移动/保鲜 Buff 规则。
+ * 鲜度衰减、临时路线系数与Buff时效的统一计算服务。
  */
 @Slf4j
 class LycheeWeatherFreshnessService {
 
+    /**
+     * 获取初始鲜度阈值。
+     *
+     * 规则阈值为空时默认返回 90，作为第一次由果实变坏的触发界限。
+     */
     int firstFreshnessThreshold(GameContext gameContext) {
         List<Integer> thresholds = LycheeGameRoleKeeper.ruleSet(gameContext).getFreshness().getThresholds();
         if (thresholds == null || thresholds.isEmpty()) {
@@ -20,6 +25,9 @@ class LycheeWeatherFreshnessService {
         return thresholds.get(0);
     }
 
+    /**
+     * 每回合处理Buff剩余时长递减，并移除到期Buff。
+     */
     void tickBuffs(GameContext gameContext) {
         for (LycheeTeamState state : LycheeGameRoleKeeper.getTeamStates(gameContext)) {
             state.getBuffs().forEach(buff -> buff.setRemainingRound(buff.getRemainingRound() - 1));
@@ -27,6 +35,11 @@ class LycheeWeatherFreshnessService {
         }
     }
 
+    /**
+     * 按天气规则周期性衰减据点守卫防御值。
+     *
+     * 当天气老化规则生效时，按照每个守卫完成回合与触发间隔执行扣减，并产生日志事件。
+     */
     void weatherGuards(GameContext gameContext, int round, LycheeRoundEvents roundEvents) {
         com.huawei.game.config.LycheeRuleSet.GuardRules guardRules =
                 LycheeGameRoleKeeper.ruleSet(gameContext).getGuard();
@@ -54,11 +67,17 @@ class LycheeWeatherFreshnessService {
         }
     }
 
+    /**
+     * 读取路线类型对应的基础鲜度/移动代价乘数。
+     */
     static double routeCostMultiplier(GameContext gameContext, String routeType) {
         String safeRouteType = Objects.toString(routeType, "");
         return LycheeGameRoleKeeper.ruleSet(gameContext).getRouteCost().getOrDefault(safeRouteType, 1.0D);
     }
 
+    /**
+     * 根据当前天气叠加路线移动代价乘数。
+     */
     double weatherMoveMultiplier(GameContext gameContext, String routeType, int round) {
         String safeRouteType = Objects.toString(routeType, "");
         return activeWeather(gameContext, round)
@@ -67,21 +86,29 @@ class LycheeWeatherFreshnessService {
                 .reduce(1.0D, (left, right) -> left * right);
     }
 
+    /**
+     * 按天气叠加处理类动作耗时修正值，返回本次回合所有生效天气的增量和。
+     */
     int processRoundAdd(GameContext gameContext, String processType, int round) {
         if (round <= 0 || processType == null) {
             return 0;
         }
-        // 处理站点的天气加时来自配置，例如暴雨会拖慢码头/水路处理。
         return activeWeather(gameContext, round)
                 .stream()
                 .mapToInt(weather -> weather.getProcessRoundAdd().getOrDefault(processType, 0))
                 .sum();
     }
 
+    /**
+     * 是否存在可用的骑兵速移类Buff（快马/短驿）。
+     */
     boolean hasHorseBuff(LycheeTeamState state) {
         return currentHorseBuff(state) != null;
     }
 
+    /**
+     * 获取当前有效的骑兵类Buff，返回第一条匹配结果。
+     */
     LycheeBuffState currentHorseBuff(LycheeTeamState state) {
         return state.getBuffs().stream().filter(buff -> "FAST_HORSE".equals(buff.getType())
                 || "SHORT_HORSE".equals(buff.getType()))
@@ -89,6 +116,9 @@ class LycheeWeatherFreshnessService {
                 .orElse(null);
     }
 
+    /**
+     * 获取当前回合生效中的天气列表。
+     */
     List<LycheeWeatherEvent> activeWeather(GameContext gameContext, int round) {
         return LycheeGameRoleKeeper.matchState(gameContext).getWeatherEvents()
                 .stream()
@@ -96,6 +126,12 @@ class LycheeWeatherFreshnessService {
                 .collect(Collectors.toList());
     }
 
+    /**
+     * 计算并应用鲜度衰减。
+     *
+     * 如果回合未移动则按状态衰减，否则按路径衰减；
+     * 再结合天气和Buff倍率。衰减后可能触发一次或多次“鲜度阈值穿越”，逐级坏果和冻结果处理。
+     */
     void applyFreshnessLoss(GameContext gameContext, LycheeTeamState state, boolean movingThisRound, int round,
                             LycheeRoundEvents roundEvents) {
         if (state.isDelivered()) {
@@ -104,7 +140,6 @@ class LycheeWeatherFreshnessService {
         double before = state.getFreshness();
         double loss = movingThisRound ? routeFreshnessLoss(gameContext, state.getRouteType())
                 : stateFreshnessLoss(gameContext, state);
-        // 生鲜度损耗按乘法叠加：基础状态/路线损耗 * 天气倍率 * 当前保鲜 Buff。
         loss = loss * weatherFreshnessMultiplier(gameContext, round) * buffFreshnessMultiplier(state);
         state.setFreshness(Math.max(0.0D, before - loss));
         addEvent(roundEvents, round, "FRESHNESS_DROP")
@@ -133,11 +168,14 @@ class LycheeWeatherFreshnessService {
             if (consumedFrozenCost) {
                 bankruptFrozenProcess(state, threshold, round, roundEvents);
             }
-            log.info("鲜度跌破阈值，好果转坏果：playerId={}, threshold={}, good={}, bad={}",
+            log.info("鲜度衰减导致果实变坏，playerId={}, threshold={}, good={}, bad={}",
                     state.getPlayerId(), threshold, state.getGoodFruit(), state.getBadFruit());
         }
     }
 
+    /**
+     * 根据当前阈值取下一个鲜度阈值；到最后返回0表示不再降级。
+     */
     private int nextFreshnessThreshold(GameContext gameContext, int currentThreshold) {
         List<Integer> thresholds = LycheeGameRoleKeeper.ruleSet(gameContext).getFreshness().getThresholds();
         if (thresholds == null || thresholds.isEmpty()) {
@@ -151,24 +189,36 @@ class LycheeWeatherFreshnessService {
         return 0;
     }
 
+    /**
+     * 获取移动鲜度衰减基础值，未配置则回退到 DEFAULT_MOVE。
+     */
     private double routeFreshnessLoss(GameContext gameContext, String routeType) {
         String safeRouteType = Objects.toString(routeType, "");
         return LycheeGameRoleKeeper.ruleSet(gameContext).getRouteFreshnessLoss().getOrDefault(safeRouteType,
                 LycheeGameRoleKeeper.ruleSet(gameContext).getRouteFreshnessLoss().getOrDefault("DEFAULT_MOVE", 0.0D));
     }
 
+    /**
+     * 获取非移动鲜度衰减基础值（按状态名匹配），未命中则回退 WAITING。
+     */
     private double stateFreshnessLoss(GameContext gameContext, LycheeTeamState state) {
         String stateName = Objects.toString(state.getState(), "WAITING");
         return LycheeGameRoleKeeper.ruleSet(gameContext).getRouteFreshnessLoss().getOrDefault(stateName,
                 LycheeGameRoleKeeper.ruleSet(gameContext).getRouteFreshnessLoss().getOrDefault("WAITING", 0.0D));
     }
 
+    /**
+     * 当前全体Buff的鲜度倍率乘积；无Buff时返回1。
+     */
     private double buffFreshnessMultiplier(LycheeTeamState state) {
         return state.getBuffs().stream()
                 .mapToDouble(LycheeBuffState::getFreshnessMultiplier)
                 .reduce(1.0D, (left, right) -> left * right);
     }
 
+    /**
+     * 当前天气鲜度倍率乘积；无天气或倍率时返回1。
+     */
     private double weatherFreshnessMultiplier(GameContext gameContext, int round) {
         return activeWeather(gameContext, round)
                 .stream()
@@ -176,6 +226,11 @@ class LycheeWeatherFreshnessService {
                 .reduce(1.0D, (left, right) -> left * right);
     }
 
+    /**
+     * 清理冻结果支付过程的破产路径，直接将进行中的加工流程中止。
+     *
+     * 若当前有未完成流程，设置为 COST_BANKRUPT；否则仅清空冻结果计数。
+     */
     private void bankruptFrozenProcess(LycheeTeamState state, int threshold, int round,
                                        LycheeRoundEvents roundEvents) {
         if (state.getCurrentProcessType() == null) {
@@ -184,7 +239,6 @@ class LycheeWeatherFreshnessService {
         }
         String processType = state.getCurrentProcessType();
         String targetNodeId = state.getProcessTargetNodeId();
-        // 每队同一时刻只有一个主读条；冻结好果成本被清算时，直接中断该读条。
         state.setState("COST_BANKRUPT");
         state.setCurrentProcessType(null);
         state.setProcessTargetNodeId(null);

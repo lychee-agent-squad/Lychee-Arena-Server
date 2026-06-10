@@ -12,14 +12,16 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
- * 根据静态地图和规则配置构建权威比赛动态状态。
+ * 根据规则配置初始化回合态状态。
  */
 class LycheeMatchInitializer {
 
+    /**
+     * 生成初始 MatchState：节点、资源、障碍、天气事件。
+     */
     LycheeMatchState initMatchState(GameContext gameContext, GameStartMap map) {
         LycheeRuleSet ruleSet = LycheeGameRoleKeeper.ruleSet(gameContext);
         LycheeMatchState matchState = new LycheeMatchState();
-        // 地图节点是静态几何结构；资源、处理站点、障碍和天气属于本局动态状态。
         for (GameMapNode node : map.getNodes()) {
             LycheeNodeState nodeState = LycheeNodeState.fromNode(node);
             matchState.getNodes().put(node.getNodeId(), nodeState);
@@ -43,6 +45,9 @@ class LycheeMatchInitializer {
         return matchState;
     }
 
+    /**
+     * 写入规则定义的加工节点信息（加工类型、基础时长、是否可窗口）。
+     */
     private void seedProcessNodes(LycheeRuleSet ruleSet, LycheeMatchState matchState) {
         for (LycheeRuleSet.ProcessNodeRule processNodeRule : ruleSet.getProcessNodes()) {
             LycheeNodeState nodeState = matchState.getNodes().get(processNodeRule.getNodeId());
@@ -55,6 +60,13 @@ class LycheeMatchInitializer {
         }
     }
 
+    /**
+     * 生成天气事件序列：
+     *
+     * - 使用天气策略中的窗口进行轮数切片；
+     * - 基于 seed 与窗口索引选择天气类型；
+     * - 将模板参数拷贝到具体事件并按起始回合排序。
+     */
     private List<LycheeRuleSet.WeatherRule> buildWeatherEvents(GameContext gameContext) {
         LycheeRuleSet ruleSet = LycheeGameRoleKeeper.ruleSet(gameContext);
         LycheeRuleSet.WeatherPolicy policy = ruleSet.getWeatherPolicy();
@@ -95,6 +107,11 @@ class LycheeMatchInitializer {
                 .collect(Collectors.toList());
     }
 
+    /**
+     * 按窗口策略选择天气类型：
+     *
+     * 使用哈希打散后取模，若禁止连刷则向后找可替代类型。
+     */
     private String selectWeatherType(LycheeRuleSet.WeatherPolicy policy, long seed, int index, String previousType) {
         List<String> pool = policy.getPool();
         int selected = Math.floorMod(Objects.hash(seed, index, "weatherType"), pool.size());
@@ -111,6 +128,9 @@ class LycheeMatchInitializer {
         return weatherType;
     }
 
+    /**
+     * 计算窗口起始回合，支持窗口[min,max]参数。
+     */
     private int weatherStartRound(long seed, int eventIndex, LycheeRuleSet.WeatherWindow window) {
         int min = Math.min(window.getStartMin(), window.getStartMax());
         int max = Math.max(window.getStartMin(), window.getStartMax());
@@ -120,6 +140,9 @@ class LycheeMatchInitializer {
         return min + Math.floorMod(Objects.hash(seed, eventIndex, "weatherStart"), max - min + 1);
     }
 
+    /**
+     * 设定某节点初始资源库存。
+     */
     private void seedResource(LycheeMatchState matchState, String nodeId, String resourceType, int count) {
         LycheeNodeState nodeState = matchState.getNodes().get(nodeId);
         if (nodeState != null) {
@@ -127,8 +150,10 @@ class LycheeMatchInitializer {
         }
     }
 
+    /**
+     * 按配置在候选节点上生成障碍，并固定障碍类型。
+     */
     private void seedObstacles(GameContext gameContext, LycheeMatchState matchState) {
-        // 障碍生成由 seed 决定，确保回放和线上裁判结果一致。
         LycheeRuleSet.ObstacleRules obstacleRules = LycheeGameRoleKeeper.ruleSet(gameContext).getObstacles();
         List<String> types = obstacleRules.getTypes();
         for (String nodeId : obstacleRules.getCandidateNodeIds()) {

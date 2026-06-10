@@ -58,6 +58,9 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 ActionType.SQUAD_REINFORCE, ActionType.SQUAD_WEAKEN);
     }
 
+    /**
+     * 初始化一场对局的基础状态：创建地图状态、玩家队伍状态和回合事件。
+     */
     @Override
     public void init(GameContext gameContext) {
         LycheeRuleSet ruleSet = ruleSet(gameContext);
@@ -103,6 +106,10 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         gameContext.putBean(new LycheeRoundEvents());
     }
 
+    /**
+     * 主循环每回合入口：
+     * 先执行系统层状态更新，再逐队处理缺失、交付、争夺、主动作。
+     */
     @Override
     public void action(GameContext gameContext) {
         GameRoundManager roundManager = gameContext.getRequiredBean(GameRoundManager.class);
@@ -155,6 +162,9 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         }
     }
 
+    /**
+     * 对局后处理：若双方全部交付，直接判定比赛结束。
+     */
     @Override
     public void afterAction(GameContext gameContext) {
         List<LycheeTeamState> states = getTeamStates(gameContext);
@@ -169,6 +179,10 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         return 100;
     }
 
+    /**
+     * 处理缺失动作计数：
+     * 到达警告阈值生成提示，超限则触发退场。
+     */
     private boolean recordMissingAction(GameContext gameContext, LycheeTeamState state, GameActions actions,
                                         int round, LycheeRoundEvents roundEvents) {
         // 缺失动作按连续轮数处理；玩家重新提交任意动作后连续计数清零。
@@ -194,6 +208,9 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         return false;
     }
 
+    /**
+     * 退场处理：清空移动、读条、守卫、争夺参与关系并回写事件。
+     */
     private void retireTeam(GameContext gameContext, LycheeTeamState state, int round,
                             LycheeRoundEvents roundEvents, int missingRounds) {
         state.setRetired(true);
@@ -286,6 +303,9 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         return survivor.getCamp().name();
     }
 
+    /**
+     * 执行动作分发：优先续航读条，否则按动作类型落到具体处理器。
+     */
     private boolean executeAction(GameContext gameContext, LycheeTeamState state, RoleAction action,
                                   GameActions gameActions, int round, LycheeRoundEvents roundEvents) {
         if (state.getProcessRemainingRound() > 0) {
@@ -359,6 +379,9 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         return false;
     }
 
+    /**
+     * 判断当前是否为服务端补动作场景下的等待请求。
+     */
     private boolean isSystemWait(GameActions gameActions, RoleAction action) {
         if (gameActions == null || !gameActions.isServerGeneratedMissingAction()) {
             return false;
@@ -366,6 +389,9 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         return action == null || action.getAction() == null || action.getAction() == ActionType.WAIT;
     }
 
+    /**
+     * 是否可在不改变目标的情况下沿既定路径“自动滑行”。
+     */
     private boolean canSystemWaitGlide(LycheeTeamState state) {
         if (state.getRouteEdgeId() == null || state.getNextNodeId() == null) {
             return false;
@@ -409,6 +435,10 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 && !Objects.equals(reverifyNodeId, targetNodeId);
     }
 
+    /**
+     * 执行主行动作 MOVE：
+     * 校验目标、障碍、守卫阻挡并计算边上速度与进度。
+     */
     private boolean move(GameContext gameContext, LycheeTeamState state, String targetNodeId, int round,
                          LycheeRoundEvents roundEvents) {
         if (targetNodeId == null || targetNodeId.trim().isEmpty()) {
@@ -491,6 +521,10 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         return true;
     }
 
+    /**
+     * 计算移动耗时（毫秒）：
+     * 基础路径距离乘路线倍率和天气倍率得到本回合边耗时。
+     */
     private int travelCostMs(GameContext gameContext, GameMapEdge edge, int round) {
         double routeCostSeconds = LycheeWeatherFreshnessService.routeCostMultiplier(gameContext, edge.getRouteType());
         double weatherMultiplier = weatherFreshnessService.weatherMoveMultiplier(gameContext, edge.getRouteType(), round);
@@ -518,6 +552,9 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         return Math.min(1000, (int) Math.floor(state.getEdgeProgressMs() * 1000.0D / state.getEdgeTotalMs()));
     }
 
+    /**
+     * 发起资源领取流程，先校验节点与库存，再根据资源类型计算读条时间并进入主流程。
+     */
     private void claimResource(GameContext gameContext, LycheeTeamState state, RoleAction action, int round,
                                LycheeRoundEvents roundEvents) {
         String targetNodeId = action == null ? null : action.getTargetNodeId();
@@ -547,6 +584,9 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 .orElse(ruleSet(gameContext).getProcess().getClaimResourceRound());
     }
 
+    /**
+     * 处理手牌资源使用：扣除库存，触发鲜度、位移、侦察等特效并同步事件。
+     */
     private void useResource(GameContext gameContext, LycheeTeamState state, RoleAction action, int round,
                              LycheeRoundEvents roundEvents) {
         String resourceType = action == null ? null : action.getResourceType();
@@ -625,6 +665,9 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 .put("triggerRound", round);
     }
 
+    /**
+     * 发起清障读条：检查动作用途、是否在允许动作范围、目标障碍是否存在。
+     */
     private void clearObstacle(GameContext gameContext, LycheeTeamState state, RoleAction action, int round,
                                LycheeRoundEvents roundEvents) {
         // 主车队 CLEAR 是否可用由 obstacles.clearActions 控制，目标限定为当前或相邻节点。
@@ -661,6 +704,9 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 ruleSet(gameContext).getObstacles().getMainClearRound(), round, roundEvents);
     }
 
+    /**
+     * 发起节点加工：PROCESS/DOCK 两种动作共用入口，校验合法性后统一建立读条。
+     */
     private void processNode(GameContext gameContext, LycheeTeamState state, RoleAction action, int round,
                              LycheeRoundEvents roundEvents) {
         String targetNodeId = processTargetNodeId(gameContext, state, action);
@@ -691,10 +737,16 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         startProcess(gameContext, state, processType, targetNodeId, totalRound, round, roundEvents);
     }
 
+    /**
+     * 仅 PROCESS、dock 被视为“加工类”动作。
+     */
     private boolean isProcessAction(ActionType actionType) {
         return actionType == ActionType.PROCESS || actionType == ActionType.dock;
     }
 
+    /**
+     * 解析并标准化加工动作的目标节点，默认当前点；跨点目标视为非法。
+     */
     private String processTargetNodeId(GameContext gameContext, LycheeTeamState state, RoleAction action) {
         if (state == null) {
             return null;
@@ -709,6 +761,10 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         return targetNodeId;
     }
 
+    /**
+     * 使用急策（冲刺/护路）：
+     * 校验触发窗口、次数限制、可兼容冲突和成本后，给玩家增加Buff。
+     */
     private void useRushTactic(GameContext gameContext, LycheeTeamState state, ActionType actionType, int round,
                                LycheeRoundEvents roundEvents) {
         if (!isRushPhase(gameContext, round)
@@ -745,6 +801,9 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 .put("durationRound", tactic.getDurationRound());
     }
 
+    /**
+     * 断令动作当前未开放，直接记为非法动作并处罚。
+     */
     private void useBreakOrder(GameContext gameContext, LycheeTeamState state, int round,
                                LycheeRoundEvents roundEvents) {
         addInvalidEvent(gameContext, roundEvents, round, state, "INVALID_ACTION_TYPE");
@@ -808,6 +867,10 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         return null;
     }
 
+    /**
+     * 处理所有小队动作：
+     * 过滤小队动作列表，检查数量、代价、距离并生成 LycheeSquadOrder。
+     */
     private void dispatchSquadActions(GameContext gameContext, Map<Integer, GameActions> actionMap, int round,
                                       LycheeRoundEvents roundEvents) {
         for (GameActions actions : actionMap.values()) {
@@ -890,6 +953,10 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         return Math.min(squadRules.getDelayMaxRound(), delay);
     }
 
+    /**
+     * 结算到期的小队订单：
+     * 按全局解析顺序统一处理侦察、清障、守卫变更。
+     */
     private void resolveSquadOrders(GameContext gameContext, int round, LycheeRoundEvents roundEvents) {
         List<LycheeSquadOrder> dueOrders = matchState(gameContext).getSquadOrders()
                 .stream()
@@ -1024,6 +1091,10 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         return Math.max(1, baseRound + weatherAdd);
     }
 
+    /**
+     * 处理主读条进度：
+     * 每回合递减剩余轮次，归零时触发不同类型完成回调。
+     */
     private void advanceProcess(GameContext gameContext, LycheeTeamState state, int round, LycheeRoundEvents roundEvents) {
         state.setState(processStateName(state.getCurrentProcessType()));
         state.setProcessRemainingRound(Math.max(0, state.getProcessRemainingRound() - 1));
@@ -1133,6 +1204,10 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 .put("action", ActionType.CLEAR.name());
     }
 
+    /**
+     * 执行交付动作：
+     * 必须在终点且已验宫，成功则标记交付并计算最终得分。
+     */
     private void deliver(GameContext gameContext, LycheeTeamState state, int round, LycheeRoundEvents roundEvents) {
         GameMapNode node = findNode(getStartMap(gameContext), state.getCurrentNodeId()).orElse(null);
         if (node == null || !node.isTerminal()) {
@@ -1167,6 +1242,10 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                         || contest.getBluePlayerId() == state.getPlayerId());
     }
 
+    /**
+     * 挑选主动作：
+     * 排除窗口卡后若出现多条主动作，判冲突并返回 WAIT。
+     */
     private RoleAction mainAction(GameContext gameContext, GameActions gameActions, LycheeTeamState state,
                                   int round, LycheeRoundEvents roundEvents) {
         if (gameActions == null || gameActions.getActions() == null || gameActions.getActions().isEmpty()) {
@@ -1183,6 +1262,9 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         return mainActions.isEmpty() ? null : mainActions.get(0);
     }
 
+    /**
+     * 启动并立即推进一个主流程读条。
+     */
     void startProcess(GameContext gameContext, LycheeTeamState state, String processType,
                       String targetNodeId, int totalRound, int round, LycheeRoundEvents roundEvents) {
         int safeTotalRound = Math.max(1, totalRound);
@@ -1193,6 +1275,9 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         advanceProcess(gameContext, state, round, roundEvents);
     }
 
+    /**
+     * 仅将读条参数写入状态，不立即执行进度扣减。
+     */
     void queueProcess(LycheeTeamState state, String processType, String targetNodeId, int totalRound) {
         int safeTotalRound = Math.max(1, totalRound);
         state.setCurrentProcessType(processType);
@@ -1223,6 +1308,9 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         return event;
     }
 
+    /**
+     * 统一收敛非法动作事件记录逻辑并附带罚分统计。
+     */
     void addInvalidEvent(GameContext gameContext, LycheeRoundEvents roundEvents, int round,
                          LycheeTeamState state, String errorCode) {
         scoringService.applyIllegalPenalty(gameContext, state);

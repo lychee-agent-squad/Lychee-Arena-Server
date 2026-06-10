@@ -22,6 +22,7 @@ class LycheeGuardService {
         this.bountyService = bountyService;
     }
 
+    // 判断目标节点是否被敌方设卡阻挡：同Tick刚放置的卡不追溯生效。
     boolean isBlockedByEnemyGuard(LycheeTeamState state, LycheeNodeState targetNodeState,
                                   LycheeRoundEvents roundEvents) {
         if (targetNodeState == null || targetNodeState.getGuard() == null || !targetNodeState.getGuard().isActive()) {
@@ -33,6 +34,7 @@ class LycheeGuardService {
         return !Objects.equals(targetNodeState.getGuard().getOwnerTeamId(), state.getCamp().name());
     }
 
+    // 本Tick刚完成的设卡不在本回合拦截，避免“即时追溯”争议。
     boolean isGuardCompletedThisTick(LycheeNodeState targetNodeState, LycheeRoundEvents roundEvents) {
         if (roundEvents == null) {
             return false;
@@ -44,6 +46,7 @@ class LycheeGuardService {
                 .anyMatch(event -> Objects.equals(event.getPayload().get("nodeId"), targetNodeState.getNodeId()));
     }
 
+    // 处理 SET_GUARD：校验位置和成本后进入设卡读条，记录防御值。
     void setGuard(GameContext gameContext, LycheeTeamState state, RoleAction action, int round,
                   LycheeRoundEvents roundEvents) {
         String targetNodeId = action == null ? null : action.getTargetNodeId();
@@ -66,6 +69,7 @@ class LycheeGuardService {
                 LycheeGameRoleKeeper.ruleSet(gameContext).getProcess().getSetGuardRound(), round, roundEvents);
     }
 
+    // 计算单点可用最高防御：先读节点类型上限，再回退全局默认值。
     int maxGuardDefense(GameContext gameContext, String nodeId) {
         String nodeType = Optional.ofNullable(LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(nodeId))
                 .map(LycheeNodeState::getNodeType)
@@ -75,6 +79,7 @@ class LycheeGuardService {
                         .getOrDefault("NORMAL", 6));
     }
 
+    // 处理 BREAK_GUARD：按好果/臭果/诡计加成组成攻击值，失败则损耗防御。
     void breakGuard(GameContext gameContext, LycheeTeamState state, RoleAction action, int round,
                     LycheeRoundEvents roundEvents) {
         String targetNodeId = action == null ? null : action.getTargetNodeId();
@@ -121,6 +126,7 @@ class LycheeGuardService {
         }
     }
 
+    // 处理 FORCED_PASS：不能重复对同一节点立即冲关，成功则按税率进入通行读条。
     void forcedPass(GameContext gameContext, LycheeTeamState state, RoleAction action, int round,
                     LycheeRoundEvents roundEvents) {
         String targetNodeId = action == null ? null : action.getTargetNodeId();
@@ -141,6 +147,7 @@ class LycheeGuardService {
                 .put("timeTax", tax);
     }
 
+    // 强行通过消耗回合：按节点类型+防御计算并受税率上限限制。
     int forcedPassTax(GameContext gameContext, LycheeNodeState nodeState) {
         String nodeType = Objects.toString(nodeState.getNodeType(), "");
         int defense = Optional.ofNullable(nodeState.getGuard()).map(LycheeGuardState::getDefense).orElse(0);
@@ -150,6 +157,7 @@ class LycheeGuardService {
         return Math.min(taxRule.getCap(), taxRule.getBaseTax() + defense * rules.getDefenseTax());
     }
 
+    // 处理 VERIFY_GATE：目标必须为宫门节点并未验收，支持诡计减少读条。
     void verifyGate(GameContext gameContext, LycheeTeamState state, RoleAction action, int round,
                     LycheeRoundEvents roundEvents) {
         GameMapNode node = LycheeGameRoleKeeper.findNode(LycheeGameRoleKeeper.getStartMap(gameContext),
@@ -174,6 +182,7 @@ class LycheeGuardService {
         keeper.startProcess(gameContext, state, "VERIFY_GATE", state.getCurrentNodeId(), verifyRound, round, roundEvents);
     }
 
+    // 计算验宫回合：底层规则加诡计减免后还要受最小值下限约束。
     int verifyGateRound(GameContext gameContext, String nodeId, LycheeRuleSet.RushTacticRule breakOrder) {
         int verifyRound = keeper.processRound(gameContext, nodeId, "VERIFY",
                 Math.max(1, LycheeGameRoleKeeper.ruleSet(gameContext).getProcess().getVerifyGateRound()));
@@ -184,10 +193,12 @@ class LycheeGuardService {
         return Math.max(Math.max(1, breakOrder.getMinVerifyRound()), reduced);
     }
 
+    // 判定节点是否可作为宫门节点（固定ID或类型匹配）。
     boolean isGateNode(GameMapNode node) {
         return "S14".equals(node.getNodeId()) || "GATE".equalsIgnoreCase(Objects.toString(node.getNodeType(), ""));
     }
 
+    // 设卡读条完成：扣除冻结果，写入节点 Guard 并清理超量设卡。
     void completeSetGuard(GameContext gameContext, LycheeTeamState state, int round,
                           LycheeRoundEvents roundEvents) {
         LycheeNodeState nodeState = LycheeGameRoleKeeper.matchState(gameContext).getNodes()
@@ -209,12 +220,14 @@ class LycheeGuardService {
                 .put("defense", state.getProcessDefense());
     }
 
+    // 强行通过重试约束：避免当前节点同回合重复对同一目标发起。
     boolean isForcedPassRepeat(LycheeTeamState state, String targetNodeId) {
         // 已经站在目标点时，禁止对同一节点反复使用强行通过。
         return Objects.equals(state.getLastForcedPassNodeId(), targetNodeId)
                 && Objects.equals(state.getCurrentNodeId(), targetNodeId);
     }
 
+    // 超出队伍最大设卡数后，按老到新移除最早的设卡占用。
     private void trimOldGuards(GameContext gameContext, String teamId) {
         List<LycheeNodeState> activeGuards = LycheeGameRoleKeeper.matchState(gameContext).getNodes().values().stream()
                 .filter(node -> node.getGuard() != null && node.getGuard().isActive())
