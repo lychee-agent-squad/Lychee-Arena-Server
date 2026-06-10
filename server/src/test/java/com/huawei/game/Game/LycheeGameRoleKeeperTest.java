@@ -157,6 +157,7 @@ class LycheeGameRoleKeeperTest {
         assertThat(config.getRuntimeSettings().getRoundMaxTimeout()).isEqualTo(1000);
         assertThat(config.getRuntimeSettings().getMaxRegisterTimeout()).isEqualTo(30000);
         assertThat(config.getRuntimeSettings().getMaxReadyTimeout()).isEqualTo(30000);
+        assertThat(config.getSeed()).isZero();
         assertThat(config.getMap().getPath()).isEqualTo("file:./ui_map_config_unity_full_coverage_v2.json");
         assertThat(config.getOutput().getReplayFilePath()).isEqualTo("./reply.txt");
         assertThat(config.getOutput().getDebugReplayFilePath()).isEqualTo("./debug_reply.txt");
