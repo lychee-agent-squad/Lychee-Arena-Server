@@ -184,7 +184,6 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         LycheeNodeState nodeState = matchState.getNodes().get(nodeId);
         if (nodeState != null) {
             nodeState.getResourceStock().put(resourceType, count);
-            nodeState.setResourceVisible(false);
         }
     }
 
@@ -716,17 +715,12 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         LycheeNodeState nodeState = matchState(gameContext).getNodes().get(targetNodeId);
         if (nodeState == null || resourceType == null
                 || nodeState.getResourceStock().getOrDefault(resourceType, 0) <= 0) {
-            String errorCode = resourceStockVisibleTo(nodeState, state) ? "RESOURCE_NOT_ENOUGH" : "ACTION_REJECTED";
-            addInvalidEvent(gameContext, roundEvents, round, state, errorCode);
+            addInvalidEvent(gameContext, roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
             return;
         }
         state.setProcessResourceType(resourceType);
         startProcess(gameContext, state, "CLAIM_RESOURCE", targetNodeId,
                 claimResourceRound(gameContext, targetNodeId, resourceType), round, roundEvents);
-    }
-
-    private boolean resourceStockVisibleTo(LycheeNodeState nodeState, LycheeTeamState state) {
-        return true;
     }
 
     private int claimResourceRound(GameContext gameContext, String nodeId, String resourceType) {
