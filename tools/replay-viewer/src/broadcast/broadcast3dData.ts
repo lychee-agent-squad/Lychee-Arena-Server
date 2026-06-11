@@ -45,7 +45,7 @@ const HIGH_IMPACT_EVENTS = [
   "SCORE",
 ];
 
-export function campLabel(camp: unknown, fallback = "TEAM"): string {
+export function campLabel(camp: unknown, fallback: unknown = "TEAM"): string {
   if (camp === 0 || camp === "0" || camp === "RED") {
     return "RED";
   }
@@ -56,7 +56,7 @@ export function campLabel(camp: unknown, fallback = "TEAM"): string {
 }
 
 function nodeId(node: ReplayNode): string {
-  return node.nodeId ?? node.code ?? "";
+  return String(node.nodeId ?? node.code ?? "");
 }
 
 function nodePoint(node: ReplayNode): Point | undefined {

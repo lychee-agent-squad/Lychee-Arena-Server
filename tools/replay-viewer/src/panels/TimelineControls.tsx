@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { PlaybackSpeed } from "../app/playbackStore";
+import type { ReplayKeyframe } from "../replay/eventPresentation";
 
 type ControlAction = {
   label: string;
@@ -14,6 +15,7 @@ type TimelineControlsProps = {
   currentRound?: number;
   playing: boolean;
   speed: PlaybackSpeed;
+  keyframes?: ReplayKeyframe[];
   controls: ControlAction[];
   onSeek: (frameIndex: number) => void;
   onSpeedChange: (speed: PlaybackSpeed) => void;
@@ -27,6 +29,7 @@ export function TimelineControls({
   currentRound,
   playing,
   speed,
+  keyframes = [],
   controls,
   onSeek,
   onSpeedChange,
@@ -55,15 +58,29 @@ export function TimelineControls({
           <span>Round {currentRound ?? "-"}</span>
           <span>{playing ? "播放中" : "暂停"}</span>
         </div>
-        <input
-          aria-label="时间轴"
-          disabled={frameCount === 0}
-          max={maxIndex}
-          min={0}
-          onChange={(event) => onSeek(Number(event.target.value))}
-          type="range"
-          value={Math.min(currentFrameIndex, maxIndex)}
-        />
+        <div className="timeline-track">
+          <input
+            aria-label="时间轴"
+            disabled={frameCount === 0}
+            max={maxIndex}
+            min={0}
+            onChange={(event) => onSeek(Number(event.target.value))}
+            type="range"
+            value={Math.min(currentFrameIndex, maxIndex)}
+          />
+          <div className="timeline-keyframes">
+            {keyframes.slice(0, 180).map((keyframe) => (
+              <button
+                className={`timeline-keyframe ${keyframe.category.toLowerCase()} intensity-${keyframe.intensity}`}
+                key={`${keyframe.eventId}-${keyframe.frameIndex}`}
+                onClick={() => onSeek(keyframe.frameIndex)}
+                style={{ left: `${maxIndex === 0 ? 0 : (keyframe.frameIndex / maxIndex) * 100}%` }}
+                title={`${keyframe.title} · R${keyframe.round ?? "-"} · 强度 ${keyframe.intensity}`}
+                type="button"
+              />
+            ))}
+          </div>
+        </div>
       </div>
 
       <div className="speed-controls">

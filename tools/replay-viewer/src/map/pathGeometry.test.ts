@@ -34,4 +34,33 @@ describe("pathGeometry", () => {
       y: 4,
     });
   });
+
+  it("uses backend edgeProgressPermille when rendering moving players", () => {
+    const player: ReplayPlayer = {
+      camp: "RED",
+      currentNodeId: "S01",
+      nextNodeId: "S02",
+      routeEdgeId: "E1",
+      edgeProgressPermille: 750,
+    };
+
+    expect(pointForPlayer(player, new Map([["S01", { x: 0, y: 0 }]]), new Map([["E1", route]]))).toEqual({
+      x: 10,
+      y: 5,
+    });
+  });
+
+  it("falls back to progress when edgeProgressPermille is absent", () => {
+    const player: ReplayPlayer = {
+      camp: "BLUE",
+      currentNodeId: "S01",
+      routeEdgeId: "E1",
+      progress: 0.25,
+    };
+
+    expect(pointForPlayer(player, new Map([["S01", { x: 0, y: 0 }]]), new Map([["E1", route]]))).toEqual({
+      x: 5,
+      y: 0,
+    });
+  });
 });

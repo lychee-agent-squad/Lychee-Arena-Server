@@ -251,7 +251,7 @@ export function Broadcast3DView({ frame, previousFrame, mapConfig, start }: Broa
     });
 
     nodes.forEach((node) => {
-      const point = nodePoints.get(node.nodeId ?? node.code ?? "");
+      const point = nodePoints.get(String(node.nodeId ?? node.code ?? ""));
       if (!point) {
         return;
       }
