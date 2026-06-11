@@ -294,6 +294,12 @@ public class LycheeRuleSet {
         /** 争夺总局数。 */
         private int totalRounds = 3;
 
+        /** 同一争夺对象允许连续平局重试的最大次数，0 表示不限制。 */
+        private int maxDrawRepeatsPerObject = 2;
+
+        /** 资源窗口平局后，同一双方/节点/资源重复争夺的抑制回合数，0 表示不抑制。 */
+        private int drawRepeatSuppressRound = 12;
+
         /** 克制关系映射表。 */
         private Map<String, List<String>> beats = new LinkedHashMap<>();
 

@@ -126,13 +126,13 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         resolveSquadOrders(gameContext, round, roundEvents);
         windowContestService.resolveWindowCards(gameContext, actionMap, round, roundEvents);
         dispatchSquadActions(gameContext, actionMap, round, roundEvents);
-        Set<Integer> contestedPlayers = new HashSet<>();
-        contestedPlayers.addAll(windowContestService.createResourceContests(gameContext, actionMap, round, roundEvents));
-        contestedPlayers.addAll(windowContestService.createTaskContests(gameContext, actionMap, round, roundEvents));
-        contestedPlayers.addAll(windowContestService.createObstacleContests(gameContext, actionMap, round, roundEvents));
-        contestedPlayers.addAll(windowContestService.createGateContests(gameContext, actionMap, round, roundEvents));
-        contestedPlayers.addAll(windowContestService.createDockContests(gameContext, actionMap, round, roundEvents));
-        contestedPlayers.addAll(windowContestService.createPassContests(gameContext, actionMap, round, roundEvents));
+        Set<Integer> windowHandledPlayers = new HashSet<>();
+        windowHandledPlayers.addAll(windowContestService.createResourceContests(gameContext, actionMap, round, roundEvents));
+        windowHandledPlayers.addAll(windowContestService.createTaskContests(gameContext, actionMap, round, roundEvents));
+        windowHandledPlayers.addAll(windowContestService.createObstacleContests(gameContext, actionMap, round, roundEvents));
+        windowHandledPlayers.addAll(windowContestService.createGateContests(gameContext, actionMap, round, roundEvents));
+        windowHandledPlayers.addAll(windowContestService.createDockContests(gameContext, actionMap, round, roundEvents));
+        windowHandledPlayers.addAll(windowContestService.createPassContests(gameContext, actionMap, round, roundEvents));
         for (LycheeTeamState state : getTeamStates(gameContext)) {
             GameActions playerActions = actionMap.get(state.getPlayerId());
             if (state.isRetired()) {
@@ -148,8 +148,11 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 syncPlayerMetadata(gameContext, state);
                 continue;
             }
-            if (contestedPlayers.contains(state.getPlayerId()) || isContesting(gameContext, state)) {
-                state.setState("CONTESTING");
+            boolean contesting = isContesting(gameContext, state);
+            if (windowHandledPlayers.contains(state.getPlayerId()) || contesting) {
+                if (contesting) {
+                    state.setState("CONTESTING");
+                }
                 weatherFreshnessService.applyFreshnessLoss(gameContext, state, false, round, roundEvents);
                 syncPlayerMetadata(gameContext, state);
                 continue;

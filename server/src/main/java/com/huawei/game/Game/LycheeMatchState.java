@@ -20,6 +20,9 @@ public class LycheeMatchState {
     /** 进行中的窗口争夺列表。 */
     private List<LycheeContestState> activeContests = new ArrayList<>();
 
+    /** 平局后重复窗口争夺抑制表，value 为抑制截止回合。 */
+    private Map<String, Integer> windowDrawSuppressUntilRound = new LinkedHashMap<>();
+
     /** 小分队指令列表。 */
     private List<LycheeSquadOrder> squadOrders = new ArrayList<>();
 
