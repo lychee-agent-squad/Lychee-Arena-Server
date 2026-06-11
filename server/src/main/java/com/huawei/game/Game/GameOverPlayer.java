@@ -65,17 +65,12 @@ public class GameOverPlayer {
     private Object scoreDetail;
 
     /**
-     * 兼容旧字段，第一版中等同于 totalScore。
+     * 兼容旧字段，等同于 totalScore。
      */
     private int totalGold;
 
     /**
-     * 兼容旧字段，第一版暂不使用。
-     */
-    private int soldierNum;
-
-    /**
-     * 兼容旧字段，第一版中可用 deliverRound 表达交付耗时。
+     * 交付耗时。
      */
     private int timeRound;
 

@@ -3,7 +3,7 @@ import lombok.Getter;
 import lombok.Setter;
 
 /**
- * 路线图站点配置。第一版只依赖站点 ID、坐标、起点和终点。
+ * 路线图站点配置。
  */
 @Getter
 @Setter

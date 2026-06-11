@@ -78,7 +78,6 @@ import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 
 /**
- * 荔枝争运战第一版导演。
  * 负责注册、开局、每 Tick 动作收集、服务端权威结算、状态帧和 replay 输出。
  */
 @Slf4j

@@ -4,7 +4,7 @@ import lombok.Getter;
 import lombok.Setter;
 
 /**
- * 第一版基础得分明细。
+ * 基础得分明细。
  */
 @Getter
 @Setter

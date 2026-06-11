@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 荔枝争运战第一版队伍运行态。
+ * 荔枝争运战队伍
  */
 @Getter
 @Setter

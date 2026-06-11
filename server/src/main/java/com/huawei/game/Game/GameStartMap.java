@@ -39,7 +39,7 @@ public class GameStartMap {
     private int maxY;
 
     /**
-     * 可选分层数据，给 Cocos 回放/渲染使用；服务端第一版仍以 data 兼容旧格式。
+     * 可选分层数据，给 Cocos 回放/渲染使用
      */
     private Map<String, String> layers = new HashMap<>();
 

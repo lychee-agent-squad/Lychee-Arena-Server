@@ -24,7 +24,6 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * 荔枝争运战第一版规则：
  * 红蓝双方、路线移动、鲜度损耗、好果转坏果、终点交付和基础得分。
  */
 @Slf4j
