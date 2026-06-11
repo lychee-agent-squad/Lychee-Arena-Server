@@ -96,6 +96,35 @@ class LycheePhase3RuleTest {
     }
 
     @Test
+    void scoutedNodeReducesNextSuccessfulProcessTime() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getProcessNodes().add(processNode("S04", "BOARD", 6, true));
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.setCurrentNodeId("S04");
+        red.getScoutedNodeIds().add("S04");
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.PROCESS)
+                .targetNodeId("S04")
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        assertThat(red.getCurrentProcessType()).isEqualTo("BOARD");
+        assertThat(red.getProcessTotalRound()).isEqualTo(4);
+        assertThat(red.getScoutedNodeIds()).doesNotContain("S04");
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("SCOUTED_APPLY");
+                    assertThat(event.getPayload()).containsEntry("targetNodeId", "S04")
+                            .containsEntry("processReduceRound", 2);
+                });
+    }
+
+    @Test
     void oneTickResourceClaimUsesConfiguredProcessPayloadBeforeCompletion() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
@@ -209,6 +238,41 @@ class LycheePhase3RuleTest {
     }
 
     @Test
+    void weatherFreshnessMultiplierOnlyAppliesInsideWeatherRegion() {
+        GameContext rainRoadContext = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet rainRuleSet = testRuleSet("HEAVY_RAIN");
+        rainRuleSet.getWeatherEvents().get(0).setRegion("WATER");
+        rainRoadContext.putBean(rainRuleSet);
+        keeper.init(rainRoadContext);
+
+        appendMain(rainRoadContext, 1, 1001, RoleAction.builder()
+                .action(ActionType.MOVE)
+                .targetNodeId("S02")
+                .build());
+        appendWait(rainRoadContext, 1, 2002);
+        playRound(rainRoadContext);
+
+        assertThat(rainRoadContext.getRequiredBean(LycheeTeamState.class, 1001).getFreshness())
+                .isEqualTo(99.94D);
+
+        GameContext rainWaterContext = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet rainWaterRuleSet = testRuleSet("HEAVY_RAIN");
+        rainWaterRuleSet.getWeatherEvents().get(0).setRegion("WATER");
+        rainWaterContext.putBean(rainWaterRuleSet);
+        keeper.init(rainWaterContext);
+
+        appendMain(rainWaterContext, 1, 1001, RoleAction.builder()
+                .action(ActionType.MOVE)
+                .targetNodeId("S04")
+                .build());
+        appendWait(rainWaterContext, 1, 2002);
+        playRound(rainWaterContext);
+
+        assertThat(rainWaterContext.getRequiredBean(LycheeTeamState.class, 1001).getFreshness())
+                .isEqualTo(99.948D);
+    }
+
+    @Test
     void weatherPolicyGeneratesSeededScheduleFromWindowsAndTemplates() {
         GameConfig config = defaultConfig();
         config.setSeed(7L);
@@ -250,6 +314,41 @@ class LycheePhase3RuleTest {
                         assertThat(event.getRouteCostMultiplier()).containsEntry("WATER", 1.3D);
                     }
                 });
+    }
+
+    @Test
+    void weatherPolicyUsesFixedMatchCompositionForFourWindows() {
+        for (long seed = 1L; seed <= 5L; seed++) {
+            GameConfig config = defaultConfig();
+            config.setSeed(seed);
+            GameContext context = createContext(config, phase3Map());
+            LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+            ruleSet.getWeatherEvents().clear();
+            LycheeRuleSet.WeatherRule hotTemplate = new LycheeRuleSet.WeatherRule();
+            hotTemplate.setWeatherId("HOT_TEMPLATE");
+            hotTemplate.setType("HOT");
+            LycheeRuleSet.WeatherRule rainTemplate = new LycheeRuleSet.WeatherRule();
+            rainTemplate.setWeatherId("RAIN_TEMPLATE");
+            rainTemplate.setType("HEAVY_RAIN");
+            LycheeRuleSet.WeatherRule fogTemplate = new LycheeRuleSet.WeatherRule();
+            fogTemplate.setWeatherId("FOG_TEMPLATE");
+            fogTemplate.setType("MOUNTAIN_FOG");
+            ruleSet.getWeatherEvents().addAll(Arrays.asList(hotTemplate, rainTemplate, fogTemplate));
+            ruleSet.getWeatherPolicy().getPool().clear();
+            ruleSet.getWeatherPolicy().getPool().addAll(Arrays.asList("HOT", "HOT", "HEAVY_RAIN", "MOUNTAIN_FOG"));
+            ruleSet.getWeatherPolicy().getWindows().clear();
+            ruleSet.getWeatherPolicy().getWindows().add(weatherWindow(1, 10, 10, 5));
+            ruleSet.getWeatherPolicy().getWindows().add(weatherWindow(2, 20, 20, 5));
+            ruleSet.getWeatherPolicy().getWindows().add(weatherWindow(3, 30, 30, 5));
+            ruleSet.getWeatherPolicy().getWindows().add(weatherWindow(4, 40, 40, 5));
+            context.putBean(ruleSet);
+
+            keeper.init(context);
+
+            assertThat(context.getRequiredBean(LycheeMatchState.class).getWeatherEvents())
+                    .extracting(LycheeWeatherEvent::getType)
+                    .containsExactlyInAnyOrder("HOT", "HOT", "HEAVY_RAIN", "MOUNTAIN_FOG");
+        }
     }
 
     @Test
@@ -1252,10 +1351,11 @@ class LycheePhase3RuleTest {
         playRound(context);
 
         assertThat(red.isBreakOrderReady()).isFalse();
-        assertThat(contest.getRedPoint()).isEqualTo(2);
+        assertThat(contest.getRedPoint()).isEqualTo(1);
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
                 .anySatisfy(event -> assertThat(event.getPayload())
-                        .containsEntry("breakOrderPointBonus", 1));
+                        .containsEntry("errorCode", "RUSH_TACTIC_INVALID_BINDING"))
+                .noneSatisfy(event -> assertThat(event.getType()).isEqualTo("BREAK_ORDER_WINDOW_BONUS"));
     }
 
     @Test
@@ -2103,6 +2203,56 @@ class LycheePhase3RuleTest {
     }
 
     @Test
+    void forcedPassCanBypassAdjacentRoadObstacle() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getObstacles().getClearActions().add("FORCED_PASS");
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.setCurrentNodeId("S09");
+        LycheeNodeState target = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S10");
+        target.setHasObstacle(true);
+        target.setObstacleType("PASS_CROWD");
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.FORCED_PASS)
+                .targetNodeId("S10")
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        assertThat(red.getCurrentProcessType()).isEqualTo("FORCED_PASS");
+        assertThat(red.getProcessTargetNodeId()).isEqualTo("S10");
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> assertThat(event.getType()).isEqualTo("FORCED_PASS_START"));
+    }
+
+    @Test
+    void breakGuardRequiresReachableTarget() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        context.putBean(testRuleSet("CLEAR"));
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.setCurrentNodeId("S01");
+        LycheeNodeState target = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S10");
+        target.setGuard(LycheeGuardState.of("BLUE", 3, 7, 1));
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.BREAK_GUARD)
+                .targetNodeId("S10")
+                .goodFruit(2)
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        assertThat(target.getGuard().getDefense()).isEqualTo(3);
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "TARGET_NOT_REACHABLE"));
+    }
+
+    @Test
     void passWindowDrawGrantsNoPassRightAndRestsBothTeams() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         context.putBean(testRuleSet("CLEAR"));
@@ -2273,6 +2423,59 @@ class LycheePhase3RuleTest {
         assertThat(red.getState()).isEqualTo("IDLE");
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
                 .anySatisfy(event -> assertThat(event.getType()).isEqualTo("PROCESS_COMPLETE"));
+    }
+
+    @Test
+    void configuredProcessCompletionCompletesMatchingTask() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getProcessNodes().add(processNode("S07", "STATION_PROCESS", 2, true));
+        LycheeRuleSet.TaskTemplateRule template = taskTemplate("T_STATION_PROCESS", "STATION_PROCESS", "S07", 2, 15);
+        ruleSet.getTasks().getTemplates().add(template);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.setCurrentNodeId("S07");
+        LycheeTaskState task = addTask(context, template, "TASK_STATION_PROCESS", "S07", 1, 20);
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.PROCESS)
+                .targetNodeId("S07")
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+        nextRound(context);
+
+        appendWait(context, 2, 1001);
+        appendWait(context, 2, 2002);
+        playRound(context);
+
+        assertThat(task.isCompleted()).isTrue();
+        assertThat(red.getTaskScore()).isEqualTo(15);
+    }
+
+    @Test
+    void processNodeMustBeCompletedBeforeLeaving() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getProcessNodes().add(processNode("S02", "TRANSFER", 2, true));
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.setCurrentNodeId("S02");
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.MOVE)
+                .targetNodeId("S03")
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        assertThat(red.getCurrentNodeId()).isEqualTo("S02");
+        assertThat(red.getNextNodeId()).isNull();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "PROCESS_REQUIRED"));
     }
 
     @Test
@@ -2829,12 +3032,122 @@ class LycheePhase3RuleTest {
                 .anySatisfy(event -> {
                     assertThat(event.getType()).isEqualTo("INVALID_ACTION");
                     assertThat(event.getPayload()).containsEntry("playerId", 1001)
-                            .containsEntry("errorCode", "RESOURCE_NOT_ENOUGH");
+                            .containsEntry("errorCode", "CARD_NOT_AVAILABLE");
                 })
                 .anySatisfy(event -> {
                     assertThat(event.getType()).isEqualTo("WINDOW_CARD_REVEAL");
                     assertThat(event.getPayload()).containsEntry("redCard", "ABSTAIN");
                 });
+    }
+
+    @Test
+    void qiangXingConsumesHorseResourceEvenWhenHorseBuffIsActive() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        red.setCurrentNodeId("S07");
+        blue.setCurrentNodeId("S07");
+        red.getResources().put("FAST_HORSE", 1);
+        LycheeBuffState horseBuff = new LycheeBuffState();
+        horseBuff.setType("FAST_HORSE");
+        horseBuff.setRemainingRound(5);
+        red.getBuffs().add(horseBuff);
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.CLAIM_RESOURCE)
+                .targetNodeId("S07")
+                .resourceType("FAST_HORSE")
+                .build());
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.CLAIM_RESOURCE)
+                .targetNodeId("S07")
+                .resourceType("FAST_HORSE")
+                .build());
+        playRound(context);
+        LycheeContestState contest = context.getRequiredBean(LycheeMatchState.class).getActiveContests().get(0);
+        nextRound(context);
+
+        appendWindow(context, 2, 1001, contest.getContestId(), "QIANG_XING");
+        appendWindow(context, 2, 2002, contest.getContestId(), "ABSTAIN");
+        playRound(context);
+
+        assertThat(red.getResources()).containsEntry("FAST_HORSE", 0);
+        assertThat(contest.getRedCostCount()).isEqualTo(1);
+    }
+
+    @Test
+    void qiangXingIsFreeWhenRushSpeedBuffIsActive() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        red.setCurrentNodeId("S07");
+        blue.setCurrentNodeId("S07");
+        LycheeBuffState rushSpeed = new LycheeBuffState();
+        rushSpeed.setType("RUSH_SPEED");
+        rushSpeed.setRemainingRound(5);
+        red.getBuffs().add(rushSpeed);
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.CLAIM_RESOURCE)
+                .targetNodeId("S07")
+                .resourceType("FAST_HORSE")
+                .build());
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.CLAIM_RESOURCE)
+                .targetNodeId("S07")
+                .resourceType("FAST_HORSE")
+                .build());
+        playRound(context);
+        LycheeContestState contest = context.getRequiredBean(LycheeMatchState.class).getActiveContests().get(0);
+        nextRound(context);
+
+        appendWindow(context, 2, 1001, contest.getContestId(), "QIANG_XING");
+        appendWindow(context, 2, 2002, contest.getContestId(), "ABSTAIN");
+        playRound(context);
+
+        assertThat(contest.getRedCostCount()).isZero();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .noneSatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "CARD_NOT_AVAILABLE"));
+    }
+
+    @Test
+    void multiMainActionDoesNotCreateWindowContestFromFirstAction() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        red.setCurrentNodeId("S07");
+        blue.setCurrentNodeId("S07");
+
+        GameActions redActions = new GameActions();
+        redActions.setRound(1);
+        redActions.setPlayerId(1001);
+        redActions.getActions().add(RoleAction.builder()
+                .action(ActionType.CLAIM_RESOURCE)
+                .targetNodeId("S07")
+                .resourceType("FAST_HORSE")
+                .build());
+        redActions.getActions().add(RoleAction.builder()
+                .action(ActionType.MOVE)
+                .targetNodeId("S09")
+                .build());
+        context.getRequiredBean(GameRoundManager.class).appendActions(redActions);
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.CLAIM_RESOURCE)
+                .targetNodeId("S07")
+                .resourceType("FAST_HORSE")
+                .build());
+
+        playRound(context);
+
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getActiveContests()).isEmpty();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("playerId", 1001)
+                        .containsEntry("errorCode", "INVALID_ACTION_CONFLICT"));
     }
 
     @Test

@@ -139,6 +139,9 @@ public class LycheeRuleSet {
 
         /** 未完成任务分数上限。 */
         private int unfinishedTaskScoreCap = 40;
+
+        /** 未送达时悬赏分数上限。 */
+        private int unfinishedBountyScoreCap = 15;
     }
 
     @Getter
@@ -165,6 +168,9 @@ public class LycheeRuleSet {
 
         /** 类型标识。 */
         private String type;
+
+        /** 天气作用区域。 */
+        private String region = "ALL";
 
         /** 开始回合。 */
         private int startRound;

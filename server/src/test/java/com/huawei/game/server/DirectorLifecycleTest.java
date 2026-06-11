@@ -173,6 +173,48 @@ class DirectorLifecycleTest {
     }
 
     @Test
+    void playerActionRejectsWrongMatchWrongRoundAndDuplicateSubmissions(@TempDir Path tempDir) {
+        System.setProperty("game.output.directory", tempDir.toString());
+
+        Director director = Director.INSTANCE;
+        director.reset();
+        List<String> redMessages = new ArrayList<>();
+        List<String> blueMessages = new ArrayList<>();
+        director.registerPlayer(registration(1001, "red"), redMessages::add);
+        director.registerPlayer(registration(2002, "blue"), blueMessages::add);
+        director.playerReady(ready(1001), redMessages::add);
+        director.playerReady(ready(2002), blueMessages::add);
+        redMessages.clear();
+
+        GameActions wrongMatch = waitAction(1001, 1);
+        wrongMatch.setMatchId("wrong_match");
+        director.playerAction(wrongMatch, redMessages::add);
+
+        GameActions futureRound = waitAction(1001, 2);
+        futureRound.setMatchId("match_001");
+        director.playerAction(futureRound, redMessages::add);
+
+        GameActions valid = waitAction(1001, 1);
+        valid.setMatchId("match_001");
+        director.playerAction(valid, redMessages::add);
+
+        GameActions duplicate = waitAction(1001, 1);
+        duplicate.setMatchId("match_001");
+        director.playerAction(duplicate, redMessages::add);
+
+        assertThat(redMessages).extracting(message -> frame(message).getString("msg_name"))
+                .containsExactly("error", "error", "error");
+        assertThat(frame(redMessages.get(0)).getJSONObject("msg_data").getString("errorCode"))
+                .isEqualTo("MATCH_ID_MISMATCH");
+        assertThat(frame(redMessages.get(1)).getJSONObject("msg_data").getString("errorCode"))
+                .isEqualTo("ACTION_TOO_LATE");
+        assertThat(frame(redMessages.get(2)).getJSONObject("msg_data").getString("errorCode"))
+                .isEqualTo("DUPLICATE_ACTION");
+        assertThat(director.getGameContext().getRequiredBean(GameRoundManager.class)
+                .getCurrentRoundActions().get(1001).getActions()).hasSize(1);
+    }
+
+    @Test
     void gameOverWritesRefereeResultFileFromGameOverData(@TempDir Path tempDir) throws Exception {
         System.setProperty("game.output.directory", tempDir.toString());
 

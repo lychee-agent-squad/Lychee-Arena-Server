@@ -140,7 +140,8 @@ class LycheeWeatherFreshnessService {
         double before = state.getFreshness();
         double loss = movingThisRound ? routeFreshnessLoss(gameContext, state.getRouteType())
                 : stateFreshnessLoss(gameContext, state);
-        loss = loss * weatherFreshnessMultiplier(gameContext, round) * buffFreshnessMultiplier(state);
+        loss = loss * weatherFreshnessMultiplier(gameContext, state, movingThisRound, round)
+                * buffFreshnessMultiplier(state);
         state.setFreshness(Math.max(0.0D, before - loss));
         addEvent(roundEvents, round, "FRESHNESS_DROP")
                 .put("playerId", state.getPlayerId())
@@ -219,11 +220,39 @@ class LycheeWeatherFreshnessService {
     /**
      * 当前天气鲜度倍率乘积；无天气或倍率时返回1。
      */
-    private double weatherFreshnessMultiplier(GameContext gameContext, int round) {
+    private double weatherFreshnessMultiplier(GameContext gameContext, LycheeTeamState state,
+                                              boolean movingThisRound, int round) {
         return activeWeather(gameContext, round)
                 .stream()
+                .filter(weather -> weatherAppliesToState(gameContext, state, movingThisRound, weather))
                 .mapToDouble(LycheeWeatherEvent::getFreshnessMultiplier)
                 .reduce(1.0D, (left, right) -> left * right);
+    }
+
+    private boolean weatherAppliesToState(GameContext gameContext, LycheeTeamState state,
+                                          boolean movingThisRound, LycheeWeatherEvent weather) {
+        String region = Objects.toString(weather.getRegion(), "ALL");
+        if ("ALL".equals(region) || region.trim().isEmpty()) {
+            return true;
+        }
+        if ("WATER".equals(region)) {
+            if (movingThisRound && "WATER".equals(state.getRouteType())) {
+                return true;
+            }
+            LycheeNodeState node = LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(state.getCurrentNodeId());
+            return node != null && ("DOCK".equals(node.getNodeType())
+                    || "BOARD".equals(node.getProcessType())
+                    || "WATER_TRANSFER".equals(node.getProcessType()));
+        }
+        if ("MOUNTAIN".equals(region)) {
+            if (movingThisRound && "MOUNTAIN".equals(state.getRouteType())) {
+                return true;
+            }
+            LycheeNodeState node = LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(state.getCurrentNodeId());
+            return node != null && ("MOUNTAIN".equals(node.getNodeType())
+                    || "MOUNTAIN_PASS".equals(node.getNodeType()));
+        }
+        return false;
     }
 
     /**

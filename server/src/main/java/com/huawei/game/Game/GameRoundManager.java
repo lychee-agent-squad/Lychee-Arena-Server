@@ -75,6 +75,11 @@ public class GameRoundManager {
 
     }
 
+    /** 判断指定玩家是否已经提交过指定回合动作。 */
+    public boolean hasActions(int round, int playerId) {
+        return playerGameActions.getOrDefault(round, Collections.emptyMap()).containsKey(playerId);
+    }
+
     /**
      * 获取当前回合的所有玩家动作
      *

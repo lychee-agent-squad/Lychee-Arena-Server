@@ -4,6 +4,7 @@ import com.huawei.game.config.GameConfig;
 import com.huawei.game.config.LycheeRuleSet;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,6 +36,7 @@ class LycheeMatchInitializer {
             LycheeWeatherEvent event = new LycheeWeatherEvent();
             event.setWeatherId(weatherRule.getWeatherId());
             event.setType(weatherRule.getType());
+            event.setRegion(weatherRegion(weatherRule));
             event.setStartRound(weatherRule.getStartRound());
             event.setDurationRound(weatherRule.getDurationRound());
             event.setFreshnessMultiplier(weatherRule.getFreshnessMultiplier());
@@ -84,15 +86,17 @@ class LycheeMatchInitializer {
         List<LycheeRuleSet.WeatherRule> generated = new ArrayList<>();
         String previousType = null;
         long seed = gameContext.getBean(GameConfig.class).map(GameConfig::getSeed).orElse(0L);
+        List<String> weatherSequence = weatherSequence(policy, seed, policy.getWindows().size());
         for (int i = 0; i < policy.getWindows().size(); i++) {
             LycheeRuleSet.WeatherWindow window = policy.getWindows().get(i);
-            String weatherType = selectWeatherType(policy, seed, i, previousType);
+            String weatherType = weatherSequence.get(i);
             previousType = weatherType;
             LycheeRuleSet.WeatherRule template = templatesByType.get(weatherType);
             LycheeRuleSet.WeatherRule generatedRule = new LycheeRuleSet.WeatherRule();
             int eventIndex = window.getEventIndex() > 0 ? window.getEventIndex() : i + 1;
             generatedRule.setWeatherId(String.format("W_POLICY_%02d", eventIndex));
             generatedRule.setType(weatherType);
+            generatedRule.setRegion(template == null ? defaultWeatherRegion(weatherType) : weatherRegion(template));
             generatedRule.setStartRound(weatherStartRound(seed, eventIndex, window));
             generatedRule.setDurationRound(Math.max(1, window.getDurationRound()));
             if (template != null) {
@@ -105,6 +109,42 @@ class LycheeMatchInitializer {
         return generated.stream()
                 .sorted(Comparator.comparingInt(LycheeRuleSet.WeatherRule::getStartRound))
                 .collect(Collectors.toList());
+    }
+
+    /** 按池内容生成不放回天气序列；默认池即 HOT、HOT、HEAVY_RAIN、MOUNTAIN_FOG 的固定局内组成。 */
+    private List<String> weatherSequence(LycheeRuleSet.WeatherPolicy policy, long seed, int count) {
+        List<String> sequence = new ArrayList<>();
+        int batch = 0;
+        while (sequence.size() < count) {
+            List<String> shuffled = new ArrayList<>(policy.getPool());
+            Collections.shuffle(shuffled, new java.util.Random(Objects.hash(seed, batch, "weatherComposition")));
+            for (String weatherType : shuffled) {
+                sequence.add(weatherType);
+                if (sequence.size() >= count) {
+                    break;
+                }
+            }
+            batch++;
+        }
+        if (policy.isAvoidConsecutiveSame()) {
+            avoidConsecutiveSame(sequence);
+        }
+        return sequence;
+    }
+
+    private void avoidConsecutiveSame(List<String> sequence) {
+        for (int i = 1; i < sequence.size(); i++) {
+            if (!Objects.equals(sequence.get(i - 1), sequence.get(i))) {
+                continue;
+            }
+            for (int j = i + 1; j < sequence.size(); j++) {
+                if (!Objects.equals(sequence.get(i - 1), sequence.get(j))
+                        && (j + 1 >= sequence.size() || !Objects.equals(sequence.get(i), sequence.get(j + 1)))) {
+                    Collections.swap(sequence, i, j);
+                    break;
+                }
+            }
+        }
     }
 
     /**
@@ -126,6 +166,23 @@ class LycheeMatchInitializer {
             }
         }
         return weatherType;
+    }
+
+    private String weatherRegion(LycheeRuleSet.WeatherRule weatherRule) {
+        if (weatherRule.getRegion() != null && !weatherRule.getRegion().trim().isEmpty()) {
+            return weatherRule.getRegion();
+        }
+        return defaultWeatherRegion(weatherRule.getType());
+    }
+
+    private String defaultWeatherRegion(String weatherType) {
+        if ("HEAVY_RAIN".equals(weatherType)) {
+            return "WATER";
+        }
+        if ("MOUNTAIN_FOG".equals(weatherType)) {
+            return "MOUNTAIN";
+        }
+        return "ALL";
     }
 
     /**

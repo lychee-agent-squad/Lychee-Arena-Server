@@ -3,7 +3,9 @@ package com.huawei.game.Game;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 @Getter
@@ -65,6 +67,8 @@ public class LycheeNodeState {
 
     /** 是否允许窗口争夺。 */
     private boolean canWindow = true;
+
+    private List<Map<String, Object>> scouted = new ArrayList<>();
 
     /** 处理起始站点 ID逻辑。 */
     public static LycheeNodeState fromNode(GameMapNode node) {

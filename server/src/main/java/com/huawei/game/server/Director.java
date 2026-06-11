@@ -39,6 +39,8 @@ import com.huawei.game.config.PlayerConfig;
 import com.huawei.game.config.RuntimeSettings;
 import com.huawei.game.message.GameInquireMessage;
 import com.huawei.game.message.GameOverMessage;
+import com.huawei.game.message.GameError;
+import com.huawei.game.message.GameErrorMessage;
 import com.huawei.game.message.GameStartMessage;
 import com.huawei.game.message.inquire.ActionResult;
 import com.huawei.game.message.inquire.GameInquire;
@@ -337,10 +339,40 @@ public class Director {
 
         clearGameActions(gameActions);
         GameRoundManager roundManager = gameContext.getRequiredBean(GameRoundManager.class);
+        String validationError = validateActionPackage(gameActions, roundManager);
+        if (validationError != null) {
+            actionResultMessageConsumer.accept(MessageUtils.format(new GameErrorMessage(
+                    actionError(gameActions, validationError))));
+            return;
+        }
         roundManager.appendActions(gameActions);
         gameMessageConsumers.putIfAbsent(playerId, actionResultMessageConsumer);
         // 回合窗口是固定时长：即使双方都提前提交，也要等 roundMaxTimeout 到期后统一结算。
         log.info("已收到玩家动作，等待回合窗口到期后结算。round={}, playerId={}", gameActions.getRound(), playerId);
+    }
+
+    /** 校验客户端 action 包头。 */
+    private String validateActionPackage(GameActions gameActions, GameRoundManager roundManager) {
+        GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
+        if (gameActions.getMatchId() != null && !gameActions.getMatchId().trim().isEmpty()
+                && !Objects.equals(gameActions.getMatchId(), gameConfig.getMatchId())) {
+            return "MATCH_ID_MISMATCH";
+        }
+        if (gameActions.getRound() != roundManager.getRound()) {
+            return "ACTION_TOO_LATE";
+        }
+        if (roundManager.hasActions(gameActions.getRound(), gameActions.getPlayerId())) {
+            return "DUPLICATE_ACTION";
+        }
+        return null;
+    }
+
+    /** 构造 action 包错误响应。 */
+    private GameError actionError(GameActions gameActions, String errorCode) {
+        GameError error = GameError.of(errorCode, "ACTION_REJECTED");
+        error.setRound(gameActions.getRound());
+        error.setPlayerId(gameActions.getPlayerId());
+        return error;
     }
 
     /** 清理非法或过期的玩家动作。 */
@@ -572,7 +604,7 @@ public class Director {
         LycheeRuleSet.ScoringRules scoring = LycheeGameRoleKeeper.ruleSet(gameContext).getScoring();
         int taskScore = Math.min(Math.max(0, scoring.getUnfinishedTaskScoreCap()),
                 Math.max(0, state.getTaskScore()));
-        int bountyScore = Math.min(Math.max(0, scoring.getBountyScoreCap()),
+        int bountyScore = Math.min(Math.max(0, scoring.getUnfinishedBountyScoreCap()),
                 Math.max(0, state.getBountyScore()));
         LycheeScoreDetail scoreDetail = new LycheeScoreDetail();
         // 未交付时，交付、果量、鲜度、用时分全部归零，只保留封顶后的任务分和罚分。
@@ -661,6 +693,13 @@ public class Director {
         view.setCanWindow(node.isCanWindow());
         view.setResourceVisible(true);
         view.setResourceStock(new LinkedHashMap<>(node.getResourceStock()));
+        if (viewer != null && viewer.getScoutedNodeIds().contains(node.getNodeId())) {
+            Map<String, Object> scouted = new LinkedHashMap<>();
+            scouted.put("teamId", viewer.getCamp().name());
+            scouted.put("remainRound", 45);
+            scouted.put("processReduceRound", 2);
+            view.getScouted().add(scouted);
+        }
         return view;
     }
 
@@ -728,17 +767,40 @@ public class Director {
         List<LycheeWeatherEvent> weatherEvents = gameContext.getBean(LycheeMatchState.class)
                 .map(LycheeMatchState::getWeatherEvents)
                 .orElse(Collections.emptyList());
-        List<LycheeWeatherEvent> active = weatherEvents
+        List<Map<String, Object>> active = weatherEvents
                 .stream()
                 .filter(event -> event.isActive(round))
+                .map(event -> activeWeatherView(event, round))
                 .collect(Collectors.toList());
-        List<LycheeWeatherEvent> forecast = weatherEvents
+        List<Map<String, Object>> forecast = weatherEvents
                 .stream()
                 .filter(event -> event.isForecastVisible(round, forecastLeadRound))
+                .map(this::forecastWeatherView)
                 .collect(Collectors.toList());
         weather.put("active", active);
         weather.put("forecast", forecast);
         return weather;
+    }
+
+    /** 当前天气协议视图。 */
+    private Map<String, Object> activeWeatherView(LycheeWeatherEvent event, int round) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("weatherId", event.getWeatherId());
+        view.put("type", event.getType());
+        view.put("region", event.getRegion());
+        view.put("remainRound", Math.max(0, event.getStartRound() + event.getDurationRound() - round));
+        return view;
+    }
+
+    /** 预告天气协议视图。 */
+    private Map<String, Object> forecastWeatherView(LycheeWeatherEvent event) {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("weatherId", event.getWeatherId());
+        view.put("type", event.getType());
+        view.put("region", event.getRegion());
+        view.put("startRound", event.getStartRound());
+        view.put("durationRound", event.getDurationRound());
+        return view;
     }
 
     /** 计算当前对战阶段。 */

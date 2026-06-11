@@ -42,6 +42,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -279,6 +281,43 @@ class DirectorInquireProjectionTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void inquireWeatherActiveContainsRegionAndRemainRound() throws Exception {
+        Director director = Director.INSTANCE;
+        GameContext context = director.getGameContext();
+        context.clear();
+
+        GameConfig config = new GameConfig();
+        config.setMatchId("match_weather_view");
+        context.putBean(config);
+        context.putBean(new GameBattlefield());
+        context.putBean(new GameRoundManager());
+        context.getRequiredBean(GameBattlefield.class).getGameMap().loadMap(map());
+        context.putBean(new LycheeRuleSet());
+
+        LycheeWeatherEvent weather = new LycheeWeatherEvent();
+        weather.setWeatherId("W_RAIN");
+        weather.setType("HEAVY_RAIN");
+        weather.setRegion("WATER");
+        weather.setStartRound(10);
+        weather.setDurationRound(20);
+        LycheeMatchState matchState = new LycheeMatchState();
+        matchState.getWeatherEvents().add(weather);
+        context.putBean(matchState);
+
+        Method inquireMethod = Director.class.getDeclaredMethod("inquire", int.class);
+        inquireMethod.setAccessible(true);
+        GameInquire inquire = (GameInquire) inquireMethod.invoke(director, 12);
+
+        List<Map<String, Object>> active = (List<Map<String, Object>>) inquire.getWeather().get("active");
+        assertThat(active).hasSize(1);
+        assertThat(active.get(0)).containsEntry("weatherId", "W_RAIN")
+                .containsEntry("type", "HEAVY_RAIN")
+                .containsEntry("region", "WATER")
+                .containsEntry("remainRound", 18);
+    }
+
+    @Test
     void replayStartMatchesUnityFullCoverageStartShape(@TempDir Path tempDir) throws Exception {
         Director director = Director.INSTANCE;
         GameContext context = director.getGameContext();
@@ -468,6 +507,42 @@ class DirectorInquireProjectionTest {
                 .orElseThrow(AssertionError::new);
         assertThat(emptyResourceNode.isResourceVisible()).isTrue();
         assertThat(emptyResourceNode.getResourceStock()).isEmpty();
+    }
+
+    @Test
+    void nodeViewContainsScoutedMarkersForViewerTeam() throws Exception {
+        Director director = Director.INSTANCE;
+        GameContext context = director.getGameContext();
+        context.clear();
+
+        GameConfig config = new GameConfig();
+        config.setMatchId("match_scouted_node_view");
+        context.putBean(config);
+        context.putBean(new GameBattlefield());
+        context.putBean(new GameRoundManager());
+        context.getRequiredBean(GameBattlefield.class).getGameMap().loadMap(map());
+
+        LycheeMatchState matchState = new LycheeMatchState();
+        LycheeNodeState node = LycheeNodeState.fromNode(map().getNodes().get(0));
+        matchState.getNodes().put(node.getNodeId(), node);
+        context.putBean(matchState);
+
+        LycheeTeamState red = new LycheeTeamState();
+        red.setPlayerId(1001);
+        red.setCamp(CampType.RED);
+        red.getScoutedNodeIds().add(node.getNodeId());
+        context.putBean(red.getPlayerId(), red);
+
+        Method inquireMethod = Director.class.getDeclaredMethod("inquire", int.class, Integer.class);
+        inquireMethod.setAccessible(true);
+        GameInquire inquire = (GameInquire) inquireMethod.invoke(director, 1, 1001);
+
+        JSONObject nodeJson = (JSONObject) JSON.toJSON(inquire.getNodes().get(0));
+        assertThat(nodeJson.getJSONArray("scouted")).hasSize(1);
+        assertThat(nodeJson.getJSONArray("scouted").getJSONObject(0))
+                .containsEntry("teamId", "RED")
+                .containsEntry("remainRound", 45)
+                .containsEntry("processReduceRound", 2);
     }
 
     @Test
@@ -707,7 +782,7 @@ class DirectorInquireProjectionTest {
     }
 
     @Test
-    void gameOverCapsTaskScoreForUndeliveredPlayersFromRuleSet() {
+    void gameOverCapsTaskAndBountyScoreForUndeliveredPlayersFromRuleSet() {
         Director director = Director.INSTANCE;
         GameContext context = director.getGameContext();
         context.clear();
@@ -729,6 +804,7 @@ class DirectorInquireProjectionTest {
 
         LycheeRuleSet ruleSet = new LycheeRuleSet();
         ruleSet.getScoring().setUnfinishedTaskScoreCap(40);
+        ruleSet.getScoring().setUnfinishedBountyScoreCap(15);
         context.putBean(ruleSet);
 
         LycheeTeamState state = new LycheeTeamState();
@@ -736,6 +812,7 @@ class DirectorInquireProjectionTest {
         state.setPlayerName("red");
         state.setCamp(CampType.RED);
         state.setTaskScore(95);
+        state.setBountyScore(95);
         state.setPenaltyScore(5);
         context.putBean(state.getPlayerId(), state);
 
@@ -748,8 +825,9 @@ class DirectorInquireProjectionTest {
         assertThat(scoreDetail.getFreshness()).isZero();
         assertThat(scoreDetail.getTime()).isZero();
         assertThat(scoreDetail.getTasks()).isEqualTo(40);
-        assertThat(scoreDetail.getTotal()).isEqualTo(35);
-        assertThat(player.getTotalScore()).isEqualTo(35);
+        assertThat(scoreDetail.getBounty()).isEqualTo(15);
+        assertThat(scoreDetail.getTotal()).isEqualTo(50);
+        assertThat(player.getTotalScore()).isEqualTo(50);
     }
 
     @Test

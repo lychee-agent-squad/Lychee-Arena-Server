@@ -45,4 +45,8 @@ public class RoleAction {
     /** 坏果数量。 */
     @lombok.Builder.Default
     private int badFruit = 0;
+
+    /** 服务端生成的系统动作，例如主动作冲突后的系统 WAIT。 */
+    @lombok.Builder.Default
+    private boolean systemGenerated = false;
 }

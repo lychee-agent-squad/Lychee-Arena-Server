@@ -174,4 +174,7 @@ public class LycheeTeamState {
 
     /** 已探路站点集合。 */
     private Set<String> scoutedNodeIds = new HashSet<>();
+
+    /** 已完成本次停留所需处理的站点集合，离开后重新进入会清除。 */
+    private Set<String> processedNodeIds = new HashSet<>();
 }
