@@ -58,7 +58,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -453,11 +452,6 @@ public class Director {
         }
         executedRounds.add(round);
 
-        roleKeepers.stream()
-                .map(roleKeeper -> roleKeeper.inquire(gameContext))
-                .filter(Objects::nonNull)
-                .flatMap(Collection::stream)
-                .forEach(roundManager::appendActions);
         roleKeepers.forEach(roleKeeper -> roleKeeper.beforeAction(gameContext));
         roleKeepers.forEach(roleKeeper -> roleKeeper.action(gameContext));
         roleKeepers.forEach(roleKeeper -> roleKeeper.afterAction(gameContext));

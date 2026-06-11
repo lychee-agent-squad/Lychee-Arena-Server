@@ -100,18 +100,6 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         gameContext.putBean(new LycheeRoundEvents());
     }
 
-    /** 处理是否起点逻辑。 */
-    @Override
-    public void start(GameContext gameContext, GameActions gameActions) {
-        // 第一版无选将/生产阶段，保留钩子兼容现有主流程。
-    }
-
-    /** 处理询问逻辑。 */
-    @Override
-    public List<GameActions> inquire(GameContext gameContext) {
-        return null;
-    }
-
     /** 在回合动作执行前刷新状态。 */
     @Override
     public void beforeAction(GameContext gameContext) {
