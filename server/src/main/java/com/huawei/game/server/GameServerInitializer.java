@@ -10,6 +10,7 @@ import io.netty.util.CharsetUtil;
 
 import java.util.concurrent.TimeUnit;
 class GameServerInitializer extends ChannelInitializer<SocketChannel> {
+    /** 初始化 Netty 通道。 */
     @Override
     protected void initChannel(SocketChannel socketChannel) {
         ChannelPipeline pipeline = socketChannel.pipeline();

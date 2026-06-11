@@ -8,14 +8,19 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 @Slf4j
 public class PrefixNamedThreadFactory implements ThreadFactory {
+    /** 常量：线程池编号。 */
     private static final AtomicInteger POOL_NUMBER = new AtomicInteger(1);
 
+    /** 线程组。 */
     private final ThreadGroup group;
 
+    /** 线程编号。 */
     private final AtomicInteger threadNumber = new AtomicInteger(1);
 
+    /** 线程名前缀。 */
     private final String namePrefix;
 
+    /** 是否守护线程。 */
     private final boolean daemon;
 
     /**
@@ -29,6 +34,7 @@ public class PrefixNamedThreadFactory implements ThreadFactory {
         this(prefix, false);
     }
 
+    /** 创建对象实例。 */
     public PrefixNamedThreadFactory(String prefix, boolean daemon) {
         group = Thread.currentThread().getThreadGroup();
         namePrefix = prefix + "-" + POOL_NUMBER.getAndIncrement() + "-thread-";

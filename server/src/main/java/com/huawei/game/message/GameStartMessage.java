@@ -9,6 +9,7 @@ import lombok.NoArgsConstructor;
  **/
 @NoArgsConstructor
 public class GameStartMessage extends Message<GameStart> {
+    /** 创建对象实例。 */
     public GameStartMessage(GameStart data) {
         super(data);
         this.msg_name = "start";

@@ -3,6 +3,7 @@ package com.huawei.game.utils;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.serializer.SerializerFeature;
 import com.huawei.game.Game.GameContext;
+import com.huawei.game.Game.GameOver;
 import com.huawei.game.Game.LycheeGameRoleKeeper;
 import com.huawei.game.config.GameConfig;
 import lombok.extern.slf4j.Slf4j;
@@ -20,7 +21,13 @@ import java.util.Optional;
  */
 @Slf4j
 public class BattleRecorder {
+    /** 处理当前业务逻辑。 */
     public static void outputResultFile(GameContext gameContext) {
+        outputResultFile(gameContext, null);
+    }
+
+    /** 处理当前业务逻辑。 */
+    public static void outputResultFile(GameContext gameContext, GameOver gameOver) {
         try {
             String dataFilePath = gameContext.getBean(GameConfig.class)
                     .map(GameConfig::getOutput)
@@ -39,7 +46,8 @@ public class BattleRecorder {
                     throw new IllegalStateException(ex);
                 }
             });
-            String json = JSON.toJSONString(LycheeGameRoleKeeper.toReplayPlayers(gameContext),
+            Object result = gameOver == null ? LycheeGameRoleKeeper.toReplayPlayers(gameContext) : gameOver;
+            String json = JSON.toJSONString(result,
                     SerializerFeature.PrettyFormat, SerializerFeature.DisableCircularReferenceDetect);
             Files.write(resultPath, json.getBytes(StandardCharsets.UTF_8));
             log.info("已输出比赛结果文件：{}", resultPath);

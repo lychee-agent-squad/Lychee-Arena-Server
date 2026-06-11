@@ -1,10 +1,5 @@
 package com.huawei.game.config;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
 
-import com.huawei.game.Game.CampType;
 import lombok.Getter;
 import lombok.Setter;
 /**
@@ -16,27 +11,36 @@ import lombok.Setter;
 @Getter
 @Setter
 public class GameConfig {
+    /** 对战 ID。 */
     private String matchId = "match_001";
 
+    /** 规则版本号。 */
     private String rulesVersion = "4.1";
 
+    /** 随机种子摘要。 */
     private String seedHash = "sha256_dev_seed";
 
+    /** 对战随机种子。 */
     private long seed = 0L;
 
+    /** 是否开启视野范围调试。 */
     private boolean debugWithViewRange = false;
 
+    /** 是否开启无玩家调试。 */
     private boolean debugWithoutPlayers = false;
 
+    /** 玩家配置。 */
     private PlayerConfig player = new PlayerConfig();
 
-    private List<MessageConfig> messages = new ArrayList<>();
-
+    /** 运行时配置。 */
     private RuntimeSettings runtimeSettings = new RuntimeSettings();
 
+    /** 输出配置。 */
     private GameOutput output = new GameOutput();
 
+    /** 地图配置。 */
     private MapConfig map = new MapConfig();
 
+    /** 荔枝规则配置。 */
     private LycheeRuleConfig lychee = new LycheeRuleConfig();
 }

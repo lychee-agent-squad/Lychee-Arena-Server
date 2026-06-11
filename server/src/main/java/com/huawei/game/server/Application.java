@@ -19,8 +19,10 @@ import java.nio.file.Path;
 
 @Slf4j
 public class Application {
+    /** 常量：默认回放文件路径。 */
     static final String DEFAULT_OUTPUT_DIRECTORY = OutputDirectoryResolver.DEFAULT_OUTPUT_DIRECTORY;
 
+    /** 服务端启动入口。 */
     public static void main(String[] args) throws ParseException, IOException {
         Options options = new Options();
         options.addOption(Option.builder().option("h").required(false).hasArg(true).desc("Socket listen host").build());
@@ -32,7 +34,6 @@ public class Application {
         options.addOption(Option.builder().option("n").required(false).hasArg(true).desc("Player Number").build());
         options.addOption(
                 Option.builder().option("c").required(false).hasArg(true).desc("Client registration timeout").build());
-        options.addOption(Option.builder().option("e").required(false).hasArg(true).desc("Max Error Round").build());
         options.addOption(
                 Option.builder().option("d").required(false).hasArg(true).desc("Client ready timeout").build());
         options.addOption(Option.builder().option("o").required(false).hasArg(true).desc("Debug Mode").build());
@@ -66,10 +67,6 @@ public class Application {
         System.setProperty("game.player.number", playerNum);
         log.info("game playerNum: {}", playerNum);
 
-        String maxTimeoutRound = cmd.getOptionValue("e", "10");
-        System.setProperty("game.runtimeSettings.maxTimeoutRound", maxTimeoutRound);
-        log.info("game maxTimeoutRound: {}", maxTimeoutRound);
-
         String maxRegisterTimeout = cmd.getOptionValue("c", "30000");
         System.setProperty("game.runtimeSettings.maxRegisterTimeout", maxRegisterTimeout);
         log.info("game maxRegisterTimeout: {}", maxRegisterTimeout);
@@ -99,6 +96,7 @@ public class Application {
         GameServer.listen(ip, port).start();
     }
 
+    /** 校验服务端只允许两名玩家对战。 */
     static String requireTwoPlayers(String playerNum) {
         if (!"2".equals(playerNum)) {
             throw new IllegalArgumentException("Lychee arena server supports exactly 2 players per match.");

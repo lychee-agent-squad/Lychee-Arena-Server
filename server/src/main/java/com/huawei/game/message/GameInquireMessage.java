@@ -9,6 +9,7 @@ import lombok.NoArgsConstructor;
  **/
 @NoArgsConstructor
 public class GameInquireMessage extends Message<GameInquire> {
+    /** 创建对象实例。 */
     public GameInquireMessage(GameInquire data) {
         super(data);
         this.msg_name = "inquire";

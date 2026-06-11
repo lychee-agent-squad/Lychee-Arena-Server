@@ -14,5 +14,6 @@ import lombok.ToString;
 @Setter
 @ToString
 public class GameReady {
+    /** 玩家 ID。 */
     private int playerId;
 }

@@ -13,14 +13,19 @@ import java.util.List;
 @Getter
 @Setter
 public class GameOver {
+    /** 对战 ID。 */
     private String matchId = "match_001";
 
+    /** 结束回合。 */
     private int overRound;
 
+    /** 获胜玩家 ID。 */
     private int winnerPlayerId;
 
+    /** 玩家列表。 */
     private List<GameOverPlayer> players = new ArrayList<>();
 
+    /** 添加玩家配置。 */
     public void addPlayer(GameOverPlayer player) {
         this.players.add(player);
     }

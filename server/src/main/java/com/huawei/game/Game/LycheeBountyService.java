@@ -6,10 +6,15 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * 负责皇榜悬赏创建与只奖励分数的领取规则。
+ * 悬赏相关规则的创建、结算与奖励发放。
  */
 class LycheeBountyService {
 
+    /**
+     * 每回合检测守卫驻守悬赏触发条件并创建悬赏。
+     *
+     * 优先判断满防御驻守，其次是同队持续占领。
+     */
     void triggerGuardHoldBounties(GameContext gameContext, int round, LycheeRoundEvents roundEvents) {
         LycheeRuleSet.BountyRules bountyRules = LycheeGameRoleKeeper.ruleSet(gameContext).getBounty();
         for (LycheeNodeState nodeState : LycheeGameRoleKeeper.matchState(gameContext).getNodes().values()) {
@@ -29,6 +34,9 @@ class LycheeBountyService {
         }
     }
 
+    /**
+     * 记录被阻挡一次，达到阈值后可触发阻挡悬赏。
+     */
     void recordGuardBlock(GameContext gameContext, LycheeNodeState nodeState, int round,
                           LycheeRoundEvents roundEvents) {
         if (nodeState == null || nodeState.getGuard() == null || !nodeState.getGuard().isActive()) {
@@ -41,6 +49,9 @@ class LycheeBountyService {
         }
     }
 
+    /**
+     * 记录关键关隘的交战次数，达到阈值后可触发关隘作战悬赏。
+     */
     void recordKeyPassCombat(GameContext gameContext, LycheeNodeState nodeState, int round,
                              LycheeRoundEvents roundEvents) {
         if (nodeState == null || !"KEY_PASS".equals(nodeState.getNodeType())) {
@@ -54,6 +65,11 @@ class LycheeBountyService {
         }
     }
 
+    /**
+     * 玩家经过争夺点到达时尝试领取悬赏。
+     *
+     * 以队伍对抗总分为比较基础，胜者得分，随后立即同步明细。
+     */
     void claimBountyReward(GameContext gameContext, LycheeTeamState state, LycheeNodeState nodeState,
                            int round, LycheeRoundEvents roundEvents) {
         LycheeBountyState bounty = LycheeGameRoleKeeper.matchState(gameContext).getBounties()
@@ -85,9 +101,11 @@ class LycheeBountyService {
                 .put("bountyScore", state.getBountyScore());
     }
 
+    /**
+     * 创建悬赏实体：校验据点有活动守卫且无进行中的可领取悬赏且未处于冷却期。
+     */
     private void createBounty(GameContext gameContext, LycheeNodeState nodeState, String reason, int round,
                               LycheeRoundEvents roundEvents) {
-        // 同一节点同时最多一个激活悬赏；冷却时间用于避免反复刷同一处设卡。
         LycheeGuardState guard = nodeState.getGuard();
         if (guard == null || !guard.isActive()
                 || hasActiveBounty(gameContext, nodeState.getNodeId())
@@ -122,12 +140,18 @@ class LycheeBountyService {
                 .put("rewardScore", bounty.getRewardScore());
     }
 
+    /**
+     * 指定节点当前是否已有未完成悬赏。
+     */
     private boolean hasActiveBounty(GameContext gameContext, String nodeId) {
         return LycheeGameRoleKeeper.matchState(gameContext).getBounties()
                 .stream()
                 .anyMatch(bounty -> bounty.isActive() && Objects.equals(bounty.getNodeId(), nodeId));
     }
 
+    /**
+     * 指定节点是否处于悬赏冷却状态。
+     */
     private boolean isBountyCoolingDown(GameContext gameContext, String nodeId, int round) {
         return LycheeGameRoleKeeper.matchState(gameContext).getBounties()
                 .stream()
@@ -135,10 +159,18 @@ class LycheeBountyService {
                 .anyMatch(bounty -> round <= bounty.getCooldownUntilRound());
     }
 
+    /**
+     * 按节点类型映射悬赏大类（关键关隘或普通）用于查分配置。
+     */
     private String bountyType(LycheeNodeState nodeState) {
         return "KEY_PASS".equals(nodeState.getNodeType()) ? "KEY_BOUNTY" : "NORMAL_BOUNTY";
     }
 
+    /**
+     * 返回一个可用于胜负比较的分数基准。
+     *
+     * 未交付时用任务+悬赏-罚分，交付后直接用总分，避免中间过程波动误判。
+     */
     private int bountyComparableScore(LycheeTeamState state) {
         if (state == null) {
             return 0;
@@ -149,6 +181,9 @@ class LycheeBountyService {
         return Math.max(0, state.getTaskScore() + state.getBountyScore() - state.getPenaltyScore());
     }
 
+    /**
+     * 按阵营ID查队伍状态（用于悬赏争夺中的对手判定）。
+     */
     private Optional<LycheeTeamState> findTeamByCamp(GameContext gameContext, String teamId) {
         return LycheeGameRoleKeeper.getTeamStates(gameContext)
                 .stream()
@@ -156,6 +191,9 @@ class LycheeBountyService {
                 .findFirst();
     }
 
+    /**
+     * 悬赏奖励结算成功后，若玩家已交付则重算明细总分。
+     */
     private void applyBountyToScoreDetail(GameContext gameContext, LycheeTeamState state) {
         LycheeScoreDetail scoreDetail = state.getScoreDetail();
         if (scoreDetail == null) {
@@ -168,11 +206,15 @@ class LycheeBountyService {
         state.setTotalScore(scoreDetail.getTotal());
     }
 
+    /**
+     * 按计分规则对悬赏分做上限保护，防止单点溢出。
+     */
     private int cappedBountyScore(GameContext gameContext, LycheeTeamState state) {
         int cap = Math.max(0, LycheeGameRoleKeeper.ruleSet(gameContext).getScoring().getBountyScoreCap());
         return Math.min(cap, Math.max(0, state.getBountyScore()));
     }
 
+    /** 添加事件。 */
     private LycheeReplayEvent addEvent(LycheeRoundEvents roundEvents, int round, String type) {
         LycheeReplayEvent event = LycheeReplayEvent.of(round, type, roundEvents.getEvents().size() + 1);
         roundEvents.getEvents().add(event);

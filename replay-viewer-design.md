@@ -11,7 +11,7 @@ Replay Viewer 用于根据地图 JSON 文件和服务端生成的 reply 文件�
 初版使用流程：
 
 1. 打开 Replay Viewer 页面。
-2. 选择 reply 文件，例如 `reply.txt` 或 `reply_full_coverage_unity_v2.txt`。
+2. 选择 reply 文件，例如服务端生成的 `reply.txt`。
 3. 页面从 reply 的 `start` 帧还原地图，并显示比赛基本信息、总帧数和双方队伍。
 4. 如果 reply 的 `start` 帧地图信息不完整，可以再选择外部地图 JSON 作为可选补全。
 5. 用户通过播放器控制条播放、暂停、倍速、前进、后退、拖动时间轴或点击事件跳转。
@@ -19,6 +19,7 @@ Replay Viewer 用于根据地图 JSON 文件和服务端生成的 reply 文件�
 后续增强：
 
 - 服务端启动后提供 `/replay-viewer` 静态页面，并默认加载最近一场 `reply.txt`。
+- 实时模式通过轮询一个可访问的 reply JSONL URL 追帧，不直接监听本地文件系统，也不连接 TCP 参赛协议。
 - 比赛结束后导出单文件 HTML，把地图、reply 和 Viewer 打包到一个文件里，便于离线分享。
 
 ## 3. 输入文件
@@ -106,6 +107,13 @@ ReplayIndexer
   - contestId -> contest timeline
         |
         v
+EventPresentation
+  - message -> category/mood/title/detail
+  - message -> callout/intensity
+  - 当前帧关键事件
+  - 时间轴关键帧
+        |
+        v
 PlaybackStore
   - currentFrameIndex
   - playing
@@ -115,6 +123,7 @@ PlaybackStore
         |
         v
 UI Views
+  - Broadcast Scoreboard
   - Map View
   - Team Status Panel
   - Event Panel
@@ -149,6 +158,25 @@ UI Views
 
 地图实现建议使用 Canvas 或 SVG。初版地图节点数量较少，SVG 开发效率更高，便于 hover、click 和 tooltip；如果后续地图变大或需要大量动画，再切到 Canvas。
 
+当前实现采用 SVG + CSS 的“事件导演层”：
+
+- 节点类型、红蓝车队、资源、设卡、窗口、任务、悬赏、小分队和天气标记由 SVG/CSS 生成，不依赖外部图片。
+- 当前帧关键事件会生成中央转播镜头，例如窗口出牌、资源领取、验关、急策、交付、异常动作。
+- 事件 payload 或 contestId 能关联到节点时，地图节点会出现脉冲高亮。
+- 红蓝车队按 `position`、`routeEdgeId + edgeProgressPermille/progress/moveProgress` 或 `currentNodeId` 定位。
+- 路线使用 SVG 流光层表达行军方向和比赛节奏，活跃路线优先高亮。
+
+### 5.1.1 赛事比分牌
+
+顶部赛事比分牌是观赛主 HUD，展示：
+
+- 红蓝总分、队名、鲜度、当前节点和状态。
+- 当前 round、比赛 phase、领先方和分差。
+- 当前帧最重要事件的解说式 callout。
+- 全局播放进度条。
+
+比分牌只读取 reply 当前帧，不重新计算规则。`EventPresentation` 为比分牌提供 `callout` 和 `intensity`，高强度事件会触发更明显的视觉反馈。
+
 ### 5.2 左侧状态面板
 
 左侧面板展示双方核心状态：
@@ -164,13 +192,18 @@ UI Views
 - 当前天气和 30 秒内 forecast。
 - 活跃 contest。
 - 当前任务、悬赏、资源争夺和设卡概况。
+- 活跃窗口的类型、目标节点、三拍进度和红蓝比分。
+- 活跃任务/悬赏的节点和奖励概况。
 
 ### 5.3 右侧事件与详情面板
 
 右侧面板分为事件流和当前帧详情：
 
-- 事件流按回合列出 `messages/events/actionResults`。
+- 战报按回合列出 `messages/events/actionResults`，但展示层使用解说式文案，不直接暴露原始事件名作为主文本。
+- 当前帧事件固定显示在“本帧反馈”，避免跳到早期帧时只看到最新历史事件。
 - 点击事件后跳转到对应帧，并在地图上高亮相关玩家、节点或 contest。
+- 事件通过统一表现层归类为行军、资源、窗口、任务、悬赏、小分队、关隘、天气、急策、交付、异常。
+- 每条事件带 `intensity`，用于驱动战报能量条、时间轴高度和地图/比分牌动效强弱。
 - 当前帧详情显示 frame source、round、phase、scores、changed fields。
 - 支持查看当前选中对象的 JSON 摘要，用于开发调试。
 
@@ -186,6 +219,8 @@ UI Views
 - 后退 10 帧 / 前进 10 帧。
 - 倍速：`0.5x`、`1x`、`2x`、`4x`、`8x`。
 - 时间轴拖动。
+- 关键帧标记：资源、窗口、任务、悬赏、小分队、关隘、急策、交付和异常事件会以彩色 marker 标在时间轴上。
+- 关键帧 marker 高度按事件强度变化，让用户能一眼看到比赛高潮位置。
 - 当前 round、当前帧、总帧数、播放时间显示。
 
 播放行为以 frame 为单位推进。`1x` 默认每秒播放 1 个 round 帧；如果 reply 中出现非 round 帧，仍按 frame 推进。这个设定和当前服务端 1 秒 Tick 语义一致，也方便人工观察。
@@ -306,6 +341,7 @@ tools/replay-viewer/
       ReplayLoader.ts
       ReplayNormalizer.ts
       ReplayIndexer.ts
+      eventPresentation.ts
       replayTypes.ts
       replayDiff.ts
     map/
@@ -313,6 +349,7 @@ tools/replay-viewer/
       mapTypes.ts
       pathGeometry.ts
     panels/
+      BroadcastScoreboard.tsx
       TeamStatusPanel.tsx
       EventPanel.tsx
       FrameInspector.tsx
@@ -335,11 +372,12 @@ tools/replay-viewer/
 - `round -> frameIndex` 索引正确。
 - `eventId -> frameIndex` 索引正确。
 - routePath 插值位置正确。
+- 事件表现层能正确归类窗口、交付、急策、异常和关键帧，并生成 callout/intensity。
 - step/seek/speed 的播放状态变化正确。
 
 集成测试：
 
-- 使用 `ui_map_config_unity_full_coverage_v2.json` 和 `reply_full_coverage_unity_v2.txt` 加载成功。
+- 使用 `tools/replay-viewer/public/reply.txt` 加载成功。
 - 第一帧显示 start 信息。
 - 中间 round 能正确显示玩家、节点、天气、事件、比分。
 - 拖动时间轴后地图和左右面板同步更新。
@@ -366,7 +404,10 @@ tools/replay-viewer/
 
 - 事件点击跳转。
 - 当前帧 diff 摘要。
-- 资源、设卡、天气、contest 覆盖层。
+- 资源、设卡、天气、contest、任务、悬赏、小分队和策略支路覆盖层。
+- 事件导演层：战况浮层、本帧反馈、节点脉冲高亮、时间轴关键帧。
+- 赛事转播层：比分牌、解说式 callout、事件强度、路线流光、中央镜头。
+- Live URL 轮询模式，每秒拉取一次 reply JSONL，支持跟随最新帧和停在当前帧检查。
 - 选中玩家、节点、事件后的详情面板。
 
 ### Phase 3：服务端集成

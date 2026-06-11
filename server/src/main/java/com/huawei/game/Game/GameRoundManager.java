@@ -5,15 +5,11 @@ import com.huawei.game.model.GameActions;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.Collectors;
 
 /**
  * @FileName GameRoundManager
@@ -27,26 +23,16 @@ public class GameRoundManager {
     // <round,<playerId,GameActions>>
     private final Map<Integer, Map<Integer, GameActions>> playerGameActions = new HashMap<>();
 
+    /** 上一回合号。 */
     private final AtomicInteger previousRound = new AtomicInteger(0);
 
+    /** 回合号。 */
     private final AtomicInteger round = new AtomicInteger(1);
-
-    private Map<Integer, Map<Integer, GameActions>> delayActions = new HashMap<>();
-
-    /**
-     * 记录每回合客户端是否响应
-     */
-    private Map<Integer, List<Integer>> clientRoundActionInfos = new HashMap<>();
 
     /**
      * 记录每一回合inquire时间戳
      */
     private final Map<Integer, Long> roundTimeStampRecord = new HashMap<>();
-
-    /**
-     * 记录每个客户端超时回合
-     */
-    private final Map<Integer, Set<Integer>> timeoutRoundCounter = new HashMap<>();
 
     /**
      * 检查当前回合是否所有玩家都已经采取了行动
@@ -87,27 +73,6 @@ public class GameRoundManager {
             roleActions.addAll(gameActions.getActions());
         }
 
-        if (delayActions.containsKey(round)) {
-            Map<Integer, GameActions> integerGameActionsMap = delayActions.get(round);
-            if (integerGameActionsMap.containsKey(playerId)) {
-                gameActionsMap.get(playerId).getActions().addAll(integerGameActionsMap.get(playerId).getActions());
-            }
-        }
-    }
-
-    public void appendDelayActions(GameActions gameActions, int round) {
-        int playerId = gameActions.getPlayerId();
-        if (!delayActions.containsKey(round)) {
-            delayActions.put(round, new HashMap<>());
-        }
-
-        Map<Integer, GameActions> gameActionsMap = delayActions.get(round);
-        if (!gameActionsMap.containsKey(playerId)) {
-            gameActionsMap.put(playerId, gameActions);
-        } else {
-            List<RoleAction> roleActions = gameActionsMap.get(playerId).getActions();
-            roleActions.addAll(gameActions.getActions());
-        }
     }
 
     /**
@@ -176,38 +141,4 @@ public class GameRoundManager {
                 .getRoundMaxTimeout();
     }
 
-    /**
-     * 记录某个玩家的超时回合
-     *
-     * @param playerId 玩家ID
-     */
-    public void recordTimeout(int playerId) {
-        timeoutRoundCounter.computeIfAbsent(playerId, k -> new HashSet<>());
-        timeoutRoundCounter.get(playerId).add(getRound());
-    }
-
-    /**
-     * 获取超时回合数超过最大允许值的玩家列表
-     *
-     * @param gameConfig 游戏配置
-     * @return 超时回合数超过最大允许值的玩家ID列表
-     */
-    public List<Integer> reachMaxTimeoutRoundPlayers(GameConfig gameConfig) {
-        return timeoutRoundCounter.keySet()
-                .stream()
-                .filter(playerId -> timeoutRoundCounter.get(playerId).size() > gameConfig.getRuntimeSettings()
-                        .getMaxTimeoutRound())
-                .collect(Collectors.toList());
-    }
-
-    /**
-     * 记录客户端在某回合的动作信息
-     *
-     * @param round 回合编号
-     * @param playerId 玩家ID
-     */
-    public void recordClientActionInfo(int round, int playerId) {
-        clientRoundActionInfos.computeIfAbsent(round, k -> new ArrayList<>());
-        clientRoundActionInfos.get(round).add(playerId);
-    }
 }

@@ -6,31 +6,45 @@ import lombok.Setter;
 @Getter
 @Setter
 public class LycheeTaskState {
+    /** 皇榜任务 ID。 */
     private String taskId;
 
+    /** 任务模板 ID。 */
     private String taskTemplateId;
 
+    /** 名称。 */
     private String name;
 
+    /** 站点 ID。 */
     private String nodeId;
 
+    /** 处理类型。 */
     private String processType;
 
+    /** 处理回合数。 */
     private int processRound;
 
+    /** 任务分值。 */
     private int score;
 
+    /** 刷新回合。 */
     private int refreshRound;
 
+    /** 过期回合。 */
     private int expireRound;
 
+    /** 是否宫宴冲刺任务。 */
     private boolean rush;
 
+    /** 是否生效。 */
     private boolean active = true;
 
+    /** 是否完成。 */
     private boolean completed;
 
+    /** 是否失败。 */
     private boolean failed;
 
+    /** 归属玩家 ID。 */
     private int ownerPlayerId;
 }

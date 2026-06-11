@@ -1,9 +1,5 @@
 package com.huawei.game.Game;
 
-import com.huawei.game.model.GameActions;
-
-import java.util.List;
-
 /**
  * @FileName GameRoleKeeper
  * @Description
@@ -18,23 +14,6 @@ public interface GameRoleKeeper {
      * @param gameContext 游戏上下文
      */
     void init(GameContext gameContext);
-
-    /**
-     * 游戏开始
-     *
-     * @param gameContext 游戏上下文
-     * @param gameActions 动作消息体
-     */
-    void start(GameContext gameContext, GameActions gameActions);
-
-
-    /**
-     * 询问行动计划
-     *
-     * @param gameContext 游戏上下文
-     * @return 行动计划
-     */
-    List<GameActions> inquire(GameContext gameContext);
 
     /**
      * 动作开始前

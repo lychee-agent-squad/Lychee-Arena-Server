@@ -14,20 +14,28 @@ import java.util.Map;
 @Getter
 @Setter
 public class GameStartMap {
+    /** 地图结构版本。 */
     private String schemaVersion;
 
+    /** 地图 ID。 */
     private String mapId;
 
+    /** 地图名称。 */
     private String mapName;
 
+    /** 设计版本。 */
     private String designVersion;
 
+    /** 地图配置文件名。 */
     private String mapConfigFile;
 
+    /** 消息载荷。 */
     private String data;
 
+    /** 地图 X 轴宽度。 */
     private int maxX;
 
+    /** 地图 Y 轴高度。 */
     private int maxY;
 
     /**

@@ -51,10 +51,11 @@ export function pointForPlayer(
   }
 
   const routeKey = player.routePathId || player.routeEdgeId;
-  if (routeKey && typeof player.moveProgress === "number") {
+  const routeProgress = progressForPlayer(player);
+  if (routeKey && typeof routeProgress === "number") {
     const route = routePaths.get(routeKey);
     if (route) {
-      return interpolateRoutePoint(route, player.moveProgress);
+      return interpolateRoutePoint(route, routeProgress);
     }
   }
 
@@ -62,5 +63,18 @@ export function pointForPlayer(
     return nodePoints.get(player.currentNodeId);
   }
 
+  return undefined;
+}
+
+function progressForPlayer(player: ReplayPlayer): number | undefined {
+  if (typeof player.edgeProgressPermille === "number") {
+    return player.edgeProgressPermille / 1000;
+  }
+  if (typeof player.progress === "number") {
+    return player.progress;
+  }
+  if (typeof player.moveProgress === "number") {
+    return player.moveProgress;
+  }
   return undefined;
 }

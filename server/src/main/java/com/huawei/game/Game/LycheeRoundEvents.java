@@ -10,8 +10,10 @@ import java.util.List;
  */
 @Getter
 public class LycheeRoundEvents {
+    /** 事件列表。 */
     private final List<LycheeReplayEvent> events = new ArrayList<>();
 
+    /** 处理增加逻辑。 */
     public void add(LycheeReplayEvent event) {
         events.add(event);
     }

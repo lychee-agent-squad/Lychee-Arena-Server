@@ -22,12 +22,18 @@ import java.util.stream.Collectors;
 class LycheeWindowContestService {
     private static final int WINDOW_DRAW_REST_ROUND = 3;
 
+    /** 执行器。 */
     private final LycheeGameRoleKeeper keeper;
+    /** 皇榜任务服务。 */
     private final LycheeTaskService taskService;
+    /** 关隘设卡服务。 */
     private final LycheeGuardService guardService;
+    /** 悬赏服务。 */
     private final LycheeBountyService bountyService;
+    /** 天气与新鲜度服务。 */
     private final LycheeWeatherFreshnessService weatherFreshnessService;
 
+    /** 创建对象实例。 */
     LycheeWindowContestService(LycheeGameRoleKeeper keeper,
                                LycheeTaskService taskService,
                                LycheeGuardService guardService,
@@ -40,6 +46,7 @@ class LycheeWindowContestService {
         this.weatherFreshnessService = weatherFreshnessService;
     }
 
+    // 创建资源争夺窗口：同资源同点且多人时进入争夺。
     Set<Integer> createResourceContests(GameContext gameContext, Map<Integer, GameActions> actionMap,
                                         int round, LycheeRoundEvents roundEvents) {
         Map<String, List<GameActions>> claims = new LinkedHashMap<>();
@@ -94,6 +101,7 @@ class LycheeWindowContestService {
         return contestedPlayers;
     }
 
+    // 创建任务争夺窗口：任务有效且可窗口时才进入。
     Set<Integer> createTaskContests(GameContext gameContext, Map<Integer, GameActions> actionMap,
                                     int round, LycheeRoundEvents roundEvents) {
         Map<String, List<GameActions>> taskClaims = new LinkedHashMap<>();
@@ -137,6 +145,7 @@ class LycheeWindowContestService {
         return contestedPlayers;
     }
 
+    // 创建障碍争夺窗口：同一障碍点多人清障才开窗。
     Set<Integer> createObstacleContests(GameContext gameContext, Map<Integer, GameActions> actionMap,
                                         int round, LycheeRoundEvents roundEvents) {
         Map<String, List<GameActions>> clears = new LinkedHashMap<>();
@@ -174,6 +183,7 @@ class LycheeWindowContestService {
         return contestedPlayers;
     }
 
+    // 创建验宫争夺窗口：未验宫队伍在宫门点重复行动会触发。
     Set<Integer> createGateContests(GameContext gameContext, Map<Integer, GameActions> actionMap,
                                     int round, LycheeRoundEvents roundEvents) {
         Map<String, List<GameActions>> verifies = new LinkedHashMap<>();
@@ -211,6 +221,7 @@ class LycheeWindowContestService {
         return contestedPlayers;
     }
 
+    // 创建码头/处理站争夺窗口：处理动作在可争夺节点时才参与。
     Set<Integer> createDockContests(GameContext gameContext, Map<Integer, GameActions> actionMap,
                                     int round, LycheeRoundEvents roundEvents) {
         Map<String, List<GameActions>> boards = new LinkedHashMap<>();
@@ -252,6 +263,7 @@ class LycheeWindowContestService {
         return contestedPlayers;
     }
 
+    // 创建强行通过窗口：只有被敌军据点封锁、且不重复冲突者可进入。
     Set<Integer> createPassContests(GameContext gameContext, Map<Integer, GameActions> actionMap,
                                     int round, LycheeRoundEvents roundEvents) {
         Set<Integer> contestedPlayers = new HashSet<>();
@@ -290,6 +302,7 @@ class LycheeWindowContestService {
         return contestedPlayers;
     }
 
+    // 逐轮结算窗口卡：到截止回合公开出牌/放弃，累计分数与加成。
     void resolveWindowCards(GameContext gameContext, Map<Integer, GameActions> actionMap, int round,
                             LycheeRoundEvents roundEvents) {
         // 严格三拍窗口：到 deadline 才揭示本拍，未出牌或成本不足都按 ABSTAIN。
@@ -332,11 +345,13 @@ class LycheeWindowContestService {
         }
     }
 
+    // 窗口争夺收尾：先判胜/平，再按类型分发胜负后果与事件。
     void finishContest(GameContext gameContext, LycheeContestState contest, LycheeTeamState red,
                        LycheeTeamState blue, int round, LycheeRoundEvents roundEvents) {
         finishContest(gameContext, contest, red, blue, round, roundEvents, null);
     }
 
+    // 带指定胜者的窗口收尾分支，兼容退役中止时直接覆写赢家。
     void finishContest(GameContext gameContext, LycheeContestState contest, LycheeTeamState red,
                        LycheeTeamState blue, int round, LycheeRoundEvents roundEvents,
                        String forcedWinnerTeamId) {
@@ -473,6 +488,7 @@ class LycheeWindowContestService {
         keeper.queueProcess(state, "RESTING", state.getCurrentNodeId(), WINDOW_DRAW_REST_ROUND);
     }
 
+    // 校验资源争夺目标：必须在当前点、可窗口且有对应库存。
     private String validResourceClaimTarget(GameContext gameContext, LycheeTeamState state, RoleAction action) {
         if (state == null || action == null || action.getResourceType() == null) {
             return null;
@@ -488,6 +504,7 @@ class LycheeWindowContestService {
         return targetNodeId;
     }
 
+    // 校验障碍争夺目标：支持当前点或单跳相邻点并确保节点仍有障碍。
     private String validObstacleClearTarget(GameContext gameContext, LycheeTeamState state, RoleAction action) {
         if (state == null || action == null) {
             return null;
@@ -508,10 +525,12 @@ class LycheeWindowContestService {
         return targetNodeId;
     }
 
+    // 只把 PROCESS 与 dock 视为处理类动作参与窗口。
     private boolean isProcessAction(ActionType actionType) {
         return actionType == ActionType.PROCESS || actionType == ActionType.dock;
     }
 
+    // 处理动作的争夺目标标准化：默认当前点，且不允许偏移。
     private String processTargetNodeId(GameContext gameContext, LycheeTeamState state, RoleAction action) {
         if (state == null) {
             return null;
@@ -526,6 +545,7 @@ class LycheeWindowContestService {
         return targetNodeId;
     }
 
+    // 判断处理点是否允许进入码头窗口，支持全局默认BOARD兜底。
     private boolean isDockWindowProcessType(GameContext gameContext, String processType) {
         List<String> configuredTypes = LycheeGameRoleKeeper.ruleSet(gameContext).getWindow().getDockProcessTypes();
         if (configuredTypes.isEmpty()) {
@@ -534,6 +554,7 @@ class LycheeWindowContestService {
         return configuredTypes.contains(processType);
     }
 
+    // 验宫窗口目标规范化：默认当前点且必须为宫门类型。
     private String gateTargetNodeId(GameContext gameContext, LycheeTeamState state, RoleAction action) {
         if (state == null) {
             return null;
@@ -551,6 +572,7 @@ class LycheeWindowContestService {
                 .orElse(null);
     }
 
+    // 统一构造窗口争夺实体，初始化轮次和截止回合。
     private LycheeContestState createContest(GameContext gameContext, int round, String contestType,
                                              String targetNodeId, String resourceType) {
         LycheeMatchState matchState = LycheeGameRoleKeeper.matchState(gameContext);
@@ -566,12 +588,14 @@ class LycheeWindowContestService {
         return contest;
     }
 
+    // 节点是否可争夺：默认开启，规则可配置禁用。
     private boolean canWindowAt(GameContext gameContext, String nodeId) {
         return Optional.ofNullable(LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(nodeId))
                 .map(LycheeNodeState::isCanWindow)
                 .orElse(true);
     }
 
+    // 将玩家按阵营挂入红蓝槽位。
     private boolean canStartWindowAction(LycheeTeamState state) {
         return state != null
                 && !state.isDelivered()
@@ -592,12 +616,14 @@ class LycheeWindowContestService {
         }
     }
 
+    // 按阵营查队伍，供PASS争夺推断对手。
     private Optional<LycheeTeamState> findTeamByCamp(GameContext gameContext, String teamId) {
         return LycheeGameRoleKeeper.getTeamStates(gameContext).stream()
                 .filter(state -> Objects.equals(state.getCamp().name(), teamId))
                 .findFirst();
     }
 
+    // 窗口出牌若绑定诡计，读取额外加分且写入事件。
     private int consumeBreakOrderWindowPointBonus(GameContext gameContext, LycheeTeamState state, GameActions actions,
                                                   LycheeContestState contest, String card,
                                                   LycheeRoundEvents roundEvents, int round) {
@@ -620,10 +646,12 @@ class LycheeWindowContestService {
         return bonus;
     }
 
+    // 判断窗口是否带了 WINDOW_CARD 动作（用于是否可扣诡计和出牌校验）。
     private boolean hasWindowCardAction(GameActions actions, LycheeContestState contest) {
         return windowCardAction(actions, contest).isPresent();
     }
 
+    // 取窗口卡动作：窗口回合只允许绑定到同一争夺实例。
     private Optional<RoleAction> windowCardAction(GameActions actions, LycheeContestState contest) {
         if (actions == null || actions.getActions() == null) {
             return Optional.empty();
@@ -635,6 +663,7 @@ class LycheeWindowContestService {
                 .findFirst();
     }
 
+    // 消费窗口卡资源并计算支出：冲突或非法卡按弃权处理。
     private String consumeWindowCard(GameContext gameContext, LycheeTeamState state, GameActions actions,
                                      LycheeContestState contest, LycheeRoundEvents roundEvents, int round) {
         if (state == null) {
@@ -663,6 +692,7 @@ class LycheeWindowContestService {
         return card;
     }
 
+    // 校验窗口卡是否在配置内；ABSTAIN始终合法。
     private boolean isKnownWindowCard(GameContext gameContext, String card) {
         if ("ABSTAIN".equals(card)) {
             return true;
@@ -670,6 +700,7 @@ class LycheeWindowContestService {
         return LycheeGameRoleKeeper.ruleSet(gameContext).getWindow().getBeats().containsKey(card);
     }
 
+    // 按卡片类型扣费：兵丁令、强行、烟碟、仙功三类分支。
     private int payCardCost(GameContext gameContext, LycheeTeamState state, String card) {
         if ("ABSTAIN".equals(card)) {
             return 0;
@@ -719,6 +750,7 @@ class LycheeWindowContestService {
         return -1;
     }
 
+    // 统计窗口出牌真实花费，用于DRAW判负和后续计分规则。
     private void recordWindowCost(LycheeContestState contest, LycheeTeamState state, int costCount) {
         if (costCount <= 0 || state == null) {
             return;
@@ -730,6 +762,7 @@ class LycheeWindowContestService {
         }
     }
 
+    // 红蓝出牌关系对照：按胜负规则表决定该轮胜负。
     private String cardWinner(GameContext gameContext, String redCard, String blueCard) {
         if (Objects.equals(redCard, blueCard)) {
             return "DRAW";
@@ -744,6 +777,7 @@ class LycheeWindowContestService {
         return "DRAW";
     }
 
+    // 只有双方都有效消耗时才算有效交火，触发悬赏与额外打点事件。
     private void recordEffectiveWindowSignals(GameContext gameContext, LycheeContestState contest, int round,
                                               LycheeRoundEvents roundEvents) {
         if (contest.getRedCostCount() <= 0 || contest.getBlueCostCount() <= 0) {
@@ -769,6 +803,7 @@ class LycheeWindowContestService {
         }
     }
 
+    // 窗口平局规则：鲜度优先，再看好果，最后比窗口出牌成本。
     private String tieBreak(LycheeContestState contest, LycheeTeamState red, LycheeTeamState blue) {
         if (red == null) {
             return "BLUE";
@@ -789,6 +824,7 @@ class LycheeWindowContestService {
         return "DRAW";
     }
 
+    // 按 winnerTeamId 映射具体队伍实体，供后续结算读取。
     private LycheeTeamState contestWinnerState(LycheeContestState contest, LycheeTeamState red, LycheeTeamState blue) {
         if ("RED".equals(contest.getWinnerTeamId())) {
             return red;
@@ -799,6 +835,7 @@ class LycheeWindowContestService {
         return null;
     }
 
+    // 取动作列表第一项，调用端已保证有序与合法性。
     private RoleAction firstAction(GameActions gameActions) {
         if (gameActions == null || gameActions.getActions() == null || gameActions.getActions().isEmpty()) {
             return null;
@@ -806,6 +843,7 @@ class LycheeWindowContestService {
         return gameActions.getActions().get(0);
     }
 
+    // 统一构造回放事件序号，保持顺序稳定。
     private LycheeReplayEvent addEvent(LycheeRoundEvents roundEvents, int round, String type) {
         LycheeReplayEvent event = LycheeReplayEvent.of(round, type, roundEvents.getEvents().size() + 1);
         roundEvents.add(event);

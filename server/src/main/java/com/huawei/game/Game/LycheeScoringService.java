@@ -16,6 +16,12 @@ import java.util.Optional;
  */
 class LycheeScoringService {
 
+    /**
+     * 处理交付后违规动作的罚分统计。
+     *
+     * @param actions 当前玩家本回合提交的所有动作
+     * @param round 当前回合
+     */
     void applyPostDeliverPenalty(GameContext gameContext, LycheeTeamState state, GameActions actions,
                                  int round, LycheeRoundEvents roundEvents) {
         if (actions == null || actions.getActions() == null || actions.getActions().isEmpty()) {
@@ -48,6 +54,14 @@ class LycheeScoringService {
                 .put("penaltyScore", state.getPenaltyScore());
     }
 
+    /**
+     * 计算交付后最终得分。
+     *
+     * 使用规则集中的计分参数，按交付、果量、鲜度、时间、任务、悬赏和罚分生成明细，
+     * 并同步更新队伍总分与明细快照。
+     *
+     * @param round 当前回合
+     */
     void calculateScore(GameContext gameContext, LycheeTeamState state, int round) {
         // 分数明细保持可解释：交付、果量、鲜度、时间、任务、悬赏、罚分分别记录。
         int durationRound = Optional.ofNullable(gameContext.getBean(GameConfig.class).orElse(null))
@@ -77,6 +91,11 @@ class LycheeScoringService {
         state.setTotalScore(scoreDetail.getTotal());
     }
 
+    /**
+     * 处理通用非法动作罚分。
+     *
+     * 先累计非法次数，再根据免罚次数过滤后按每次罚分叠加，并同步到统一罚分。
+     */
     void applyIllegalPenalty(GameContext gameContext, LycheeTeamState state) {
         state.setIllegalActionCount(state.getIllegalActionCount() + 1);
         LycheeRuleSet.PenaltyRules penalty = LycheeGameRoleKeeper.ruleSet(gameContext).getPenalty();
@@ -90,10 +109,16 @@ class LycheeScoringService {
         }
     }
 
+    /**
+     * 统一刷新最终 penaltyScore（非法罚分 + 交付后罚分）。
+     */
     private void refreshPenaltyScore(LycheeTeamState state) {
         state.setPenaltyScore(state.getIllegalPenaltyScore() + state.getPostDeliverPenaltyScore());
     }
 
+    /**
+     * 将罚分同步回得分明细，并重新计算可见总分。
+     */
     private void applyPenaltyToScoreDetail(LycheeTeamState state) {
         LycheeScoreDetail scoreDetail = state.getScoreDetail();
         if (scoreDetail == null) {
@@ -106,16 +131,23 @@ class LycheeScoringService {
         state.setTotalScore(scoreDetail.getTotal());
     }
 
+    /**
+     * 计算任务得分并按任务积分上限截断，避免超额计入总分。
+     */
     private int cappedTaskScore(GameContext gameContext, LycheeTeamState state) {
         int cap = Math.max(0, LycheeGameRoleKeeper.ruleSet(gameContext).getScoring().getTaskScoreCap());
         return Math.min(cap, Math.max(0, state.getTaskScore()));
     }
 
+    /**
+     * 计算悬赏得分并按悬赏积分上限截断，避免超额计入总分。
+     */
     private int cappedBountyScore(GameContext gameContext, LycheeTeamState state) {
         int cap = Math.max(0, LycheeGameRoleKeeper.ruleSet(gameContext).getScoring().getBountyScoreCap());
         return Math.min(cap, Math.max(0, state.getBountyScore()));
     }
 
+    /** 添加事件。 */
     private LycheeReplayEvent addEvent(LycheeRoundEvents roundEvents, int round, String type) {
         LycheeReplayEvent event = LycheeReplayEvent.of(round, type, roundEvents.getEvents().size() + 1);
         roundEvents.getEvents().add(event);

@@ -6,19 +6,29 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * 统一处理队伍背包和节点库存中的资源增减。
+ * 统一处理资源类型的加减与消耗校验。
  */
 class LycheeResourceService {
 
+    /**
+     * 给资源桶增加指定数量资源。
+     */
     static void incrementResource(Map<String, Integer> resources, String resourceType, int amount) {
         resources.put(resourceType, resources.getOrDefault(resourceType, 0) + amount);
     }
 
+    /**
+     * 扣减资源桶中的资源，结果不低于 0，避免负数库存导致后续逻辑判断异常。
+     */
     static void decrementResource(Map<String, Integer> resources, String resourceType, int amount) {
-        // 保留 0 库存项，兼容现有回放和状态断言中“资源已耗尽但仍显示 0”的语义。
         resources.put(resourceType, Math.max(0, resources.getOrDefault(resourceType, 0) - amount));
     }
 
+    /**
+     * 根据效果类型消耗一个可用资源。
+     *
+     * 遍历玩家背包中>0的资源，命中目标效果即扣减并返回 true；否则返回 false。
+     */
     static boolean consumeResourceByEffect(GameContext gameContext, LycheeTeamState state, String effectType) {
         for (Map.Entry<String, Integer> entry : state.getResources().entrySet()) {
             if (entry.getValue() == null || entry.getValue() <= 0) {

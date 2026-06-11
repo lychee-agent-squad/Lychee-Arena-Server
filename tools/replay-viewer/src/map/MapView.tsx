@@ -1,8 +1,19 @@
 import { useMemo, useState } from "react";
+import { latestDramaticEvent, presentEvent, type PresentedEvent } from "../replay/eventPresentation";
 import type { ReplayMapConfig } from "../replay/ReplayNormalizer";
-import type { Point, ReplayContest, ReplayEdge, ReplayFrame, ReplayNode, ReplayPlayer, ReplayRoutePath } from "../replay/replayTypes";
+import type {
+  Point,
+  ReplayBounty,
+  ReplayContest,
+  ReplayEdge,
+  ReplayFrame,
+  ReplayNode,
+  ReplayPlayer,
+  ReplayRoutePath,
+  ReplayTask,
+} from "../replay/replayTypes";
 import { buildLayerTiles, codeClass, mapCodeLabel, type LayerTile } from "./mapLayers";
-import { interpolateRoutePoint, pointForPlayer } from "./pathGeometry";
+import { pointForPlayer } from "./pathGeometry";
 
 type MapViewProps = {
   frame?: ReplayFrame;
@@ -12,7 +23,7 @@ type MapViewProps = {
 };
 
 function nodeId(node: ReplayNode): string {
-  return node.nodeId ?? node.code ?? "";
+  return node.nodeId ?? String(node.code ?? "");
 }
 
 function nodePoint(node: ReplayNode): Point {
@@ -106,6 +117,105 @@ function frameContests(frame?: ReplayFrame): ReplayContest[] {
   return frame?.type === "round" ? frame.contests ?? [] : [];
 }
 
+function frameTasks(frame?: ReplayFrame): ReplayTask[] {
+  return frame?.type === "round" ? frame.tasks ?? [] : [];
+}
+
+function frameBounties(frame?: ReplayFrame): ReplayBounty[] {
+  return frame?.type === "round" ? frame.bounties ?? [] : [];
+}
+
+function frameSquadTargets(frame?: ReplayFrame): Set<string> {
+  const targets = new Set<string>();
+  if (frame?.type !== "round") {
+    return targets;
+  }
+  (frame.messages ?? frame.events ?? []).forEach((message) => {
+    if (!String(message.type ?? "").startsWith("SQUAD")) {
+      return;
+    }
+    const targetNodeId = message.payload?.targetNodeId;
+    if (targetNodeId != null) {
+      targets.add(String(targetNodeId));
+    }
+  });
+  return targets;
+}
+
+function frameMessages(frame?: ReplayFrame) {
+  return frame?.type === "round" ? frame.messages ?? frame.events ?? [] : [];
+}
+
+function highlightedNodes(frame: ReplayFrame | undefined, contests: ReplayContest[], dramaticEvent?: PresentedEvent): Set<string> {
+  const nodes = new Set<string>();
+  const contestTargetById = new Map(contests.map((contest) => [contest.contestId, contest.targetNodeId]));
+  if (dramaticEvent?.focusNodeId) {
+    nodes.add(dramaticEvent.focusNodeId);
+  }
+  if (dramaticEvent?.contestId) {
+    const contestTarget = contestTargetById.get(dramaticEvent.contestId);
+    if (contestTarget) {
+      nodes.add(contestTarget);
+    }
+  }
+  frameMessages(frame).forEach((message) => {
+    const presented = presentEvent(message);
+    if (presented.focusNodeId && presented.category !== "MOVE") {
+      nodes.add(presented.focusNodeId);
+    }
+    if (presented.contestId) {
+      const contestTarget = contestTargetById.get(presented.contestId);
+      if (contestTarget) {
+        nodes.add(contestTarget);
+      }
+    }
+  });
+  return nodes;
+}
+
+function nodeTypeGlyph(node: ReplayNode): string {
+  const type = String(node.nodeType ?? node.type ?? "").toUpperCase();
+  if (node.terminal || type.includes("FINISH")) {
+    return "宫";
+  }
+  if (node.start || type.includes("START")) {
+    return "起";
+  }
+  if (type.includes("GATE") || type.includes("PASS") || type.includes("KEY")) {
+    return "关";
+  }
+  if (type.includes("DOCK") || type.includes("WATER")) {
+    return "码";
+  }
+  if (type.includes("MOUNTAIN")) {
+    return "山";
+  }
+  if (type.includes("STATION") || type.includes("CHECKPOINT")) {
+    return "驿";
+  }
+  if (type.includes("JUNCTION")) {
+    return "岔";
+  }
+  return "点";
+}
+
+function nodeTypeClass(node: ReplayNode): string {
+  return codeClass(String(node.nodeType ?? node.type ?? "node"));
+}
+
+function playerProgress(player: ReplayPlayer): number | undefined {
+  if (typeof player.edgeProgressPermille === "number") {
+    return Math.max(0, Math.min(1, player.edgeProgressPermille / 1000));
+  }
+  if (typeof player.progress === "number") {
+    return Math.max(0, Math.min(1, player.progress));
+  }
+  if (typeof player.moveProgress === "number") {
+    return Math.max(0, Math.min(1, player.moveProgress));
+  }
+  return undefined;
+}
+
 function fallbackViewBox(nodes: ReplayNode[], mapConfig?: ReplayMapConfig) {
   const routePoints = (mapConfig?.routePaths ?? []).flatMap((route) => route.points ?? []);
   const gridPoints =
@@ -144,6 +254,10 @@ type VisibleLayers = {
   resources: boolean;
   guards: boolean;
   contests: boolean;
+  tasks: boolean;
+  bounties: boolean;
+  squads: boolean;
+  strategyRoutes: boolean;
 };
 
 const DEFAULT_LAYERS: VisibleLayers = {
@@ -153,6 +267,10 @@ const DEFAULT_LAYERS: VisibleLayers = {
   resources: true,
   guards: true,
   contests: true,
+  tasks: true,
+  bounties: true,
+  squads: true,
+  strategyRoutes: true,
 };
 
 const LAYER_LABELS: Array<[keyof VisibleLayers, string]> = [
@@ -162,7 +280,13 @@ const LAYER_LABELS: Array<[keyof VisibleLayers, string]> = [
   ["resources", "资源"],
   ["guards", "设卡"],
   ["contests", "窗口"],
+  ["tasks", "任务"],
+  ["bounties", "悬赏"],
+  ["squads", "小分队"],
+  ["strategyRoutes", "支路"],
 ];
+
+const STRATEGY_EDGE_IDS = new Set(["E18", "E19", "E20"]);
 
 export function MapView({ frame, mapConfig, selectedObject, onSelectObject }: MapViewProps) {
   const [visibleLayers, setVisibleLayers] = useState<VisibleLayers>(DEFAULT_LAYERS);
@@ -197,12 +321,35 @@ export function MapView({ frame, mapConfig, selectedObject, onSelectObject }: Ma
     return new Map(pairs);
   }, [mapConfig]);
   const players = framePlayers(frame);
+  const activeRouteIds = new Set(
+    players
+      .map((player) => player.routePathId ?? player.routeEdgeId)
+      .filter((value): value is string => typeof value === "string" && value.length > 0),
+  );
   const terrainTiles = useMemo(() => buildLayerTiles(layerData(mapConfig, "terrainData"), mapConfig?.grid), [mapConfig]);
   const objectTiles = useMemo(() => buildLayerTiles(layerData(mapConfig, "objectData"), mapConfig?.grid), [mapConfig]);
   const weatherTiles = useMemo(() => buildLayerTiles(layerData(mapConfig, "weatherRegionData"), mapConfig?.grid), [mapConfig]);
   const activeWeather = activeWeatherLabels(frame);
+  const messages = frameMessages(frame);
+  const dramaticEvent = latestDramaticEvent(messages);
   const contests = frameContests(frame);
-  const contestTargets = new Set(contests.map((contest) => contest.targetNodeId).filter(Boolean));
+  const hotNodeIds = highlightedNodes(frame, contests, dramaticEvent);
+  const tasks = frameTasks(frame);
+  const bounties = frameBounties(frame);
+  const squadTargets = frameSquadTargets(frame);
+  const contestTargets = new Set(contests.map((contest) => contest.targetNodeId).filter((value): value is string => Boolean(value)));
+  const taskTargets = new Map<string, ReplayTask[]>();
+  tasks.forEach((task) => {
+    if (task.nodeId) {
+      taskTargets.set(task.nodeId, [...(taskTargets.get(task.nodeId) ?? []), task]);
+    }
+  });
+  const bountyTargets = new Map<string, ReplayBounty[]>();
+  bounties.forEach((bounty) => {
+    if (bounty.nodeId) {
+      bountyTargets.set(bounty.nodeId, [...(bountyTargets.get(bounty.nodeId) ?? []), bounty]);
+    }
+  });
   const viewBox = fallbackViewBox(nodes, mapConfig);
   const baseSize = Math.min(viewBox.width, viewBox.height);
   const nodeRadius = Math.max(1.8, baseSize * 0.035);
@@ -241,6 +388,7 @@ export function MapView({ frame, mapConfig, selectedObject, onSelectObject }: Ma
         </div>
       </div>
 
+      <div className={`map-stage intensity-${dramaticEvent?.intensity ?? 1}`}>
       <svg className="map-svg" viewBox={`${viewBox.minX} ${viewBox.minY} ${viewBox.width} ${viewBox.height}`} role="img">
         <defs>
           <pattern id="grid" width={gridSize} height={gridSize} patternUnits="userSpaceOnUse">
@@ -300,17 +448,34 @@ export function MapView({ frame, mapConfig, selectedObject, onSelectObject }: Ma
           if (points.length < 2) {
             return null;
           }
+          const edge = edgeByKey.get(routeKey(route));
+          const edgeId = String(route.edgeId ?? edge?.edgeId ?? "");
+          const strategyRoute = STRATEGY_EDGE_IDS.has(edgeId);
+          const activeRoute = activeRouteIds.has(routeKey(route)) || activeRouteIds.has(edgeId);
           return (
-            <polyline
-              className="route-line"
-              fill="none"
-              key={routeKey(route)}
-              onClick={() => onSelectObject({ type: "route", id: routeKey(route) })}
-              points={points.map((point) => `${point.x},${point.y}`).join(" ")}
-              strokeWidth={routeWidth}
-            >
-              <title>{routeTitle(route, edgeByKey.get(routeKey(route)))}</title>
-            </polyline>
+            <g className={`route-stack ${activeRoute ? "active" : ""}`} key={routeKey(route)}>
+              <polyline
+                className={`route-aura ${strategyRoute && visibleLayers.strategyRoutes ? "strategy-route" : ""}`}
+                fill="none"
+                points={points.map((point) => `${point.x},${point.y}`).join(" ")}
+                strokeWidth={routeWidth * 2.4}
+              />
+              <polyline
+                className={`route-line ${strategyRoute && visibleLayers.strategyRoutes ? "strategy-route" : ""} ${activeRoute ? "active" : ""}`}
+                fill="none"
+                onClick={() => onSelectObject({ type: "route", id: routeKey(route) })}
+                points={points.map((point) => `${point.x},${point.y}`).join(" ")}
+                strokeWidth={routeWidth}
+              >
+                <title>{routeTitle(route, edge)}</title>
+              </polyline>
+              <polyline
+                className={`route-flow ${activeRoute ? "active" : ""}`}
+                fill="none"
+                points={points.map((point) => `${point.x},${point.y}`).join(" ")}
+                strokeWidth={routeWidth * 0.42}
+              />
+            </g>
           );
         })}
 
@@ -322,21 +487,30 @@ export function MapView({ frame, mapConfig, selectedObject, onSelectObject }: Ma
           const obstacle = Boolean(node.hasObstacle || node.nodeType === "OBSTACLE" || node.type === "OBSTACLE");
           const resources = resourceCount(node);
           const contestActive = contestTargets.has(id);
+          const hot = hotNodeIds.has(id);
+          const nodeTasks = taskTargets.get(id) ?? [];
+          const nodeBounties = bountyTargets.get(id) ?? [];
+          const squadActive = squadTargets.has(id);
           return (
-            <g className="map-node" key={id} onClick={() => onSelectObject({ type: "node", id })}>
+            <g className={`map-node ${nodeTypeClass(node)} ${hot ? "hot" : ""}`} key={id} onClick={() => onSelectObject({ type: "node", id })}>
+              {hot && <circle className="node-pulse" cx={point.x} cy={point.y} r={nodeRadius * 1.5} />}
               <circle
                 className={[
                   "node-circle",
                   selected ? "selected" : "",
                   guarded ? "guarded" : "",
                   obstacle ? "obstacle" : "",
+                  hot ? "hot" : "",
                 ].join(" ")}
                 cx={point.x}
                 cy={point.y}
                 r={selected ? nodeRadius * 1.2 : nodeRadius}
                 strokeWidth={selected ? routeWidth * 1.5 : routeWidth}
               />
-              <text className="node-label" fontSize={textSize} x={point.x} y={point.y + textSize * 0.35}>
+              <text className="node-glyph" fontSize={textSize * 0.72} x={point.x} y={point.y - textSize * 0.12}>
+                {nodeTypeGlyph(node)}
+              </text>
+              <text className="node-label" fontSize={textSize * 0.72} x={point.x} y={point.y + textSize * 0.72}>
                 {id}
               </text>
               <text className="node-type-label" fontSize={textSize * 0.48} x={point.x} y={point.y + nodeRadius * 1.65}>
@@ -350,6 +524,9 @@ export function MapView({ frame, mapConfig, selectedObject, onSelectObject }: Ma
                   guarded ? `设卡 ${guardLabel(node.guard)}` : undefined,
                   node.hasObstacle ? "障碍" : undefined,
                   node.canWindow ? "可窗口" : undefined,
+                  nodeTasks.length > 0 ? `任务 ${nodeTasks.length}` : undefined,
+                  nodeBounties.length > 0 ? `悬赏 ${nodeBounties.length}` : undefined,
+                  squadActive ? "小分队事件" : undefined,
                 ]
                   .filter(Boolean)
                   .join(" · ")}
@@ -383,6 +560,30 @@ export function MapView({ frame, mapConfig, selectedObject, onSelectObject }: Ma
                   d={`M ${point.x} ${point.y - nodeRadius * 1.42} l ${nodeRadius * 0.34} ${nodeRadius * 0.34} l -${nodeRadius * 0.34} ${nodeRadius * 0.34} l -${nodeRadius * 0.34} -${nodeRadius * 0.34} Z`}
                 />
               )}
+              {visibleLayers.tasks && nodeTasks.length > 0 && (
+                <g className="task-badge" transform={`translate(${point.x - nodeRadius * 1.15}, ${point.y + nodeRadius * 1.05})`}>
+                  <rect height={nodeRadius * 0.64} rx={nodeRadius * 0.15} width={nodeRadius * 1.08} />
+                  <text fontSize={textSize * 0.42} y={textSize * 0.14}>
+                    T{nodeTasks.length}
+                  </text>
+                </g>
+              )}
+              {visibleLayers.bounties && nodeBounties.length > 0 && (
+                <g className="bounty-badge" transform={`translate(${point.x}, ${point.y + nodeRadius * 1.95})`}>
+                  <circle r={nodeRadius * 0.4} />
+                  <text fontSize={textSize * 0.42} y={textSize * 0.14}>
+                    B
+                  </text>
+                </g>
+              )}
+              {visibleLayers.squads && squadActive && (
+                <g className="squad-badge" transform={`translate(${point.x - nodeRadius * 1.1}, ${point.y - nodeRadius * 0.9})`}>
+                  <circle r={nodeRadius * 0.42} />
+                  <text fontSize={textSize * 0.42} y={textSize * 0.14}>
+                    S
+                  </text>
+                </g>
+              )}
             </g>
           );
         })}
@@ -392,9 +593,10 @@ export function MapView({ frame, mapConfig, selectedObject, onSelectObject }: Ma
           if (!point) {
             return null;
           }
-          const camp = campLabel(player.camp, player.playerId ?? `P${index + 1}`);
+          const camp = campLabel(player.camp, String(player.playerId ?? `P${index + 1}`));
           const offset = index === 0 ? -playerRadius * 0.58 : playerRadius * 0.58;
           const selected = selectedObject?.type === "player" && selectedObject.id === camp;
+          const progress = playerProgress(player);
           return (
             <g
               className={`player-marker ${camp === "BLUE" ? "blue" : "red"} ${selected ? "selected" : ""}`}
@@ -402,15 +604,32 @@ export function MapView({ frame, mapConfig, selectedObject, onSelectObject }: Ma
               onClick={() => onSelectObject({ type: "player", id: camp })}
               transform={`translate(${point.x + offset}, ${point.y + offset})`}
             >
-              <circle filter="url(#shadow)" r={selected ? playerRadius * 1.2 : playerRadius} strokeWidth={routeWidth * 0.6} />
-              <text fontSize={textSize * 0.88} y={textSize * 0.3}>
+              <circle className="player-aura" r={playerRadius * 1.72} />
+              <path
+                className="convoy-shadow"
+                d={`M ${-playerRadius * 1.05} ${playerRadius * 0.42} h ${playerRadius * 2.1} l ${playerRadius * 0.28} ${playerRadius * 0.28} h ${-playerRadius * 2.66} Z`}
+                filter="url(#shadow)"
+              />
+              <path
+                className="convoy-body"
+                d={`M ${-playerRadius} ${-playerRadius * 0.42} h ${playerRadius * 1.52} l ${playerRadius * 0.48} ${playerRadius * 0.48} v ${playerRadius * 0.44} h ${-playerRadius * 2} Z`}
+                strokeWidth={routeWidth * 0.45}
+              />
+              <path
+                className="convoy-flag"
+                d={`M ${playerRadius * 0.1} ${-playerRadius * 0.48} v ${-playerRadius * 0.85} l ${playerRadius * 0.7} ${playerRadius * 0.22} l ${-playerRadius * 0.7} ${playerRadius * 0.25} Z`}
+                strokeWidth={routeWidth * 0.24}
+              />
+              <circle className="convoy-wheel" cx={-playerRadius * 0.54} cy={playerRadius * 0.36} r={playerRadius * 0.24} />
+              <circle className="convoy-wheel" cx={playerRadius * 0.64} cy={playerRadius * 0.36} r={playerRadius * 0.24} />
+              <text fontSize={textSize * 0.68} y={textSize * 0.1}>
                 {camp === "BLUE" ? "B" : "R"}
               </text>
-              {typeof player.moveProgress === "number" && player.routeEdgeId && (
+              {typeof progress === "number" && player.routeEdgeId && (
                 <circle
                   className="progress-ring"
                   r={playerRadius * 1.55}
-                  strokeDasharray={`${Math.round(player.moveProgress * playerRadius * 9.7)} ${playerRadius * 9.7}`}
+                  strokeDasharray={`${Math.round(progress * playerRadius * 9.7)} ${playerRadius * 9.7}`}
                   strokeWidth={routeWidth * 0.45}
                 />
               )}
@@ -418,12 +637,29 @@ export function MapView({ frame, mapConfig, selectedObject, onSelectObject }: Ma
           );
         })}
       </svg>
+      {dramaticEvent && (
+        <div className={`map-event-banner map-cinematic-event ${dramaticEvent.category.toLowerCase()} ${dramaticEvent.mood} intensity-${dramaticEvent.intensity}`}>
+          <span className={`event-glyph ${dramaticEvent.glyph}`} aria-hidden="true">
+            {dramaticEvent.glyph.slice(0, 1).toUpperCase()}
+          </span>
+          <div>
+            <strong>{dramaticEvent.title}</strong>
+            <p>{dramaticEvent.callout}</p>
+            <em>{dramaticEvent.detail}</em>
+          </div>
+        </div>
+      )}
+      </div>
       <div className="map-legend">
         <span><i className="legend-chip terrain" />地形</span>
         <span><i className="legend-chip weather" />天气区域</span>
         <span><i className="legend-chip resource" />资源数量</span>
         <span><i className="legend-chip guard" />设卡</span>
         <span><i className="legend-chip window" />窗口</span>
+        <span><i className="legend-chip task" />任务</span>
+        <span><i className="legend-chip bounty" />悬赏</span>
+        <span><i className="legend-chip squad" />小分队</span>
+        <span><i className="legend-chip strategy" />E18/E19/E20</span>
       </div>
     </section>
   );

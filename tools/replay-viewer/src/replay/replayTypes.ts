@@ -1,4 +1,4 @@
-export type Camp = "RED" | "BLUE" | string;
+export type Camp = "RED" | "BLUE" | 0 | 1 | string | number;
 
 export type Point = {
   x: number;
@@ -15,7 +15,8 @@ export type ReplayMessage = {
 };
 
 export type ReplayPlayer = {
-  playerId?: string;
+  playerId?: string | number;
+  id?: string | number;
   teamId?: string;
   camp?: Camp;
   name?: string;
@@ -26,6 +27,10 @@ export type ReplayPlayer = {
   routeEdgeId?: string;
   position?: Point;
   moveProgress?: number;
+  progress?: number;
+  edgeProgressPermille?: number;
+  edgeProgressMs?: number;
+  edgeTotalMs?: number;
   freshness?: number;
   goodFruit?: number;
   frozenGoodFruit?: number;
@@ -35,14 +40,24 @@ export type ReplayPlayer = {
   online?: boolean;
   retired?: boolean;
   score?: number;
+  totalScore?: number;
+  taskScore?: number;
+  bountyScore?: number;
+  penaltyScore?: number;
+  deliverRound?: number;
+  breakOrderReady?: boolean;
+  scoreDetail?: Record<string, number> | Record<string, unknown>;
+  squadAvailable?: number;
+  squadInFlight?: number;
   resources?: Record<string, number>;
   buffs?: unknown[];
+  buff?: string;
   [key: string]: unknown;
 };
 
 export type ReplayNode = {
   nodeId?: string;
-  code?: string;
+  code?: string | number;
   name?: string;
   type?: string;
   nodeType?: string;
@@ -77,11 +92,67 @@ export type ReplayContest = {
   contestId?: string;
   contestType?: string;
   targetNodeId?: string;
+  resourceType?: string;
+  taskId?: string;
   roundIndex?: number;
   totalRounds?: number;
   redPoint?: number;
   bluePoint?: number;
+  redCostCount?: number;
+  blueCostCount?: number;
   deadlineRound?: number;
+  resolved?: boolean;
+  winnerTeamId?: string;
+  cards?: Record<string, string>;
+  [key: string]: unknown;
+};
+
+export type ReplayTask = {
+  taskId?: string;
+  taskTemplateId?: string;
+  name?: string;
+  nodeId?: string;
+  processType?: string;
+  processRound?: number;
+  score?: number;
+  refreshRound?: number;
+  expireRound?: number;
+  rush?: boolean;
+  active?: boolean;
+  completed?: boolean;
+  failed?: boolean;
+  ownerPlayerId?: number;
+  [key: string]: unknown;
+};
+
+export type ReplayBounty = {
+  bountyId?: string;
+  bountyType?: string;
+  nodeId?: string;
+  ownerTeamId?: string;
+  triggerReason?: string;
+  triggerRound?: number;
+  cooldownUntilRound?: number;
+  rewardScore?: number;
+  rewardResourceType?: string;
+  active?: boolean;
+  completed?: boolean;
+  winnerPlayerId?: number;
+  [key: string]: unknown;
+};
+
+export type ReplayWeatherEvent = {
+  weatherId?: string;
+  type?: string;
+  region?: string;
+  startRound?: number;
+  endRound?: number;
+  forecastRound?: number;
+  durationRound?: number;
+  remainRound?: number;
+  freshnessMultiplier?: number;
+  routeCostMultiplier?: Record<string, number>;
+  processRoundAdd?: Record<string, number>;
   [key: string]: unknown;
 };
 
@@ -94,7 +165,8 @@ export type ReplayStartFrame = {
   nodes?: ReplayNode[];
   edges?: ReplayEdge[];
   routePaths?: ReplayRoutePath[];
-  weatherSchedule?: unknown[];
+  weatherSchedule?: ReplayWeatherEvent[];
+  weatherEvents?: ReplayWeatherEvent[];
   [key: string]: unknown;
 };
 
@@ -107,9 +179,13 @@ export type ReplayRoundFrame = {
   nodes?: ReplayNode[];
   messages?: ReplayMessage[];
   events?: ReplayMessage[];
-  weather?: Record<string, unknown>;
-  tasks?: unknown[];
-  bounties?: unknown[];
+  weather?: {
+    active?: ReplayWeatherEvent[];
+    forecast?: ReplayWeatherEvent[];
+    [key: string]: unknown;
+  };
+  tasks?: ReplayTask[];
+  bounties?: ReplayBounty[];
   contests?: ReplayContest[];
   scores?: Record<string, number>;
   [key: string]: unknown;
@@ -118,6 +194,9 @@ export type ReplayRoundFrame = {
 export type ReplayOverFrame = {
   type: "over";
   winner?: Camp;
+  winnerPlayerId?: string | number;
+  overRound?: number;
+  players?: ReplayPlayer[];
   [key: string]: unknown;
 };
 

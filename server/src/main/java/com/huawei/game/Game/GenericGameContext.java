@@ -22,29 +22,37 @@ import java.util.concurrent.ConcurrentHashMap;
 @Getter
 @Setter
 public class GenericGameContext implements GameContext {
+    /** 常量：地图初始化大小。 */
     private static final int MAP_INIT_SIZE = 20;
 
+    /** 常量：锁对象。 */
     private final Object LOCK_OBJECT = new Object();
 
+    /** 回合号。 */
     private int round = 0;
 
+    /** 上下文 Bean 缓存映射表。 */
     private Map<Class<?>, Map<String, Object>> beanCache = new ConcurrentHashMap<>(MAP_INIT_SIZE);
 
+    /** 创建对象实例。 */
     public GenericGameContext() {
         this.putBean(new GameBattlefield());
         this.putBean(new GameRoundManager());
     }
 
+    /** 获取当前对战地图。 */
     @Override
     public GameMap getGameMap() {
         return getRequiredBean(GameBattlefield.class).getGameMap();
     }
 
+    /** 处理清障逻辑。 */
     @Override
     public void clear() {
         beanCache.clear();
     }
 
+    /** 获取上下文 Bean。 */
     @Override
     public <T> Optional<T> getBean(Class<T> type) {
         if (type != null) {
@@ -53,6 +61,7 @@ public class GenericGameContext implements GameContext {
         return Optional.empty();
     }
 
+    /** 获取上下文 Bean。 */
     @Override
     public <T> Optional<T> getBean(Class<T> type, String name) {
         if (type == null) {
@@ -75,11 +84,13 @@ public class GenericGameContext implements GameContext {
         }
     }
 
+    /** 获取上下文 Bean，缺失时返回默认值。 */
     @Override
     public <T> T getBeanWithDefault(T defaultValue, Class<T> type, String name) {
         return getBean(type, name).orElse(defaultValue);
     }
 
+    /** 按类型获取上下文 Bean 集合。 */
     @Override
     public <T> Map<String, T> getBeansOfType(Class<T> type) {
         Map<String, T> beanMap = new HashMap<>(16);
@@ -95,6 +106,7 @@ public class GenericGameContext implements GameContext {
         return beanMap;
     }
 
+    /** 写入上下文 Bean。 */
     @Override
     public void putBean(Object bean) {
         if (bean != null) {
@@ -102,6 +114,7 @@ public class GenericGameContext implements GameContext {
         }
     }
 
+    /** 写入上下文 Bean。 */
     @Override
     public void putBean(String beanName, Object bean) {
         if (bean != null) {
@@ -121,6 +134,7 @@ public class GenericGameContext implements GameContext {
         }
     }
 
+    /** 移除Bean。 */
     @Override
     public void removeBean(String beanName, Class<?> type) {
         if (StringUtils.isNotEmpty(beanName)) {
@@ -133,6 +147,7 @@ public class GenericGameContext implements GameContext {
         }
     }
 
+    /** 将类名首字母转为小写。 */
     private static String lowerFirst(String string) {
         if (string != null) {
             return string.substring(0, 1).toLowerCase(Locale.ENGLISH) + string.substring(1);

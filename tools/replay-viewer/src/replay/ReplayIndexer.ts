@@ -9,13 +9,14 @@ export type ReplayIndex = {
   contestToFrames: Map<string, number[]>;
 };
 
-function appendUnique(map: Map<string, number[]>, key: string | undefined, frameIndex: number): void {
-  if (!key) {
+function appendUnique(map: Map<string, number[]>, key: string | number | undefined, frameIndex: number): void {
+  if (key == null || key === "") {
     return;
   }
-  const existing = map.get(key);
+  const normalizedKey = String(key);
+  const existing = map.get(normalizedKey);
   if (!existing) {
-    map.set(key, [frameIndex]);
+    map.set(normalizedKey, [frameIndex]);
     return;
   }
   if (existing[existing.length - 1] !== frameIndex) {

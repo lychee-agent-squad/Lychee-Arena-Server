@@ -9,5 +9,6 @@ import lombok.Setter;
 @Getter
 @Setter
 public class LycheeRuleConfig {
+    /** 规则集文件路径。 */
     private String ruleSetPath = "classpath:lychee-rule-set.json";
 }

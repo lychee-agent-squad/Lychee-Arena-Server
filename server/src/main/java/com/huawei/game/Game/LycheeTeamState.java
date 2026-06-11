@@ -16,109 +16,162 @@ import java.util.Set;
 @Getter
 @Setter
 public class LycheeTeamState {
+    /** 玩家 ID。 */
     private int playerId;
 
+    /** 玩家名称。 */
     private String playerName;
 
+    /** 阵营。 */
     private CampType camp = CampType.NONE;
 
+    /** 是否在线。 */
     private boolean online = true;
 
+    /** 当前状态。 */
     private String state = "IDLE";
 
+    /** 当前站点 ID。 */
     private String currentNodeId;
 
+    /** 下一站点 ID。 */
     private String nextNodeId;
 
+    /** 当前路线边 ID。 */
     private String routeEdgeId;
 
+    /** 当前路线类型。 */
     private String routeType;
 
+    /** 移动进度回合数。 */
     private int moveProgressRound;
 
+    /** 当前路线移动成本。 */
     private int currentEdgeCost;
 
+    /** 移动进度比例。 */
     private double moveProgress;
 
+    /** 路线进度千分比。 */
     private int edgeProgressPermille;
 
+    /** 路线已推进毫秒数。 */
     private int edgeProgressMs;
 
+    /** 路线总毫秒数。 */
     private int edgeTotalMs;
 
+    /** 荔枝新鲜度。 */
     private double freshness = 100.0D;
 
+    /** 好果数量。 */
     private int goodFruit = 100;
 
+    /** 坏果数量。 */
     private int badFruit;
 
+    /** 下一档新鲜度阈值。 */
     private int nextFreshnessThreshold = 90;
 
+    /** 是否完成验果。 */
     private boolean verified;
 
+    /** 是否已送达宫宴。 */
     private boolean delivered;
 
+    /** 是否已退赛。 */
     private boolean retired;
 
+    /** 送达回合。 */
     private int deliverRound;
 
+    /** 总分。 */
     private int totalScore;
 
+    /** 皇榜任务分。 */
     private int taskScore;
 
+    /** 悬赏分。 */
     private int bountyScore;
 
+    /** 得分明细。 */
     private LycheeScoreDetail scoreDetail = new LycheeScoreDetail();
 
+    /** 非法动作次数。 */
     private int illegalActionCount;
 
+    /** 非法动作扣分。 */
     private int illegalPenaltyScore;
 
+    /** 送达后等待扣分。 */
     private int postDeliverPenaltyScore;
 
+    /** 扣分。 */
     private int penaltyScore;
 
+    /** 缺失动作回合数。 */
     private int missingActionRounds;
 
+    /** 退赛回合。 */
     private int retiredRound;
 
+    /** 当前处理类型。 */
     private String currentProcessType;
 
+    /** 当前处理目标站点 ID。 */
     private String processTargetNodeId;
 
+    /** 处理剩余回合。 */
     private int processRemainingRound;
 
+    /** 处理总回合。 */
     private int processTotalRound;
 
+    /** 处理中的资源类型。 */
     private String processResourceType;
 
+    /** 处理中的皇榜任务 ID。 */
     private String processTaskId;
 
+    /** 处理中的防御值。 */
     private int processDefense;
 
+    /** 已准备强闯的关隘站点 ID。 */
     private String forcedPassReadyNodeId;
 
+    /** 上次强闯的站点 ID。 */
     private String lastForcedPassNodeId;
 
+    /** 冰鉴保护的好果数量。 */
     private int frozenGoodFruit;
 
+    /** 可用小分队数量。 */
     private int squadAvailable = 8;
 
+    /** 执行中的小分队数量。 */
     private int squadInFlight;
 
+    /** 设卡行动点。 */
     private int guardActionPoint = 4;
 
+    /** 是否已使用宫宴冲刺战术。 */
     private boolean rushTacticUsed;
 
+    /** 已使用宫宴冲刺战术次数。 */
     private int rushTacticUsedCount;
 
+    /** 是否已准备破令。 */
     private boolean breakOrderReady;
 
+    /** 是否完成冲刺追溯任务。 */
     private boolean rushRetroTaskCompleted;
 
+    /** 资源持有表。 */
     private Map<String, Integer> resources = new LinkedHashMap<>();
 
+    /** 增益状态列表。 */
     private List<LycheeBuffState> buffs = new ArrayList<>();
 
+    /** 已探路站点集合。 */
     private Set<String> scoutedNodeIds = new HashSet<>();
 }

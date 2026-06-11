@@ -29,16 +29,22 @@ import java.util.concurrent.ConcurrentHashMap;
 @Slf4j
 @ChannelHandler.Sharable
 class GameServerHandler extends SimpleChannelInboundHandler<String> {
+    /** 常量：玩家连接地址表。 */
     public static final Map<SocketAddress, Integer> PLAYER_ADDRESSES = new ConcurrentHashMap<>();
 
+    /** 常量：注册消息名称。 */
     private static final String GAME_REGISTRATION = "registration";
 
+    /** 常量：准备消息名称。 */
     private static final String GAME_READY = "ready";
 
+    /** 常量：动作消息名称。 */
     private static final String GAME_ACTION = "action";
 
+    /** 消息解码器。 */
     private final MessageDecoder messageDecoder = new MessageDecoder();
 
+    /** 处理客户端连接建立事件。 */
     @Override
     public void channelActive(ChannelHandlerContext ctx) throws Exception {
         log.info("Connected from client {}", ctx.channel().remoteAddress());
@@ -54,6 +60,7 @@ class GameServerHandler extends SimpleChannelInboundHandler<String> {
         super.channelInactive(ctx);
     }
 
+    /** 处理客户端上行消息。 */
     @Override
     protected void channelRead0(ChannelHandlerContext ctx, String msg) {
         try {
@@ -120,10 +127,12 @@ class GameServerHandler extends SimpleChannelInboundHandler<String> {
         }
     }
 
+    /** 写回错误消息。 */
     private void writeError(ChannelHandlerContext ctx, String errorCode, String message) {
         ctx.writeAndFlush(MessageUtils.format(new GameErrorMessage(GameError.of(errorCode, message))));
     }
 
+    /** 获取玩家连接地址。 */
     private SocketAddress getPlayerAddress(int playerId) {
         return PLAYER_ADDRESSES.entrySet()
                 .stream()
@@ -133,6 +142,7 @@ class GameServerHandler extends SimpleChannelInboundHandler<String> {
                 .orElse(null);
     }
 
+    /** 处理 Netty 通道异常。 */
     @Override
     public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) {
         log.error("Failed to connect cause by {}", ExceptionUtils.getStackTrace(cause));
