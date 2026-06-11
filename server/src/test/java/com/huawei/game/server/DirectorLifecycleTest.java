@@ -78,6 +78,11 @@ class DirectorLifecycleTest {
         assertThat(inquire.getString("msg_name")).isEqualTo("inquire");
         assertThat(inquire.getJSONObject("msg_data").getIntValue("round")).isEqualTo(1);
         assertThat(inquire.getJSONObject("msg_data").getJSONArray("players")).hasSize(2);
+        assertThat(inquire.getJSONObject("msg_data").getJSONArray("players")
+                .stream()
+                .map(JSONObject.class::cast)
+                .map(player -> player.getBooleanValue("online")))
+                .containsOnly(true);
     }
 
     @Test
@@ -112,7 +117,7 @@ class DirectorLifecycleTest {
     }
 
     @Test
-    void gameOverMessageWritesResultFileWhenBattlefieldWasAlreadyMarkedOver(@TempDir Path tempDir) {
+    void gameOverMessageWritesResultFileWhenBattlefieldWasAlreadyMarkedOver(@TempDir Path tempDir) throws Exception {
         System.setProperty("game.output.directory", tempDir.toString());
 
         Director director = Director.INSTANCE;
@@ -131,6 +136,11 @@ class DirectorLifecycleTest {
         director.gameOverMessage();
 
         assertThat(Files.exists(Paths.get(dataFilePath))).isTrue();
+        JSONObject result = JSON.parseObject(new String(Files.readAllBytes(Paths.get(dataFilePath)),
+                java.nio.charset.StandardCharsets.UTF_8));
+        assertThat(result.getString("matchId")).isEqualTo("match_001");
+        assertThat(result.getJSONArray("players")).hasSize(2);
+        assertThat(result.containsKey("winnerPlayerId")).isTrue();
     }
 
     @Test
@@ -164,10 +174,7 @@ class DirectorLifecycleTest {
 
     @Test
     void gameOverWritesRefereeResultFileFromGameOverData(@TempDir Path tempDir) throws Exception {
-        Path resultPath = tempDir.resolve("result.json");
-        System.setProperty("game.output.replayFilePath", tempDir.resolve("reply.txt").toString());
-        System.setProperty("game.output.debugReplayFilePath", tempDir.resolve("debug_reply.txt").toString());
-        System.setProperty("game.output.dataFilePath", resultPath.toString());
+        System.setProperty("game.output.directory", tempDir.toString());
 
         Director director = Director.INSTANCE;
         director.reset();
@@ -175,10 +182,14 @@ class DirectorLifecycleTest {
         });
         director.registerPlayer(registration(2002, "blue"), ignored -> {
         });
+        String dataFilePath = director.getGameContext()
+                .getRequiredBean(com.huawei.game.config.GameConfig.class)
+                .getOutput()
+                .getDataFilePath();
 
         director.gameOver();
 
-        JSONObject result = JSON.parseObject(new String(java.nio.file.Files.readAllBytes(resultPath),
+        JSONObject result = JSON.parseObject(new String(java.nio.file.Files.readAllBytes(Paths.get(dataFilePath)),
                 java.nio.charset.StandardCharsets.UTF_8));
         List<Integer> playerIds = result.getJSONArray("players")
                 .stream()

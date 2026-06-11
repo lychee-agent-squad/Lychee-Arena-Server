@@ -303,6 +303,7 @@ public class Director {
     public synchronized void playerReady(GameReady gameReady, Consumer<String> inquireMessageConsumer) {
         int playerId = gameReady.getPlayerId();
         gameContext.getBean(GamePlayerMetadata.class, playerId).ifPresent(metadata -> metadata.setOnline(true));
+        gameContext.getBean(LycheeTeamState.class, playerId).ifPresent(state -> state.setOnline(true));
         gameMessageConsumers.putIfAbsent(playerId, inquireMessageConsumer);
 
         GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
@@ -562,7 +563,7 @@ public class Director {
                 .stream()
                 .max(Comparator.comparingInt(GameOverPlayer::getTotalScore))
                 .ifPresent(player -> gameOver.setWinnerPlayerId(player.getPlayerId()));
-        BattleRecorder.outputResultFile(gameContext);
+        BattleRecorder.outputResultFile(gameContext, gameOver);
         replayFinish(gameOver);
         return new GameOverMessage(gameOver);
     }
