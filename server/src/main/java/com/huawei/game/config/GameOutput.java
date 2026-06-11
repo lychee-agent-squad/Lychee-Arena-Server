@@ -10,12 +10,11 @@ import lombok.Setter;
 @Getter
 @Setter
 public class GameOutput {
-    /** 正式回放文件路径。 */
-    private String replayFilePath = "./reply.txt";
+    private String directory = OutputDirectoryResolver.DEFAULT_OUTPUT_DIRECTORY;
 
-    /** 调试回放文件路径。 */
-    private String debugReplayFilePath = "./debug_reply.txt";
+    private String replayFilePath = "";
 
-    /** 结算数据文件路径。 */
-    private String dataFilePath = "./result.json";
+    private String debugReplayFilePath = "";
+
+    private String dataFilePath = "";
 }

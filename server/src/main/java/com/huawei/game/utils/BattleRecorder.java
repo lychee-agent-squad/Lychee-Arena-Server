@@ -31,9 +31,13 @@ public class BattleRecorder {
         try {
             String dataFilePath = gameContext.getBean(GameConfig.class)
                     .map(GameConfig::getOutput)
-                    .map(output -> output.getDataFilePath())
+                    .map(output -> StringUtils.trimToEmpty(output.getDataFilePath()))
                     .filter(StringUtils::isNotBlank)
-                    .orElse("./result.json");
+                    .orElse("");
+            if (StringUtils.isBlank(dataFilePath)) {
+                log.info("skip result file output because match output path is not configured.");
+                return;
+            }
             Path resultPath = Paths.get(dataFilePath);
             Optional.ofNullable(resultPath.getParent()).ifPresent(parent -> {
                 try {

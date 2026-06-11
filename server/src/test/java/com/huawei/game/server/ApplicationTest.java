@@ -7,8 +7,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ApplicationTest {
     @Test
-    void defaultReplayFileNameMatchesTaskBook() {
-        assertThat(Application.DEFAULT_REPLAY_FILE_PATH).isEqualTo("./reply.txt");
+    void defaultOutputDirectoryMatchesRuntimeLayout() {
+        assertThat(Application.DEFAULT_OUTPUT_DIRECTORY).isEqualTo("match_outputs");
     }
 
     @Test
