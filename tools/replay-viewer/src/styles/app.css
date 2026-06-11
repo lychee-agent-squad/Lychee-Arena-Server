@@ -25,10 +25,11 @@ input {
 .app-shell {
   position: relative;
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) 108px;
-  gap: 10px;
+  grid-template-rows: auto auto minmax(0, 1fr) 94px;
+  gap: 8px;
   height: 100vh;
-  padding: 12px;
+  overflow: hidden;
+  padding: 10px;
   background:
     linear-gradient(180deg, rgba(18, 29, 25, 0.92), rgba(231, 237, 240, 0.78) 34%, rgba(255, 249, 236, 0.78)),
     #e7edf0;
@@ -49,7 +50,8 @@ input {
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  padding: 9px 14px;
+  min-height: 58px;
+  padding: 7px 12px;
   border-color: rgba(255, 255, 255, 0.16);
   background: rgba(255, 253, 246, 0.92);
   box-shadow: 0 10px 26px rgba(11, 18, 20, 0.2);
@@ -77,8 +79,8 @@ input {
 
 .file-actions {
   display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
+  flex-wrap: nowrap;
+  gap: 8px;
   min-width: 520px;
   justify-content: flex-end;
 }
@@ -119,8 +121,8 @@ input {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  height: 40px;
-  max-width: 250px;
+  height: 36px;
+  max-width: 142px;
   padding: 0 12px;
   overflow: hidden;
   border: 1px solid #c6d0dc;
@@ -133,13 +135,13 @@ input {
 .live-actions {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-width: 460px;
+  gap: 6px;
+  min-width: 390px;
 }
 
 .live-url-input {
-  width: 220px;
-  height: 40px;
+  width: 160px;
+  height: 36px;
   border: 1px solid #c6d0dc;
   border-radius: 6px;
   padding: 0 10px;
@@ -148,7 +150,7 @@ input {
 }
 
 .live-button {
-  width: 112px;
+  width: 100px;
   background: #ffffff;
 }
 
@@ -159,7 +161,7 @@ input {
 }
 
 .live-follow {
-  width: 116px;
+  width: 108px;
   background: #ffffff;
 }
 
@@ -176,7 +178,7 @@ input {
 }
 
 .sample-button {
-  width: 96px;
+  width: 86px;
   background: #19281f;
   color: #ffffff;
 }
@@ -223,9 +225,10 @@ input {
 .broadcast-scoreboard {
   display: grid;
   grid-template-columns: minmax(210px, 0.82fr) minmax(360px, 1.25fr) minmax(210px, 0.82fr);
-  gap: 10px;
-  min-height: 124px;
-  padding: 10px;
+  gap: 8px;
+  min-height: 98px;
+  max-height: 112px;
+  padding: 8px;
   overflow: hidden;
   border: 1px solid rgba(255, 229, 176, 0.32);
   border-radius: 8px;
@@ -248,11 +251,11 @@ input {
 
 .broadcast-team {
   display: grid;
-  grid-template-columns: auto 1fr;
-  grid-template-rows: auto 1fr auto;
-  gap: 4px 10px;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto auto;
+  gap: 3px 8px;
   align-items: center;
-  padding: 10px 12px;
+  padding: 8px 10px;
 }
 
 .broadcast-team.red {
@@ -273,7 +276,7 @@ input {
 }
 
 .broadcast-team strong {
-  font-size: clamp(34px, 4vw, 58px);
+  font-size: clamp(28px, 3.3vw, 46px);
   line-height: 0.95;
 }
 
@@ -281,7 +284,7 @@ input {
   margin: 0;
   overflow: hidden;
   color: #f6f0dc;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 800;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -290,7 +293,9 @@ input {
 .broadcast-team div {
   grid-column: 1 / -1;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow: hidden;
   gap: 6px;
 }
 
@@ -301,7 +306,7 @@ input {
 .broadcast-team div span {
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 999px;
-  padding: 2px 7px;
+  padding: 1px 6px;
   background: rgba(0, 0, 0, 0.18);
   color: #dbe7f4;
   font-size: 11px;
@@ -311,8 +316,8 @@ input {
   position: relative;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: 8px;
-  padding: 10px 14px;
+  gap: 6px;
+  padding: 7px 11px;
 }
 
 .broadcast-round {
@@ -344,8 +349,8 @@ input {
   display: grid;
   align-content: center;
   gap: 4px;
-  min-height: 54px;
-  padding: 8px 12px;
+  min-height: 38px;
+  padding: 6px 10px;
   border-radius: 8px;
   background: rgba(255, 253, 246, 0.1);
 }
@@ -359,7 +364,7 @@ input {
 .broadcast-callout strong {
   overflow: hidden;
   color: #ffffff;
-  font-size: clamp(17px, 2vw, 25px);
+  font-size: clamp(15px, 1.7vw, 21px);
   line-height: 1.15;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -375,7 +380,7 @@ input {
 }
 
 .broadcast-progress {
-  height: 7px;
+  height: 5px;
   overflow: hidden;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.14);
@@ -401,9 +406,19 @@ input {
   gap: 12px;
 }
 
+.map-title > div:first-child {
+  min-width: 0;
+}
+
 .panel-heading h2,
 .map-title h2 {
   font-size: 16px;
+}
+
+.map-title h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .panel-heading span {
@@ -622,9 +637,9 @@ input {
 .map-panel {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: 8px;
+  gap: 6px;
   min-height: 0;
-  padding: 12px;
+  padding: 10px;
   border-color: rgba(255, 229, 176, 0.42);
   background: #fff7e8;
 }
@@ -810,12 +825,16 @@ input {
 .layer-pills {
   display: flex;
   gap: 6px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: flex-end;
-  max-width: 360px;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 
 .layer-toggle {
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   height: 24px;
@@ -866,7 +885,7 @@ input {
   display: block;
   width: 100%;
   height: 100%;
-  min-height: 480px;
+  min-height: 0;
   background: #edf5ea;
 }
 
@@ -1853,9 +1872,9 @@ input {
 .timeline-bar {
   display: grid;
   grid-template-columns: 300px minmax(420px, 1fr) 300px;
-  gap: 14px;
+  gap: 12px;
   align-items: center;
-  padding: 12px;
+  padding: 10px 12px;
   background: #111820;
   color: #e8eef7;
 }
@@ -1876,7 +1895,7 @@ input {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 38px;
+  height: 34px;
   border: 0;
   border-radius: 6px;
   background: #2c3744;
@@ -1885,11 +1904,11 @@ input {
 }
 
 .icon-button {
-  width: 38px;
+  width: 36px;
 }
 
 .icon-button.primary {
-  width: 54px;
+  width: 50px;
   background: #0f9f6e;
 }
 
@@ -1910,7 +1929,7 @@ input {
 
 .timeline-main {
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .timeline-meta {
