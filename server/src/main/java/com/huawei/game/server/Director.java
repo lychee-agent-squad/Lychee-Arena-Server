@@ -32,8 +32,8 @@ import com.huawei.game.action.RoleAction;
 import com.huawei.game.config.GameConfig;
 import com.huawei.game.config.GameConfigurer;
 import com.huawei.game.config.GameMapLoader;
-import com.huawei.game.config.GameOutput;
 import com.huawei.game.config.LycheeRuleSet;
+import com.huawei.game.config.MatchOutputPaths;
 import com.huawei.game.config.MapConfig;
 import com.huawei.game.config.PlayerConfig;
 import com.huawei.game.config.RuntimeSettings;
@@ -57,6 +57,7 @@ import lombok.extern.slf4j.Slf4j;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -122,12 +123,6 @@ public class Director {
         gameContext.putBean(new GameRoundManager());
         detectedPresetPlayersCamp(gameConfig.getPlayer());
 
-        Optional.ofNullable(gameConfig.getOutput())
-                .map(output -> output.getReplayFilePath())
-                .ifPresent(ReplayMachine.INSTANCE::setReplayFilePath);
-        Optional.ofNullable(gameConfig.getOutput())
-                .map(GameOutput::getDebugReplayFilePath)
-                .ifPresent(ReplayMachine.INSTANCE::setDebugReplayFilePath);
         ReplayMachine.INSTANCE.reset();
         log.info("等待玩家接入，playerNumber={}", gameConfig.getPlayer().getNumber());
     }
@@ -541,6 +536,7 @@ public class Director {
                 .stream()
                 .max(Comparator.comparingInt(GameOverPlayer::getTotalScore))
                 .ifPresent(player -> gameOver.setWinnerPlayerId(player.getPlayerId()));
+        BattleRecorder.outputResultFile(gameContext);
         replayFinish(gameOver);
         return new GameOverMessage(gameOver);
     }
@@ -868,6 +864,7 @@ public class Director {
         GameStartPlayer red = bindCampAndCreateStartPlayer(CampType.RED, redPlayerId, ids.get(0));
         GameStartPlayer blue = bindCampAndCreateStartPlayer(CampType.BLUE, bluePlayerId, ids.get(ids.size() - 1));
         GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
+        configureMatchOutputPaths(gameConfig, red.getPlayerId(), blue.getPlayerId());
         GameStart gameStart = GameStart.withPlayers(red, blue).playOnMap(gameStartMap);
         gameStart.setMatchId(gameConfig.getMatchId());
         gameStart.setRulesVersion(gameConfig.getRulesVersion());
@@ -877,6 +874,14 @@ public class Director {
                 .ifPresent(gameStart::setDurationRound);
         // 实时 start 只下发地图和公开元数据；资源库存、任务候选、完整天气都留在权威状态/replay 中。
         return gameStart;
+    }
+
+    private void configureMatchOutputPaths(GameConfig gameConfig, int redPlayerId, int bluePlayerId) {
+        MatchOutputPaths paths = MatchOutputPaths.create(gameConfig.getOutput(), redPlayerId, bluePlayerId,
+                LocalDateTime.now());
+        paths.applyTo(gameConfig.getOutput());
+        ReplayMachine.INSTANCE.setReplayFilePath(paths.getReplayFilePath());
+        ReplayMachine.INSTANCE.setDebugReplayFilePath(paths.getDebugReplayFilePath());
     }
 
     private GameStartPlayer bindCampAndCreateStartPlayer(CampType campType, int presetPlayerId, int defaultPlayerId) {

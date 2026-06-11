@@ -3,6 +3,8 @@ package com.huawei.game.server;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
 import com.huawei.game.Game.GameException;
+import com.huawei.game.Game.GameBattlefield;
+import com.huawei.game.Game.GameStatus;
 import com.huawei.game.Game.GameRoundManager;
 import com.huawei.game.action.ActionType;
 import com.huawei.game.action.RoleAction;
@@ -13,9 +15,12 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -27,6 +32,7 @@ class DirectorLifecycleTest {
         System.clearProperty("game.output.replayFilePath");
         System.clearProperty("game.output.debugReplayFilePath");
         System.clearProperty("game.output.dataFilePath");
+        System.clearProperty("game.output.directory");
         System.clearProperty("game.runtimeSettings.roundMaxTimeout");
         Director.INSTANCE.getGameContext().clear();
     }
@@ -42,9 +48,7 @@ class DirectorLifecycleTest {
 
     @Test
     void registrationStartReadyAndFirstInquireLifecycle(@TempDir Path tempDir) {
-        System.setProperty("game.output.replayFilePath", tempDir.resolve("reply.txt").toString());
-        System.setProperty("game.output.debugReplayFilePath", tempDir.resolve("debug_reply.txt").toString());
-        System.setProperty("game.output.dataFilePath", tempDir.resolve("result.json").toString());
+        System.setProperty("game.output.directory", tempDir.toString());
 
         Director director = Director.INSTANCE;
         director.reset();
@@ -76,10 +80,61 @@ class DirectorLifecycleTest {
     }
 
     @Test
+    void startMatchGeneratesOutputPathsWithPlayerIdsAndMinuteTimestamp(@TempDir Path tempDir) {
+        System.setProperty("game.output.directory", tempDir.toString());
+
+        Director director = Director.INSTANCE;
+        director.reset();
+        List<String> redStart = new ArrayList<>();
+        List<String> blueStart = new ArrayList<>();
+        director.registerPlayer(registration(1001, "red"), redStart::add);
+        director.registerPlayer(registration(2002, "blue"), blueStart::add);
+
+        String replayFilePath = director.getGameContext()
+                .getRequiredBean(com.huawei.game.config.GameConfig.class)
+                .getOutput()
+                .getReplayFilePath();
+        String debugReplayFilePath = director.getGameContext()
+                .getRequiredBean(com.huawei.game.config.GameConfig.class)
+                .getOutput()
+                .getDebugReplayFilePath();
+        String dataFilePath = director.getGameContext()
+                .getRequiredBean(com.huawei.game.config.GameConfig.class)
+                .getOutput()
+                .getDataFilePath();
+
+        assertThat(replayFilePath).startsWith(tempDir.toString());
+        assertThat(replayFilePath).matches(Pattern.compile(".*\\d{8}_\\d{6}_1001_vs_2002\\\\replay\\.txt"));
+        assertThat(debugReplayFilePath).matches(Pattern.compile(".*\\d{8}_\\d{6}_1001_vs_2002\\\\debug_replay\\.txt"));
+        assertThat(dataFilePath).matches(Pattern.compile(".*\\d{8}_\\d{6}_1001_vs_2002\\\\result\\.json"));
+        assertThat(Files.exists(Paths.get(replayFilePath))).isTrue();
+    }
+
+    @Test
+    void gameOverMessageWritesResultFileWhenBattlefieldWasAlreadyMarkedOver(@TempDir Path tempDir) {
+        System.setProperty("game.output.directory", tempDir.toString());
+
+        Director director = Director.INSTANCE;
+        director.reset();
+        List<String> redStart = new ArrayList<>();
+        List<String> blueStart = new ArrayList<>();
+        director.registerPlayer(registration(1001, "red"), redStart::add);
+        director.registerPlayer(registration(2002, "blue"), blueStart::add);
+
+        String dataFilePath = director.getGameContext()
+                .getRequiredBean(com.huawei.game.config.GameConfig.class)
+                .getOutput()
+                .getDataFilePath();
+
+        director.getGameContext().getRequiredBean(GameBattlefield.class).setStatus(GameStatus.OVER);
+        director.gameOverMessage();
+
+        assertThat(Files.exists(Paths.get(dataFilePath))).isTrue();
+    }
+
+    @Test
     void waitsForRoundWindowBeforeAdvancingEvenWhenAllActionsArrive(@TempDir Path tempDir) {
-        System.setProperty("game.output.replayFilePath", tempDir.resolve("reply.txt").toString());
-        System.setProperty("game.output.debugReplayFilePath", tempDir.resolve("debug_reply.txt").toString());
-        System.setProperty("game.output.dataFilePath", tempDir.resolve("result.json").toString());
+        System.setProperty("game.output.directory", tempDir.toString());
         System.setProperty("game.runtimeSettings.roundMaxTimeout", "1000");
 
         Director director = Director.INSTANCE;

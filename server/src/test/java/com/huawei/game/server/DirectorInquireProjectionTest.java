@@ -287,7 +287,7 @@ class DirectorInquireProjectionTest {
 
         GameConfig config = new GameConfig();
         config.setMatchId("match_unity_shape");
-        config.getMap().setPath("ui_map_config_unity_full_coverage_v2.json");
+        config.getMap().setPath("map_00_unity_full_coverage.json");
         context.putBean(config);
         context.putBean(new GameBattlefield());
         context.putBean(new GameRoundManager());
@@ -308,11 +308,11 @@ class DirectorInquireProjectionTest {
         Method replayStartMethod = Director.class.getDeclaredMethod("replayStart", GameStart.class);
         replayStartMethod.setAccessible(true);
         replayStartMethod.invoke(director, new GameStart().playOnMap(GameMapLoader.load(
-                Paths.get("ui_map_config_unity_full_coverage_v2.json").toAbsolutePath().toUri().toString())));
+                resourceMapPath("map_00_unity_full_coverage.json").toUri().toString())));
 
         JSONObject startFrame = JSON.parseObject(readUtf8(replayPath));
         assertThat(startFrame.getString("type")).isEqualTo("start");
-        assertThat(startFrame.getString("mapConfigFile")).isEqualTo("ui_map_config_unity_full_coverage_v2.json");
+        assertThat(startFrame.getString("mapConfigFile")).isEqualTo("map_00_unity_full_coverage.json");
         assertThat(startFrame.getJSONArray("nodes")).hasSize(15);
         assertThat(startFrame.getJSONArray("edges")).hasSize(21);
         assertThat(startFrame.getJSONArray("routePaths")).hasSize(21);
@@ -367,6 +367,7 @@ class DirectorInquireProjectionTest {
 
         Path replayPath = tempDir.resolve("round.txt");
         ReplayMachine.INSTANCE.setReplayFilePath(replayPath.toString());
+        ReplayMachine.INSTANCE.setDebugReplayFilePath(tempDir.resolve("round-debug.txt").toString());
         ReplayMachine.INSTANCE.reset();
 
         Method replayRoundMethod = Director.class.getDeclaredMethod("replayRound");
@@ -803,6 +804,7 @@ class DirectorInquireProjectionTest {
 
         Path replayPath = tempDir.resolve("over.txt");
         ReplayMachine.INSTANCE.setReplayFilePath(replayPath.toString());
+        ReplayMachine.INSTANCE.setDebugReplayFilePath(tempDir.resolve("over-debug.txt").toString());
         ReplayMachine.INSTANCE.reset();
 
         director.gameOverMessage();
@@ -823,6 +825,14 @@ class DirectorInquireProjectionTest {
 
     private String readUtf8(Path path) throws Exception {
         return new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
+    }
+
+    private Path resourceMapPath(String fileName) {
+        Path modulePath = Paths.get("src/main/resources/maps", fileName).toAbsolutePath();
+        if (Files.exists(modulePath)) {
+            return modulePath;
+        }
+        return Paths.get("server/src/main/resources/maps", fileName).toAbsolutePath();
     }
 
     private GameStartMap map() {

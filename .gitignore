@@ -43,7 +43,10 @@ build/
 /reply.txt
 /debug_reply.txt
 /result.json
-/server/debug_reply.txt
+match_outputs
+!/match_outputs/.gitkeep
+/server/match_outputs/*
+/dependency-reduced-pom.xml
 /server/dependency-reduced-pom.xml
 
 ### Replay Viewer ###

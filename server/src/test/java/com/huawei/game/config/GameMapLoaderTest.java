@@ -33,7 +33,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class GameMapLoaderTest {
     @Test
     void loadUnityMapConfigJsonKeepsRenderContractFields() {
-        Path mapPath = Paths.get("ui_map_config_unity_full_coverage_v2.json").toAbsolutePath();
+        Path mapPath = resourceMapPath("map_00_unity_full_coverage.json");
 
         GameStartMap map = GameMapLoader.load(mapPath.toUri().toString());
 
@@ -290,11 +290,15 @@ class GameMapLoaderTest {
     }
 
     private Path generatedMapPath(String slug, String extension) {
-        Path modulePath = Paths.get("src/main/resources/maps", slug + extension).toAbsolutePath();
+        return resourceMapPath(slug + extension);
+    }
+
+    private Path resourceMapPath(String fileName) {
+        Path modulePath = Paths.get("src/main/resources/maps", fileName).toAbsolutePath();
         if (Files.exists(modulePath)) {
             return modulePath;
         }
-        return Paths.get("server/src/main/resources/maps", slug + extension).toAbsolutePath();
+        return Paths.get("server/src/main/resources/maps", fileName).toAbsolutePath();
     }
 
     private CapturingAppender attachAppender(Class<?> loggerClass) {

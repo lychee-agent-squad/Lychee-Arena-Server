@@ -1,7 +1,7 @@
 game:
   matchId: match_001
   rulesVersion: "4.1"
-  seedHash: sha256_dev_seed
+  seedHash: 0L
   debugWithViewRange: false
   debugWithoutPlayers: false
   player:
@@ -15,13 +15,11 @@ game:
     maxReadyTimeout: 30000
     maxTimeoutRound: 10
   map:
-    path: file:./ui_map_config_unity_full_coverage_v2.json
+    path: classpath:maps/map_00_unity_full_coverage.json
     mapId: 1
     maxX: 80
     maxY: 60
   output:
-    replayFilePath: ./reply.txt
-    debugReplayFilePath: ./debug_reply.txt
-    dataFilePath: ./result.json
+    directory: match_outputs
   lychee:
     ruleSetPath: classpath:lychee-rule-set.json

@@ -20,6 +20,8 @@ import java.util.stream.Collectors;
  * 负责窗口争夺的创建、出牌、判胜和胜后结果分发。
  */
 class LycheeWindowContestService {
+    private static final int WINDOW_DRAW_REST_ROUND = 3;
+
     private final LycheeGameRoleKeeper keeper;
     private final LycheeTaskService taskService;
     private final LycheeGuardService guardService;
@@ -47,6 +49,9 @@ class LycheeWindowContestService {
                 continue;
             }
             LycheeTeamState state = gameContext.getBean(LycheeTeamState.class, actions.getPlayerId()).orElse(null);
+            if (!canStartWindowAction(state)) {
+                continue;
+            }
             String targetNodeId = validResourceClaimTarget(gameContext, state, action);
             if (targetNodeId == null) {
                 continue;
@@ -98,6 +103,9 @@ class LycheeWindowContestService {
                 continue;
             }
             LycheeTeamState state = gameContext.getBean(LycheeTeamState.class, actions.getPlayerId()).orElse(null);
+            if (!canStartWindowAction(state)) {
+                continue;
+            }
             LycheeTaskState task = taskService.validTaskClaimForContest(gameContext, state, action, round).orElse(null);
             if (task == null || !canWindowAt(gameContext, task.getNodeId())) {
                 continue;
@@ -138,6 +146,9 @@ class LycheeWindowContestService {
                 continue;
             }
             LycheeTeamState state = gameContext.getBean(LycheeTeamState.class, actions.getPlayerId()).orElse(null);
+            if (!canStartWindowAction(state)) {
+                continue;
+            }
             String targetNodeId = validObstacleClearTarget(gameContext, state, action);
             if (targetNodeId == null || !canWindowAt(gameContext, targetNodeId)) {
                 continue;
@@ -172,6 +183,9 @@ class LycheeWindowContestService {
                 continue;
             }
             LycheeTeamState state = gameContext.getBean(LycheeTeamState.class, actions.getPlayerId()).orElse(null);
+            if (!canStartWindowAction(state)) {
+                continue;
+            }
             String targetNodeId = gateTargetNodeId(gameContext, state, action);
             if (state == null || targetNodeId == null || state.isVerified() || !canWindowAt(gameContext, targetNodeId)) {
                 continue;
@@ -206,6 +220,9 @@ class LycheeWindowContestService {
                 continue;
             }
             LycheeTeamState state = gameContext.getBean(LycheeTeamState.class, actions.getPlayerId()).orElse(null);
+            if (!canStartWindowAction(state)) {
+                continue;
+            }
             String targetNodeId = processTargetNodeId(gameContext, state, action);
             LycheeNodeState nodeState = targetNodeId == null ? null : LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(targetNodeId);
             if (state == null || targetNodeId == null || nodeState == null || !canWindowAt(gameContext, targetNodeId)) {
@@ -244,6 +261,9 @@ class LycheeWindowContestService {
                 continue;
             }
             LycheeTeamState attacker = gameContext.getBean(LycheeTeamState.class, actions.getPlayerId()).orElse(null);
+            if (!canStartWindowAction(attacker)) {
+                continue;
+            }
             String targetNodeId = action.getTargetNodeId();
             LycheeNodeState nodeState = LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(targetNodeId);
             if (attacker == null || targetNodeId == null || !guardService.isBlockedByEnemyGuard(attacker, nodeState, roundEvents)
@@ -333,6 +353,9 @@ class LycheeWindowContestService {
                 contest.setWinnerTeamId(tieBreak(contest, red, blue));
             }
             recordEffectiveWindowSignals(gameContext, contest, round, roundEvents);
+        }
+        if ("DRAW".equals(contest.getWinnerTeamId())) {
+            applyWindowDrawRest(contest, red, blue, round, roundEvents);
         }
         if (!"DRAW".equals(contest.getWinnerTeamId()) && "RESOURCE".equals(contest.getContestType())) {
             LycheeTeamState winner = "RED".equals(contest.getWinnerTeamId()) ? red : blue;
@@ -425,6 +448,29 @@ class LycheeWindowContestService {
                 .put("bluePoint", contest.getBluePoint())
                 .put("redCostCount", contest.getRedCostCount())
                 .put("blueCostCount", contest.getBlueCostCount());
+    }
+
+    private void applyWindowDrawRest(LycheeContestState contest, LycheeTeamState red, LycheeTeamState blue,
+                                     int round, LycheeRoundEvents roundEvents) {
+        restAfterWindowDraw(red);
+        restAfterWindowDraw(blue);
+        addEvent(roundEvents, round, "WINDOW_CONTEST_DRAW")
+                .put("contestId", contest.getContestId())
+                .put("contestType", contest.getContestType())
+                .put("targetNodeId", contest.getTargetNodeId())
+                .put("resourceType", contest.getResourceType())
+                .put("taskId", contest.getTaskId())
+                .put("redPlayerId", contest.getRedPlayerId())
+                .put("bluePlayerId", contest.getBluePlayerId())
+                .put("restRound", WINDOW_DRAW_REST_ROUND);
+    }
+
+    private void restAfterWindowDraw(LycheeTeamState state) {
+        if (state == null || state.isDelivered() || state.isRetired()) {
+            return;
+        }
+        // 平局后注销本次窗口动作，休整结束后客户端必须重新提交动作。
+        keeper.queueProcess(state, "RESTING", state.getCurrentNodeId(), WINDOW_DRAW_REST_ROUND);
     }
 
     private String validResourceClaimTarget(GameContext gameContext, LycheeTeamState state, RoleAction action) {
@@ -524,6 +570,14 @@ class LycheeWindowContestService {
         return Optional.ofNullable(LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(nodeId))
                 .map(LycheeNodeState::isCanWindow)
                 .orElse(true);
+    }
+
+    private boolean canStartWindowAction(LycheeTeamState state) {
+        return state != null
+                && !state.isDelivered()
+                && !state.isRetired()
+                && state.getProcessRemainingRound() <= 0
+                && state.getCurrentProcessType() == null;
     }
 
     private void addContestPlayer(GameContext gameContext, LycheeContestState contest, int playerId) {

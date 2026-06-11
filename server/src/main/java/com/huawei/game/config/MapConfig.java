@@ -10,7 +10,7 @@ import lombok.Setter;
 @Getter
 @Setter
 public class MapConfig {
-    private String path = "file:./ui_map_config_unity_full_coverage_v2.json";
+    private String path = "classpath:maps/map_00_unity_full_coverage.json";
 
     private int maxY;
 

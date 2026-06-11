@@ -10,9 +10,11 @@ import lombok.Setter;
 @Getter
 @Setter
 public class GameOutput {
-    private String replayFilePath = "./reply.txt";
+    private String directory = OutputDirectoryResolver.DEFAULT_OUTPUT_DIRECTORY;
 
-    private String debugReplayFilePath = "./debug_reply.txt";
+    private String replayFilePath = "";
 
-    private String dataFilePath = "./result.json";
+    private String debugReplayFilePath = "";
+
+    private String dataFilePath = "";
 }

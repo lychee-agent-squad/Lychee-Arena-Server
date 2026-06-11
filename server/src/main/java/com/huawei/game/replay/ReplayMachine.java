@@ -4,7 +4,6 @@ import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.serializer.SerializerFeature;
 import com.huawei.game.Game.CampType;
 import lombok.Getter;
-import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
@@ -22,11 +21,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
-/**
- * 一行一帧的 replay 写入器。
- */
 @Getter
-@Setter
 @Slf4j
 public class ReplayMachine {
     public static final ReplayMachine INSTANCE = new ReplayMachine();
@@ -37,9 +32,9 @@ public class ReplayMachine {
 
     private final Map<CampType, AtomicBoolean> finishRecorded = new EnumMap<>(CampType.class);
 
-    private String replayFilePath = "./reply.txt";
+    private String replayFilePath = "";
 
-    private String debugReplayFilePath = "./debug_reply.txt";
+    private String debugReplayFilePath = "";
 
     private ReplayMachine() {
     }
@@ -53,17 +48,17 @@ public class ReplayMachine {
             }
             startRecorded.put(campType, new AtomicBoolean(false));
             finishRecorded.put(campType, new AtomicBoolean(false));
-            try {
-                Files.deleteIfExists(getReplayPath(campType));
-            } catch (IOException ex) {
-                log.error("删除 replay 文件失败：{}", ExceptionUtils.getStackTrace(ex));
-            }
         }
-        try {
-            Files.deleteIfExists(getDebugReplayPath());
-        } catch (IOException ex) {
-            log.error("删除 debug replay 文件失败：{}", ExceptionUtils.getStackTrace(ex));
-        }
+    }
+
+    public synchronized void setReplayFilePath(String replayFilePath) {
+        this.replayFilePath = replayFilePath;
+        deleteIfExists(getReplayPath(CampType.NONE), "replay");
+    }
+
+    public synchronized void setDebugReplayFilePath(String debugReplayFilePath) {
+        this.debugReplayFilePath = debugReplayFilePath;
+        deleteIfExists(getDebugReplayPath(), "debug replay");
     }
 
     public synchronized void start(Consumer<ReplayStart> startConsumer, CampType campType) {
@@ -105,6 +100,10 @@ public class ReplayMachine {
     }
 
     private void appendLineToPath(Object lineObj, Path replayPath) {
+        if (replayPath == null) {
+            log.info("skip replay output because replay path is not configured.");
+            return;
+        }
         try {
             Optional.ofNullable(replayPath.getParent()).ifPresent(parent -> {
                 try {
@@ -118,12 +117,26 @@ public class ReplayMachine {
             Files.write(replayPath, jsonString.getBytes(StandardCharsets.UTF_8), StandardOpenOption.CREATE,
                     StandardOpenOption.WRITE, StandardOpenOption.APPEND);
         } catch (Exception ex) {
-            log.error("写入 replay 失败：{}", ExceptionUtils.getStackTrace(ex));
+            log.error("write replay failed: {}", ExceptionUtils.getStackTrace(ex));
+        }
+    }
+
+    private void deleteIfExists(Path path, String label) {
+        if (path == null) {
+            return;
+        }
+        try {
+            Files.deleteIfExists(path);
+        } catch (IOException ex) {
+            log.error("delete {} file failed: {}", label, ExceptionUtils.getStackTrace(ex));
         }
     }
 
     private Path getReplayPath(CampType campType) {
-        Path originReplayPath = Paths.get(StringUtils.defaultIfBlank(replayFilePath, "./reply.txt"));
+        if (StringUtils.isBlank(replayFilePath)) {
+            return null;
+        }
+        Path originReplayPath = Paths.get(replayFilePath);
         if (campType == CampType.NONE) {
             return originReplayPath;
         }
@@ -134,6 +147,6 @@ public class ReplayMachine {
     }
 
     private Path getDebugReplayPath() {
-        return Paths.get(StringUtils.defaultIfBlank(debugReplayFilePath, "./debug_reply.txt"));
+        return StringUtils.isBlank(debugReplayFilePath) ? null : Paths.get(debugReplayFilePath);
     }
 }

@@ -1,5 +1,6 @@
 package com.huawei.game.server;
 import com.huawei.game.Game.GameRecorder;
+import com.huawei.game.config.OutputDirectoryResolver;
 import lombok.extern.slf4j.Slf4j;
 
 import org.apache.commons.cli.CommandLine;
@@ -14,10 +15,11 @@ import org.apache.logging.log4j.core.config.Configurator;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Path;
 
 @Slf4j
 public class Application {
-    static final String DEFAULT_REPLAY_FILE_PATH = "./reply.txt";
+    static final String DEFAULT_OUTPUT_DIRECTORY = OutputDirectoryResolver.DEFAULT_OUTPUT_DIRECTORY;
 
     public static void main(String[] args) throws ParseException, IOException {
         Options options = new Options();
@@ -55,9 +57,10 @@ public class Application {
         System.setProperty("game.runtimeSettings.roundMaxTimeout", roundMaxTimeout);
         log.info("game roundMaxTimeout: {}", roundMaxTimeout);
 
-        String replayFilePath = cmd.getOptionValue("r", DEFAULT_REPLAY_FILE_PATH);
-        System.setProperty("game.output.replayFilePath", replayFilePath);
-        log.info("game replayFilePath: {}", replayFilePath);
+        String outputDirectory = cmd.getOptionValue("r", DEFAULT_OUTPUT_DIRECTORY);
+        Path resolvedOutputDirectory = OutputDirectoryResolver.resolve(outputDirectory);
+        System.setProperty("game.output.directory", resolvedOutputDirectory.toString());
+        log.info("game outputDirectory: {}", resolvedOutputDirectory);
 
         String playerNum = requireTwoPlayers(cmd.getOptionValue("n", "2"));
         System.setProperty("game.player.number", playerNum);
@@ -86,17 +89,10 @@ public class Application {
         String logLevel = cmd.getOptionValue("l", "INFO");
         log.info("game log level: {}", logLevel);
         Configurator.setAllLevels(LogManager.getRootLogger().getName(), Level.toLevel(logLevel));
-        boolean deleteStatus = new File(replayFilePath).delete();
-        log.info("application start. deleteStatus : {}", deleteStatus);
-        File parentFile = new File(replayFilePath).getParentFile();
-        if (parentFile != null && !parentFile.exists()) {
-            boolean createDir = parentFile.mkdirs();
-            log.info("replay dir not exist. create result : {}", createDir);
-        }
-
-        if (!new File(replayFilePath).exists()) {
-            boolean createReplayFile = new File(replayFilePath).createNewFile();
-            log.info("replay file not exist. create result : {}", createReplayFile);
+        File outputDir = resolvedOutputDirectory.toFile();
+        if (!outputDir.exists()) {
+            boolean createDir = outputDir.mkdirs();
+            log.info("output dir not exist. create result : {}", createDir);
         }
         GameRecorder.INSTANCE.setGameInitiateTime(System.currentTimeMillis());
         Director.INSTANCE.initInitiateTimer();
