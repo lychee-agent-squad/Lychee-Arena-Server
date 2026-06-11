@@ -40,7 +40,6 @@ import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.Collections;
 import java.util.HashMap;
 
@@ -287,7 +286,7 @@ class DirectorInquireProjectionTest {
 
         GameConfig config = new GameConfig();
         config.setMatchId("match_unity_shape");
-        config.getMap().setPath("ui_map_config_unity_full_coverage_v2.json");
+        config.getMap().setPath("classpath:maps/map_config.json");
         context.putBean(config);
         context.putBean(new GameBattlefield());
         context.putBean(new GameRoundManager());
@@ -307,12 +306,12 @@ class DirectorInquireProjectionTest {
 
         Method replayStartMethod = Director.class.getDeclaredMethod("replayStart", GameStart.class);
         replayStartMethod.setAccessible(true);
-        replayStartMethod.invoke(director, new GameStart().playOnMap(GameMapLoader.load(
-                Paths.get("ui_map_config_unity_full_coverage_v2.json").toAbsolutePath().toUri().toString())));
+        replayStartMethod.invoke(director,
+                new GameStart().playOnMap(GameMapLoader.load("classpath:maps/map_config.json")));
 
         JSONObject startFrame = JSON.parseObject(readUtf8(replayPath));
         assertThat(startFrame.getString("type")).isEqualTo("start");
-        assertThat(startFrame.getString("mapConfigFile")).isEqualTo("ui_map_config_unity_full_coverage_v2.json");
+        assertThat(startFrame.getString("mapConfigFile")).isEqualTo("map_config.json");
         assertThat(startFrame.getJSONArray("nodes")).hasSize(15);
         assertThat(startFrame.getJSONArray("edges")).hasSize(21);
         assertThat(startFrame.getJSONArray("routePaths")).hasSize(21);

@@ -14,7 +14,7 @@ game:
     maxRegisterTimeout: 30000
     maxReadyTimeout: 30000
   map:
-    path: file:./ui_map_config_unity_full_coverage_v2.json
+    path: classpath:maps/map_config.json
     mapId: 1
     maxX: 80
     maxY: 60

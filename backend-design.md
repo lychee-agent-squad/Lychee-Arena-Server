@@ -27,7 +27,7 @@
 - RESOURCE/GATE/PASS/TASK/DOCK/OBSTACLE 窗口争夺。
 - 皇榜任务、破关悬赏、小分队、RUSH 终局急策。
 - 主车队 `CLEAR` 配置化读条、冻结好果成本和成本破产。
-- Unity 地图 JSON 输入格式 `ui_map_config_unity_full_coverage_v2.json` 的加载、字段映射和地图校验。
+- Unity 地图 JSON 输入格式 `map_config.json` 的加载、字段映射和地图校验。
 - Reply v2 一行一帧格式，start/round/over 对齐 `reply_full_coverage_unity_v2.txt` 的主结构。
 - Replay start/round/over。
 - `result.json` 输出。
@@ -143,7 +143,7 @@ IDLE
 
 ### 4.4 Map Repository
 
-当前默认地图文件为 `ui_map_config_unity_full_coverage_v2.json`，该文件按 Unity 渲染契约组织。服务端通过 `GameMapLoader` 将其转换为内部 `GameStartMap`，并复用现有地图校验。`map_config.xlsx` 和 `game-start-map.json` 保留为兼容输入，方便旧测试、表格维护和临时调试。
+当前默认地图文件为 `server/src/main/resources/maps/map_config.json`，该文件按 Unity 渲染契约组织。服务端通过 `GameMapLoader` 将其转换为内部 `GameStartMap`，并复用现有地图校验。`server/src/main/resources/maps/map_config.xlsx` 保留为兼容输入，方便表格维护和临时调试。
 
 - `maxX`
 - `maxY`
@@ -164,7 +164,7 @@ Unity JSON 的关键映射：
 
 设计要求：
 
-- 正式默认使用 `ui_map_config_unity_full_coverage_v2.json`。
+- 正式默认使用 `server/src/main/resources/maps/map_config.json`。
 - xlsx/旧 JSON 继续读取，但不作为后续主契约扩展目标。
 - 地图校验必须前置：
   - 起点唯一。
@@ -420,9 +420,8 @@ TASK 窗口胜方会启动任务处理，极端平局会将任务标记为失败
 
 保留 `game-default.yaml`，并将地图和荔枝规则拆成独立配置文件：
 
-- `ui_map_config_unity_full_coverage_v2.json`：正式地图配置，包含 Unity 网格、图层、节点、边、路径和渲染契约。
-- `map_config.xlsx`：兼容地图配置，包含任务书规定的地图网格、对象、天气区域、节点、边和候选配置 sheets。
-- `game-start-map.json`：地图节点、边、图层和静态空间结构的旧兼容 JSON 产物。
+- `server/src/main/resources/maps/map_config.json`：正式地图配置，包含 Unity 网格、图层、节点、边、路径和渲染契约。
+- `server/src/main/resources/maps/map_config.xlsx`：兼容地图配置，包含任务书规定的地图网格、对象、天气区域、节点、边和候选配置 sheets。
 - `lychee-rule-set.json`：资源、天气、窗口、任务、障碍、设卡、小分队、RUSH 等规则参数。
 
 `game-default.yaml` 负责引用这些配置，并补齐：
@@ -437,14 +436,14 @@ TASK 窗口胜方会启动任务处理，极端平局会将任务标记为失败
 - `output.dataFilePath`
 - 各规则参数
 
-启动参数和 YAML 默认值必须统一。当前默认值已收敛为：`roundMaxTimeout=1000ms`、`maxRegisterTimeout=30000ms`、`maxReadyTimeout=30000ms`、`player.number=2`、`map.path=file:./ui_map_config_unity_full_coverage_v2.json`、`output.replayFilePath=./reply.txt`、`output.debugReplayFilePath=./debug_reply.txt`。`-n` 只接受 `2`；如果系统属性、YAML 或其他启动方式把 `game.player.number` 改成非 2，服务端初始化直接失败，避免出现单人局、多客户端局或电脑补位局。
+启动参数和 YAML 默认值必须统一。当前默认值已收敛为：`roundMaxTimeout=1000ms`、`maxRegisterTimeout=30000ms`、`maxReadyTimeout=30000ms`、`player.number=2`、`map.path=classpath:maps/map_config.json`、`output.replayFilePath=./reply.txt`、`output.debugReplayFilePath=./debug_reply.txt`。`-n` 只接受 `2`；如果系统属性、YAML 或其他启动方式把 `game.player.number` 改成非 2，服务端初始化直接失败，避免出现单人局、多客户端局或电脑补位局。
 
 ## 8. 测试策略
 
 已有测试：
 
 - 地图加载。
-- `ui_map_config_unity_full_coverage_v2.json` 加载、Unity 字段映射、routePaths 保留和地图校验。
+- `map_config.json` 加载、Unity 字段映射、routePaths 保留和地图校验。
 - `map_config.xlsx` 加载并复用地图校验。
 - 移动进度。
 - 鲜度腐坏。
@@ -518,7 +517,7 @@ MVP 验收：
 
 ## 11. 后续 TODO
 
-本轮停点：只完成 `ui_map_config_unity_full_coverage_v2.json` 地图输入契约和 `reply_full_coverage_unity_v2.txt` Reply 主结构适配；服务端启动后进入联测。以下内容作为后续迭代处理：
+本轮停点：只完成 `map_config.json` 地图输入契约和 `reply_full_coverage_unity_v2.txt` Reply 主结构适配；服务端启动后进入联测。以下内容作为后续迭代处理：
 
 - 建立 Reply v2 完整 JSON Schema，逐字段覆盖 start/round/over，与前端播放工具共同锁定兼容性。
 - 将 Unity 地图中的 `legend/weatherRegionRule/assetMapping/dynamicRenderContract` 从透传字段升级为可选强校验。
@@ -570,7 +569,7 @@ MVP 验收：
 
 ## 13. V4.2 中等难度地图调优
 
-本轮将默认 Unity 地图 `ui_map_config_unity_full_coverage_v2.json` 从 V4.1 Demo 图调整为 `V4.2-MEDIUM` 中等难度竞技图。目标是保留 15 个核心站点和现有协议契约，同时让官道、水路、山路、关隘、驿站、码头都成为有效对战决策点。
+本轮将默认 Unity 地图 `map_config.json` 从 V4.1 Demo 图调整为 `V4.2-MEDIUM` 中等难度竞技图。目标是保留 15 个核心站点和现有协议契约，同时让官道、水路、山路、关隘、驿站、码头都成为有效对战决策点。
 
 ### 13.1 已实现变化点
 
@@ -579,7 +578,7 @@ MVP 验收：
 - 山路强化为高风险高收益路线：下调 `S01-S06-S08-S10` 总距离，新增 `S03-S06` 与 `S07-S08` 切换边，让玩家可以从官道转入山路抢武关，也会更依赖清障、小分队和天气判断。
 - 关隘争夺被前置和后置：`S10 武关` 继续是核心 KEY_PASS，`S09-S11` 直连改为更长的 BRANCH 应急绕行，避免默认跳过武关；`S11 潼关驿` 加入障碍候选和清障任务候选。
 - 码头不再只有单一路径：新增 `S04-S07` BRANCH 陆上转运边，使暴雨或码头窗口失利后仍有较慢的回主线选择。
-- 兼容表格地图 `server/src/main/resources/map_config.xlsx` 已同步到同一套节点、图层、边、任务候选和校验计数，继续作为旧表格维护链路和测试输入。
+- 兼容表格地图 `server/src/main/resources/maps/map_config.xlsx` 已同步到同一套节点、图层、边、任务候选和校验计数，继续作为旧表格维护链路和测试输入。
 
 ### 13.2 后续优化点
 

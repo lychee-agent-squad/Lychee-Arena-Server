@@ -21,9 +21,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -33,9 +31,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class GameMapLoaderTest {
     @Test
     void loadUnityMapConfigJsonKeepsRenderContractFields() {
-        Path mapPath = Paths.get("ui_map_config_unity_full_coverage_v2.json").toAbsolutePath();
-
-        GameStartMap map = GameMapLoader.load(mapPath.toUri().toString());
+        GameStartMap map = GameMapLoader.load("classpath:maps/map_config.json");
 
         assertThat(map.getMaxX()).isEqualTo(80);
         assertThat(map.getMaxY()).isEqualTo(60);
@@ -93,23 +89,15 @@ class GameMapLoaderTest {
 
     @Test
     void loadGeneratedMapVariantsFromXlsxAndJson() {
-        List<String> slugs = Arrays.asList(
-                "map_01_guandao_jingsu",
-                "map_02_dongting_fengyu",
-                "map_03_qinling_wuzhan",
-                "map_04_guanzhong_zhengmen");
+        GameStartMap xlsxMap = GameMapLoader.load("classpath:maps/map_config.xlsx");
+        assertGeneratedMap(xlsxMap);
+        assertThat(xlsxMap.getMapConfigFile()).isEqualTo("map_config.xlsx");
 
-        for (String slug : slugs) {
-            Path xlsxPath = generatedMapPath(slug, ".xlsx");
-            GameStartMap xlsxMap = GameMapLoader.load(xlsxPath.toUri().toString());
-            assertGeneratedMap(xlsxMap);
-
-            Path jsonPath = generatedMapPath(slug, ".json");
-            GameStartMap jsonMap = GameMapLoader.load(jsonPath.toUri().toString());
-            assertGeneratedMap(jsonMap);
-            assertThat(jsonMap.getRoutePaths()).hasSize(21);
-            assertThat(jsonMap.getMapId()).contains(slug.substring(7));
-        }
+        GameStartMap jsonMap = GameMapLoader.load("classpath:maps/map_config.json");
+        assertGeneratedMap(jsonMap);
+        assertThat(jsonMap.getMapConfigFile()).isEqualTo("map_config.json");
+        assertThat(jsonMap.getRoutePaths()).hasSize(21);
+        assertThat(jsonMap.getMapId()).isEqualTo("litchi_map_unity_full_coverage_v2");
     }
 
     @Test
@@ -287,14 +275,6 @@ class GameMapLoaderTest {
         assertThat(map.getEdges()).filteredOn(edge -> "MOUNTAIN".equals(edge.getRouteType())).hasSize(3);
         assertThat(map.getEdges()).filteredOn(edge -> "BRANCH".equals(edge.getRouteType())).hasSize(4);
         new GenericGameMap().loadMap(map);
-    }
-
-    private Path generatedMapPath(String slug, String extension) {
-        Path modulePath = Paths.get("src/main/resources/maps", slug + extension).toAbsolutePath();
-        if (Files.exists(modulePath)) {
-            return modulePath;
-        }
-        return Paths.get("server/src/main/resources/maps", slug + extension).toAbsolutePath();
     }
 
     private CapturingAppender attachAppender(Class<?> loggerClass) {

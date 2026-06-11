@@ -24,41 +24,42 @@ class LycheeGameRoleKeeperTest {
 
     @Test
     void loadMapFromJsonWithNodesAndEdges() {
-        GameStartMap map = JsonUtils.readObject("classpath:game-start-map.json", GameStartMap.class);
+        GameStartMap map = GameMapLoader.load("classpath:maps/map_config.json");
 
         assertThat(map).isNotNull();
         assertThat(map.getMaxX()).isEqualTo(80);
         assertThat(map.getMaxY()).isEqualTo(60);
         assertThat(map.getData().split(",")).hasSize(80 * 60);
         assertThat(map.getNodes()).hasSize(15);
+        assertThat(map.getEdges()).hasSize(21);
         assertThat(map.getNodes()).extracting(GameMapNode::getNodeId)
                 .containsExactly("S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08",
                         "S09", "S10", "S11", "S12", "S13", "S14", "S15");
         assertThat(map.getEdges()).extracting(GameMapEdge::getRouteType)
-                .contains("OFFICIAL_ROAD", "WATER", "MOUNTAIN", "BRANCH");
+                .contains("ROAD", "WATER", "MOUNTAIN", "BRANCH");
         assertThat(map.getEdges()).anySatisfy(edge -> {
             assertThat(edge.getFromNode()).isEqualTo("S01");
             assertThat(edge.getToNode()).isEqualTo("S02");
             assertThat(edge.getDistance()).isEqualTo(30);
-            assertThat(edge.getRouteType()).isEqualTo("OFFICIAL_ROAD");
+            assertThat(edge.getRouteType()).isEqualTo("ROAD");
         });
         assertThat(map.getEdges()).anySatisfy(edge -> {
             assertThat(edge.getFromNode()).isEqualTo("S04");
             assertThat(edge.getToNode()).isEqualTo("S05");
-            assertThat(edge.getDistance()).isEqualTo(58);
+            assertThat(edge.getDistance()).isEqualTo(44);
             assertThat(edge.getRouteType()).isEqualTo("WATER");
         });
         assertThat(map.getEdges()).anySatisfy(edge -> {
             assertThat(edge.getFromNode()).isEqualTo("S06");
             assertThat(edge.getToNode()).isEqualTo("S08");
-            assertThat(edge.getDistance()).isEqualTo(68);
+            assertThat(edge.getDistance()).isEqualTo(54);
             assertThat(edge.getRouteType()).isEqualTo("MOUNTAIN");
         });
     }
 
     @Test
     void loadMapFromTaskBookXlsxWithNodesAndEdges() {
-        GameStartMap map = GameMapLoader.load("classpath:map_config.xlsx");
+        GameStartMap map = GameMapLoader.load("classpath:maps/map_config.xlsx");
 
         assertThat(map).isNotNull();
         assertThat(map.getMaxX()).isEqualTo(80);
@@ -158,7 +159,7 @@ class LycheeGameRoleKeeperTest {
         assertThat(config.getRuntimeSettings().getMaxRegisterTimeout()).isEqualTo(30000);
         assertThat(config.getRuntimeSettings().getMaxReadyTimeout()).isEqualTo(30000);
         assertThat(config.getSeed()).isZero();
-        assertThat(config.getMap().getPath()).isEqualTo("file:./ui_map_config_unity_full_coverage_v2.json");
+        assertThat(config.getMap().getPath()).isEqualTo("classpath:maps/map_config.json");
         assertThat(config.getOutput().getReplayFilePath()).isEqualTo("./reply.txt");
         assertThat(config.getOutput().getDebugReplayFilePath()).isEqualTo("./debug_reply.txt");
     }
