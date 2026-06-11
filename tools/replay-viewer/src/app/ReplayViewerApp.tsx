@@ -10,6 +10,7 @@ import {
   SkipBack,
   SkipForward,
 } from "lucide-react";
+import { Broadcast3DView } from "../broadcast/Broadcast3DView";
 import { MapView } from "../map/MapView";
 import { EventPanel } from "../panels/EventPanel";
 import { FrameInspector } from "../panels/FrameInspector";
@@ -25,6 +26,8 @@ type LoadedFiles = {
   replyName?: string;
 };
 
+type ViewMode = "3d" | "2d";
+
 async function readFileText(file: File): Promise<string> {
   return file.text();
 }
@@ -37,6 +40,7 @@ export function ReplayViewerApp() {
   const [currentFrameIndex, setCurrentFrameIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<PlaybackSpeed>(1);
+  const [viewMode, setViewMode] = useState<ViewMode>("3d");
   const [selectedObject, setSelectedObject] = useState<{ type: string; id: string } | undefined>();
   const intervalRef = useRef<number | undefined>(undefined);
 
@@ -144,6 +148,14 @@ export function ReplayViewerApp() {
           <h1>Lychee Replay Viewer</h1>
           <p>{replay ? `${replay.start.matchId ?? "未命名比赛"} · ${frameCount} 帧` : "选择 reply 即可复盘，地图 JSON 只是可选补全"}</p>
         </div>
+        <div className="view-mode-toggle" aria-label="Replay view mode">
+          <button className={viewMode === "3d" ? "active" : ""} onClick={() => setViewMode("3d")} type="button">
+            3D Broadcast
+          </button>
+          <button className={viewMode === "2d" ? "active" : ""} onClick={() => setViewMode("2d")} type="button">
+            2D Tactics
+          </button>
+        </div>
         <div className="file-actions">
           <button className="sample-button" onClick={loadRepoSample} type="button">
             内置样例
@@ -165,12 +177,21 @@ export function ReplayViewerApp() {
 
       <section className="workbench">
         <TeamStatusPanel frame={currentFrame} start={replay?.start} />
-        <MapView
-          frame={currentFrame}
-          mapConfig={replay?.mapConfig ?? mapConfig}
-          selectedObject={selectedObject}
-          onSelectObject={setSelectedObject}
-        />
+        {viewMode === "3d" ? (
+          <Broadcast3DView
+            frame={currentFrame}
+            mapConfig={replay?.mapConfig ?? mapConfig}
+            previousFrame={previousFrame}
+            start={replay?.start}
+          />
+        ) : (
+          <MapView
+            frame={currentFrame}
+            mapConfig={replay?.mapConfig ?? mapConfig}
+            selectedObject={selectedObject}
+            onSelectObject={setSelectedObject}
+          />
+        )}
         <aside className="right-rail">
           <EventPanel frames={replay?.frames ?? []} currentFrameIndex={currentFrameIndex} onSeekEvent={seekEvent} />
           <FrameInspector frame={currentFrame} previousFrame={previousFrame} selectedObject={selectedObject} />

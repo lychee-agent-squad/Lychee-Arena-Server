@@ -1,6 +1,4 @@
 package com.huawei.game.Game;
-
-import com.huawei.game.model.Position;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -29,10 +27,6 @@ public class GameMapNode {
     private boolean start;
 
     private boolean terminal;
-
-    public Position toPosition() {
-        return new Position(x, y);
-    }
 
     public void setType(String type) {
         this.type = type;

@@ -1327,11 +1327,9 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
 
     public static GameStartMap getStartMap(GameContext gameContext) {
         GameMap gameMap = gameContext.getRequiredBean(GameBattlefield.class).getGameMap();
-        if (gameMap instanceof GenericGameMap) {
-            GameStartMap startMap = ((GenericGameMap) gameMap).getGameStartMap();
-            if (startMap != null) {
-                return startMap;
-            }
+        GameStartMap startMap = gameMap.getGameStartMap();
+        if (startMap != null) {
+            return startMap;
         }
         throw new GameException("GameStartMap has not be loaded.");
     }
