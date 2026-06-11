@@ -29,21 +29,29 @@ import java.util.function.Consumer;
 @Setter
 @Slf4j
 public class ReplayMachine {
+    /** 常量：单例实例。 */
     public static final ReplayMachine INSTANCE = new ReplayMachine();
 
+    /** 常量：回放文件后缀。 */
     private static final String REPLAY_SUFFIX = ".txt";
 
+    /** 各阵营开局回放写入标记映射表。 */
     private final Map<CampType, AtomicBoolean> startRecorded = new EnumMap<>(CampType.class);
 
+    /** 各阵营结算回放写入标记映射表。 */
     private final Map<CampType, AtomicBoolean> finishRecorded = new EnumMap<>(CampType.class);
 
+    /** 正式回放文件路径。 */
     private String replayFilePath = "./reply.txt";
 
+    /** 调试回放文件路径。 */
     private String debugReplayFilePath = "./debug_reply.txt";
 
+    /** 创建对象实例。 */
     private ReplayMachine() {
     }
 
+    /** 重置内部运行状态。 */
     public void reset() {
         startRecorded.clear();
         finishRecorded.clear();
@@ -66,6 +74,7 @@ public class ReplayMachine {
         }
     }
 
+    /** 处理是否起点逻辑。 */
     public synchronized void start(Consumer<ReplayStart> startConsumer, CampType campType) {
         AtomicBoolean recorded = startRecorded.computeIfAbsent(campType, key -> new AtomicBoolean(false));
         if (recorded.get()) {
@@ -77,12 +86,14 @@ public class ReplayMachine {
         recorded.set(true);
     }
 
+    /** 处理回合号逻辑。 */
     public synchronized void round(Consumer<ReplayRound> roundConsumer, CampType campType) {
         ReplayRound replayRound = new ReplayRound();
         roundConsumer.accept(replayRound);
         appendLine(replayRound, campType);
     }
 
+    /** 处理结束逻辑。 */
     public synchronized void finish(Consumer<ReplayFinish> finishConsumer, CampType campType) {
         AtomicBoolean recorded = finishRecorded.computeIfAbsent(campType, key -> new AtomicBoolean(false));
         if (recorded.get()) {
@@ -94,16 +105,19 @@ public class ReplayMachine {
         recorded.set(true);
     }
 
+    /** 写入调试回放数据。 */
     public synchronized void debug(Consumer<Map<String, Object>> debugConsumer) {
         Map<String, Object> frame = new LinkedHashMap<>();
         debugConsumer.accept(frame);
         appendLineToPath(frame, getDebugReplayPath());
     }
 
+    /** 追加一行回放数据。 */
     private void appendLine(Object lineObj, CampType campType) {
         appendLineToPath(lineObj, getReplayPath(campType));
     }
 
+    /** 向指定路径追加回放数据。 */
     private void appendLineToPath(Object lineObj, Path replayPath) {
         try {
             Optional.ofNullable(replayPath.getParent()).ifPresent(parent -> {
@@ -122,6 +136,7 @@ public class ReplayMachine {
         }
     }
 
+    /** 获取阵营对应的回放路径。 */
     private Path getReplayPath(CampType campType) {
         Path originReplayPath = Paths.get(StringUtils.defaultIfBlank(replayFilePath, "./reply.txt"));
         if (campType == CampType.NONE) {
@@ -133,6 +148,7 @@ public class ReplayMachine {
         return parent == null ? Paths.get(fileName) : parent.resolve(fileName);
     }
 
+    /** 获取调试回放路径。 */
     private Path getDebugReplayPath() {
         return Paths.get(StringUtils.defaultIfBlank(debugReplayFilePath, "./debug_reply.txt"));
     }

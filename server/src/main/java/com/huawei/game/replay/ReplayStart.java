@@ -17,28 +17,40 @@ import java.util.List;
 @Getter
 @Setter
 public class ReplayStart {
+    /** 类型标识。 */
     private String type = "start";
 
+    /** 对战 ID。 */
     private String matchId = "match_001";
 
+    /** 规则版本号。 */
     private String rulesVersion = "3.9";
 
+    /** 对战随机种子。 */
     private long seed = 20260609L;
 
+    /** 总持续回合数。 */
     private int durationRound = 600;
 
+    /** 地图 ID。 */
     private Object mapId;
 
+    /** 地图配置文件名。 */
     private String mapConfigFile;
 
+    /** 地图配置映射表。 */
     private GameStartMap map;
 
+    /** 玩家列表。 */
     private List<ReplayPlayer> players = new ArrayList<>();
 
+    /** 地图站点列表。 */
     private List<GameMapNode> nodes = new ArrayList<>();
 
+    /** 地图路线边列表。 */
     private List<GameMapEdge> edges = new ArrayList<>();
 
+    /** 前端渲染路线折线列表。 */
     private List<Object> routePaths = new ArrayList<>();
 
     /**
@@ -46,12 +58,15 @@ public class ReplayStart {
      */
     private List<LycheeWeatherEvent> weatherSchedule = new ArrayList<>();
 
+    /** 天气事件列表。 */
     private List<LycheeWeatherEvent> weatherEvents = new ArrayList<>();
 
+    /** 设置天气计划列表。 */
     public void setWeatherSchedule(List<LycheeWeatherEvent> weatherSchedule) {
         this.weatherSchedule = weatherSchedule == null ? new ArrayList<>() : weatherSchedule;
     }
 
+    /** 设置天气事件列表。 */
     public void setWeatherEvents(List<LycheeWeatherEvent> weatherEvents) {
         this.weatherEvents = weatherEvents == null ? new ArrayList<>() : weatherEvents;
     }

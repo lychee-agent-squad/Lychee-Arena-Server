@@ -18,18 +18,25 @@ import java.util.Optional;
 @Slf4j
 public class GameServer {
 
+    /** 常量：服务端线程工厂。 */
     private static final PrefixNamedThreadFactory THREAD_FACTORY = new PrefixNamedThreadFactory("GameServer", true);
 
+    /** 监听主机。 */
     private final String host;
 
+    /** 监听端口。 */
     private final int port;
 
+    /** 赛后是否退出进程。 */
     private boolean exitAfterGameOver = true;
 
+    /** Netty 接收线程组。 */
     private EventLoopGroup receivingGroup;
 
+    /** Netty 处理线程组。 */
     private EventLoopGroup processingGroup;
 
+    /** 创建对象实例。 */
     private GameServer(String host, int port) {
         this.host = host;
         this.port = port;
@@ -115,6 +122,7 @@ public class GameServer {
         shutdownGracefully();
     }
 
+    /** 运行内部任务。 */
     private ChannelFuture run() throws InterruptedException {
         Director.INSTANCE.reset();
         GameServerHandler.PLAYER_ADDRESSES.clear();
@@ -134,6 +142,7 @@ public class GameServer {
         return serverBootstrap.bind(this.host, this.port).sync();
     }
 
+    /** 优雅关闭 Netty 线程组。 */
     private void shutdownGracefully() {
         Optional.ofNullable(receivingGroup).ifPresent(EventExecutorGroup::shutdownGracefully);
         Optional.ofNullable(processingGroup).ifPresent(EventExecutorGroup::shutdownGracefully);

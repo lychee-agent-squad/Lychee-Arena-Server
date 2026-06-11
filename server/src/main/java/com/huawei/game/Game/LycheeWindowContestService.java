@@ -20,12 +20,18 @@ import java.util.stream.Collectors;
  * 负责窗口争夺的创建、出牌、判胜和胜后结果分发。
  */
 class LycheeWindowContestService {
+    /** 执行器。 */
     private final LycheeGameRoleKeeper keeper;
+    /** 皇榜任务服务。 */
     private final LycheeTaskService taskService;
+    /** 关隘设卡服务。 */
     private final LycheeGuardService guardService;
+    /** 悬赏服务。 */
     private final LycheeBountyService bountyService;
+    /** 天气与新鲜度服务。 */
     private final LycheeWeatherFreshnessService weatherFreshnessService;
 
+    /** 创建对象实例。 */
     LycheeWindowContestService(LycheeGameRoleKeeper keeper,
                                LycheeTaskService taskService,
                                LycheeGuardService guardService,

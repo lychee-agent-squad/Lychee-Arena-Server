@@ -20,10 +20,12 @@ import java.util.Set;
  * <p>服务端对战逻辑只依赖站点、路线边和渲染层数据；旧版二维格子上的角色占位、移动和基地坐标缓存已删除。</p>
  */
 public class GenericGameMap implements GameMap {
+    /** 游戏开局地图。 */
     @Getter
     @Setter
     private GameStartMap gameStartMap;
 
+    /** 加载地图配置。 */
     @Override
     public void loadMap(GameStartMap map) {
         validateMap(map);

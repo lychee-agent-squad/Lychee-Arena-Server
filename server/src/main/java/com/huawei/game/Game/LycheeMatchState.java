@@ -11,27 +11,39 @@ import java.util.Map;
 @Getter
 @Setter
 public class LycheeMatchState {
+    /** 地图站点列表。 */
     private Map<String, LycheeNodeState> nodes = new LinkedHashMap<>();
 
+    /** 天气事件列表。 */
     private List<LycheeWeatherEvent> weatherEvents = new ArrayList<>();
 
+    /** 进行中的窗口争夺列表。 */
     private List<LycheeContestState> activeContests = new ArrayList<>();
 
+    /** 小分队指令列表。 */
     private List<LycheeSquadOrder> squadOrders = new ArrayList<>();
 
+    /** 皇榜任务列表。 */
     private List<LycheeTaskState> tasks = new ArrayList<>();
 
+    /** 悬赏列表。 */
     private List<LycheeBountyState> bounties = new ArrayList<>();
 
+    /** 争夺序列号。 */
     private int contestSequence;
 
+    /** 小分队指令序列号。 */
     private int squadOrderSequence;
 
+    /** 任务序列号。 */
     private int taskSequence;
 
+    /** 悬赏序列号。 */
     private int bountySequence;
 
+    /** 宫宴冲刺是否已激活。 */
     private boolean rushActive;
 
+    /** 冲刺触发回合。 */
     private int rushTriggerRound;
 }

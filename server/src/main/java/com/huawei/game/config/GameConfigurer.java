@@ -21,8 +21,10 @@ import java.io.IOException;
  **/
 @Slf4j
 public abstract class GameConfigurer {
+    /** 常量：配置环境容器。 */
     private static final StandardEnvironment ENVIRONMENT = new StandardEnvironment();
 
+    /** 常量：资源模式解析器。 */
     private static final ResourcePatternResolver RESOURCE_PATTERN_RESOLVER = new PathMatchingResourcePatternResolver();
 
     static {
@@ -55,6 +57,7 @@ public abstract class GameConfigurer {
         return binder.bindOrCreate(key, type);
     }
 
+    /** 获取配置属性。 */
     public static String getProperty(String key) {
         return ENVIRONMENT.getProperty(key);
     }

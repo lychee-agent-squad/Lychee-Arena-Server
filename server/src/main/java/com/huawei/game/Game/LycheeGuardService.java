@@ -14,9 +14,12 @@ import java.util.stream.Collectors;
  * 负责设卡、攻坚、宫门验核和强行通过规则。
  */
 class LycheeGuardService {
+    /** 执行器。 */
     private final LycheeGameRoleKeeper keeper;
+    /** 悬赏服务。 */
     private final LycheeBountyService bountyService;
 
+    /** 创建对象实例。 */
     LycheeGuardService(LycheeGameRoleKeeper keeper, LycheeBountyService bountyService) {
         this.keeper = keeper;
         this.bountyService = bountyService;
@@ -242,6 +245,7 @@ class LycheeGuardService {
         }
     }
 
+    /** 添加事件。 */
     private LycheeReplayEvent addEvent(LycheeRoundEvents roundEvents, int round, String type) {
         LycheeReplayEvent event = LycheeReplayEvent.of(round, type, roundEvents.getEvents().size() + 1);
         roundEvents.add(event);

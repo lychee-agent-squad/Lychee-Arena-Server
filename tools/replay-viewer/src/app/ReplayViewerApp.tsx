@@ -103,7 +103,7 @@ export function ReplayViewerApp() {
 
   const loadRepoSample = async () => {
     try {
-      const sampleReplyUrl = new URL("../../../../reply_full_coverage_unity_v2.txt", import.meta.url).href;
+      const sampleReplyUrl = new URL("/reply.txt", window.location.href).href;
       const replyResponse = await fetch(sampleReplyUrl);
       if (!replyResponse.ok) {
         throw new Error("内置样例文件读取失败。");
@@ -113,7 +113,7 @@ export function ReplayViewerApp() {
       setReplay(normalizeReplay(parsed));
       setLoadedFiles({
         mapName: "来自 reply start",
-        replyName: "reply_full_coverage_unity_v2.txt",
+        replyName: "reply.txt",
       });
       setCurrentFrameIndex(0);
       setPlaying(false);

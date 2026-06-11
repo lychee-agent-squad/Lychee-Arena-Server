@@ -10,14 +10,19 @@ import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
 public class MessageDecoder {
+    /** 正在接收的消息缓冲区。 */
     private StringBuffer receivingMessage = new StringBuffer();
 
+    /** 完成解码后的消息文本。 */
     private String finalMessage = "";
 
+    /** 解码后的 JSON 对象。 */
     private JSONObject jsonObject;
 
+    /** 消息体字节长度。 */
     private int length = -1;
 
+    /** 解码器是否已过期。 */
     @Getter
     private boolean expired = false;
 
@@ -68,6 +73,7 @@ public class MessageDecoder {
         return false;
     }
 
+    /** 查找消息体结束位置。 */
     private int findBodyEndIndex(String body, int byteLength) {
         int bytes = 0;
         int index = 0;
@@ -103,10 +109,12 @@ public class MessageDecoder {
         return Objects.toString(jsonObject.getString("msg_data"), "");
     }
 
+    /** 获取正在接收的消息缓冲区。 */
     public String getReceivingMessage() {
         return finalMessage.substring(5);
     }
 
+    /** 重置内部运行状态。 */
     public void reset() {
         receivingMessage = new StringBuffer();
         finalMessage = "";

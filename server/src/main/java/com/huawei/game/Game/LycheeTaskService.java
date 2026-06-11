@@ -19,8 +19,10 @@ import java.util.stream.Collectors;
  * 负责皇榜任务刷新、任务门槛和任务完成规则。
  */
 class LycheeTaskService {
+    /** 执行器。 */
     private final LycheeGameRoleKeeper keeper;
 
+    /** 创建对象实例。 */
     LycheeTaskService(LycheeGameRoleKeeper keeper) {
         this.keeper = keeper;
     }
@@ -471,6 +473,7 @@ class LycheeTaskService {
                 .put("taskScore", state.getTaskScore());
     }
 
+    /** 添加事件。 */
     private LycheeReplayEvent addEvent(LycheeRoundEvents roundEvents, int round, String type) {
         LycheeReplayEvent event = LycheeReplayEvent.of(round, type, roundEvents.getEvents().size() + 1);
         roundEvents.getEvents().add(event);

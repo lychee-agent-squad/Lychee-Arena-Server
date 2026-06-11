@@ -255,6 +255,7 @@ class LycheeWeatherFreshnessService {
                 .put("threshold", threshold);
     }
 
+    /** 添加事件。 */
     private LycheeReplayEvent addEvent(LycheeRoundEvents roundEvents, int round, String type) {
         LycheeReplayEvent event = LycheeReplayEvent.of(round, type, roundEvents.getEvents().size() + 1);
         roundEvents.getEvents().add(event);

@@ -23,8 +23,10 @@ public class GameRoundManager {
     // <round,<playerId,GameActions>>
     private final Map<Integer, Map<Integer, GameActions>> playerGameActions = new HashMap<>();
 
+    /** 上一回合号。 */
     private final AtomicInteger previousRound = new AtomicInteger(0);
 
+    /** 回合号。 */
     private final AtomicInteger round = new AtomicInteger(1);
 
     /**

@@ -17,8 +17,10 @@ import java.io.IOException;
 
 @Slf4j
 public class Application {
+    /** 常量：默认回放文件路径。 */
     static final String DEFAULT_REPLAY_FILE_PATH = "./reply.txt";
 
+    /** 服务端启动入口。 */
     public static void main(String[] args) throws ParseException, IOException {
         Options options = new Options();
         options.addOption(Option.builder().option("h").required(false).hasArg(true).desc("Socket listen host").build());
@@ -98,6 +100,7 @@ public class Application {
         GameServer.listen(ip, port).start();
     }
 
+    /** 校验服务端只允许两名玩家对战。 */
     static String requireTwoPlayers(String playerNum) {
         if (!"2".equals(playerNum)) {
             throw new IllegalArgumentException("Lychee arena server supports exactly 2 players per match.");

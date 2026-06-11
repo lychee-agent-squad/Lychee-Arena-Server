@@ -7,6 +7,7 @@ import java.util.Objects;
  * @date 2026-06-08
  **/
 public abstract class GameContexts {
+    /** 全局游戏上下文。 */
     private static GameContext gameContext;
 
     /**

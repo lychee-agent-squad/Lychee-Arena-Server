@@ -36,15 +36,20 @@ import java.util.stream.IntStream;
 
 @Slf4j
 public final class GameMapLoader {
+    /** 常量：默认地图宽度。 */
     private static final int MAP_WIDTH = 80;
 
+    /** 常量：默认地图高度。 */
     private static final int MAP_HEIGHT = 60;
 
+    /** 常量：Excel 单元格格式化器。 */
     private static final DataFormatter FORMATTER = new DataFormatter();
 
+    /** 创建对象实例。 */
     private GameMapLoader() {
     }
 
+    /** 加载资源并转换为目标对象。 */
     public static GameStartMap load(String path) {
         if (StringUtils.endsWithIgnoreCase(path, ".xlsx")) {
             return loadXlsx(path);
@@ -52,6 +57,7 @@ public final class GameMapLoader {
         return loadJson(path);
     }
 
+    /** 加载 JSON 地图配置。 */
     private static GameStartMap loadJson(String path) {
         try (InputStream input = openInput(path)) {
             JSONObject root = JSON.parseObject(input, java.nio.charset.StandardCharsets.UTF_8, JSONObject.class);
@@ -71,6 +77,7 @@ public final class GameMapLoader {
         }
     }
 
+    /** 打开地图配置输入流。 */
     private static InputStream openInput(String path) throws Exception {
         try {
             return new FileUrlResource(ResourceUtils.getURL(path)).getInputStream();
@@ -83,10 +90,12 @@ public final class GameMapLoader {
         }
     }
 
+    /** 判断是否为 Unity 地图配置格式。 */
     private static boolean isUnityMapConfig(JSONObject root) {
         return root != null && root.containsKey("grid") && root.containsKey("map") && root.containsKey("routePaths");
     }
 
+    /** 读取 Unity 地图配置。 */
     private static GameStartMap readUnityMapConfig(JSONObject root) {
         GameStartMap map = new GameStartMap();
         map.setSchemaVersion(root.getString("schemaVersion"));
@@ -112,6 +121,7 @@ public final class GameMapLoader {
         return map;
     }
 
+    /** 提取 CSV 网格数据。 */
     private static String extractCsv(Object value) {
         if (value == null) {
             return "";
@@ -127,6 +137,7 @@ public final class GameMapLoader {
         return String.valueOf(value);
     }
 
+    /** 读取 Unity 站点配置。 */
     private static List<GameMapNode> readUnityNodes(JSONArray array) {
         if (array == null) {
             return new ArrayList<>();
@@ -152,6 +163,7 @@ public final class GameMapLoader {
         return nodes;
     }
 
+    /** 读取 Unity 路线边配置。 */
     private static List<GameMapEdge> readUnityEdges(JSONArray array) {
         if (array == null) {
             return new ArrayList<>();
@@ -172,10 +184,12 @@ public final class GameMapLoader {
         return edges;
     }
 
+    /** 转换原始 JSON 数组为普通列表。 */
     private static List<Object> rawList(JSONArray array) {
         return array == null ? new ArrayList<>() : new ArrayList<>(array);
     }
 
+    /** 规范化地图节点和路线别名。 */
     private static void normalizeAliases(GameStartMap map) {
         if (map == null) {
             throw new GameException("Map json can't be empty.");
@@ -205,6 +219,7 @@ public final class GameMapLoader {
         }
     }
 
+    /** 提取配置文件名。 */
     private static String fileName(String path) {
         String normalized = StringUtils.substringAfterLast(path, "/");
         if (StringUtils.startsWith(normalized, "classpath:")) {
@@ -214,6 +229,7 @@ public final class GameMapLoader {
         return queryIndex >= 0 ? normalized.substring(0, queryIndex) : normalized;
     }
 
+    /** 加载 Excel 地图配置。 */
     private static GameStartMap loadXlsx(String path) {
         try (InputStream input = new FileUrlResource(ResourceUtils.getURL(path)).getInputStream();
              Workbook workbook = new XSSFWorkbook(input)) {
@@ -241,6 +257,7 @@ public final class GameMapLoader {
         }
     }
 
+    /** 读取地图网格工作表。 */
     private static String readGrid(Workbook workbook, String sheetName) {
         Sheet sheet = requireSheet(workbook, sheetName);
         List<String> values = new ArrayList<>(MAP_WIDTH * MAP_HEIGHT);
@@ -253,6 +270,7 @@ public final class GameMapLoader {
         return String.join(",", values);
     }
 
+    /** 读取地图站点列表。 */
     private static List<GameMapNode> readNodes(Workbook workbook) {
         Sheet sheet = requireSheet(workbook, "nodes");
         Map<String, Integer> headers = headers(sheet.getRow(0));
@@ -278,6 +296,7 @@ public final class GameMapLoader {
         return nodes;
     }
 
+    /** 读取地图路线边列表。 */
     private static List<GameMapEdge> readEdges(Workbook workbook) {
         Sheet sheet = requireSheet(workbook, "edges");
         Map<String, Integer> headers = headers(sheet.getRow(0));
@@ -301,6 +320,7 @@ public final class GameMapLoader {
         return edges;
     }
 
+    /** 校验 Excel 地图工作表。 */
     private static void validateWorkbookSheets(Workbook workbook, GameStartMap map, String weatherData) {
         // 任务书要求这些扩展 sheet 随地图一起校验；规则细节仍由 lychee-rule-set.json 承载。
         Set<String> nodeIds = map.getNodes().stream()
@@ -313,6 +333,7 @@ public final class GameMapLoader {
         requireSheet(workbook, "validation");
     }
 
+    /** 校验资源配置引用的站点。 */
     private static void validateResourceNodes(Workbook workbook, Set<String> nodeIds) {
         Sheet sheet = requireSheet(workbook, "resources");
         Map<String, Integer> headers = headers(sheet.getRow(0));
@@ -328,6 +349,7 @@ public final class GameMapLoader {
         }
     }
 
+    /** 校验任务候选站点配置。 */
     private static void validateTaskCandidateNodes(Workbook workbook, Set<String> nodeIds) {
         Sheet sheet = requireSheet(workbook, "task_candidates");
         Map<String, Integer> headers = headers(sheet.getRow(0));
@@ -346,6 +368,7 @@ public final class GameMapLoader {
         }
     }
 
+    /** 校验天气区域网格。 */
     private static void validateWeatherRegions(String weatherData) {
         Set<String> weatherCodes = new HashSet<>();
         for (String code : weatherData.split(",")) {
@@ -356,6 +379,7 @@ public final class GameMapLoader {
         }
     }
 
+    /** 获取必需的 Excel 工作表。 */
     private static Sheet requireSheet(Workbook workbook, String sheetName) {
         Sheet sheet = workbook.getSheet(sheetName);
         if (sheet == null) {
@@ -364,6 +388,7 @@ public final class GameMapLoader {
         return sheet;
     }
 
+    /** 读取表头索引。 */
     private static Map<String, Integer> headers(Row row) {
         if (row == null) {
             throw new GameException("Map xlsx sheet header can't be empty.");
@@ -378,16 +403,19 @@ public final class GameMapLoader {
                         LinkedHashMap::new));
     }
 
+    /** 读取单元格文本值。 */
     private static String value(Row row, Map<String, Integer> headers, String name) {
         Integer index = headers.get(name);
         return index == null ? "" : cellText(row == null ? null : row.getCell(index), "");
     }
 
+    /** 读取整型单元格值。 */
     private static int intValue(Row row, Map<String, Integer> headers, String name, int defaultValue) {
         String value = value(row, headers, name);
         return StringUtils.isBlank(value) ? defaultValue : (int) Math.round(Double.parseDouble(value));
     }
 
+    /** 读取布尔单元格值。 */
     private static boolean boolValue(Row row, Map<String, Integer> headers, String name, boolean defaultValue) {
         String value = value(row, headers, name);
         if (StringUtils.isBlank(value)) {
@@ -397,6 +425,7 @@ public final class GameMapLoader {
         return "true".equals(normalized) || "1".equals(normalized) || "yes".equals(normalized);
     }
 
+    /** 格式化单元格文本。 */
     private static String cellText(Cell cell, String defaultValue) {
         if (cell == null || cell.getCellType() == CellType.BLANK) {
             return defaultValue;

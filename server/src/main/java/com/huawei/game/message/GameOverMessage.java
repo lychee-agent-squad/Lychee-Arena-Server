@@ -9,6 +9,7 @@ import lombok.NoArgsConstructor;
  **/
 @NoArgsConstructor
 public class GameOverMessage extends Message<GameOver> {
+    /** 创建对象实例。 */
     public GameOverMessage(GameOver data) {
         super(data);
         this.msg_name = "over";

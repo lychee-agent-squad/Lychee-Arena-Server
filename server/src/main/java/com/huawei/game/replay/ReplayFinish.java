@@ -14,13 +14,18 @@ import java.util.List;
 @Getter
 @Setter
 public class ReplayFinish {
+    /** 类型标识。 */
     private String type = "over";
 
+    /** 对战 ID。 */
     private String matchId = "match_001";
 
+    /** 结束回合。 */
     private int overRound;
 
+    /** 获胜玩家 ID。 */
     private int winnerPlayerId;
 
+    /** 玩家列表。 */
     private List<GameOverPlayer> players = new ArrayList<>();
 }

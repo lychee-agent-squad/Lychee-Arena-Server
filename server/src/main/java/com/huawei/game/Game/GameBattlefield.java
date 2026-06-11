@@ -14,24 +14,29 @@ import java.util.concurrent.ConcurrentHashMap;
 @Slf4j
 public class GameBattlefield {
 
+    /** 对战状态。 */
     @Getter
     @Setter
     private GameStatus status = GameStatus.IDLE;
 
+    /** 当前对战地图映射表。 */
     @Getter
     @Setter
     private GameMap gameMap = new GenericGameMap();
 
+    /** 在线玩家元数据表。 */
     @Getter
     @Setter
     private Map<Integer, GamePlayerMetadata> gamePlayers = new ConcurrentHashMap<>();
 
+    /** 判断指定数量的玩家是否都已在线。 */
     public boolean isPlayersOnline(int playerNumber) {
         return gamePlayers.size() >= playerNumber && gamePlayers.values()
                 .stream()
                 .allMatch(GamePlayerMetadata::isOnline);
     }
 
+    /** 判断当前对战是否已经结束。 */
     public boolean isGameOver() {
         return this.status == GameStatus.OVER;
     }

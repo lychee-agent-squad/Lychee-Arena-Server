@@ -20,10 +20,13 @@ import java.util.List;
 @NoArgsConstructor
 @AllArgsConstructor
 public class GameActions {
+    /** 对战 ID。 */
     private String matchId;
 
+    /** 玩家 ID。 */
     private int playerId;
 
+    /** 回合号。 */
     private int round;
 
     /**
@@ -32,5 +35,6 @@ public class GameActions {
      */
     private boolean serverGeneratedMissingAction;
 
+    /** 本回合动作列表。 */
     private List<RoleAction> actions = new ArrayList<>();
 }

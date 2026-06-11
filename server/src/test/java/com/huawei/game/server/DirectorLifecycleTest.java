@@ -16,6 +16,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -104,6 +105,35 @@ class DirectorLifecycleTest {
                 .containsExactly("start", "inquire");
         assertThat(blueMessages).extracting(message -> frame(message).getString("msg_name"))
                 .containsExactly("start", "inquire");
+    }
+
+    @Test
+    void gameOverWritesRefereeResultFileFromGameOverData(@TempDir Path tempDir) throws Exception {
+        Path resultPath = tempDir.resolve("result.json");
+        System.setProperty("game.output.replayFilePath", tempDir.resolve("reply.txt").toString());
+        System.setProperty("game.output.debugReplayFilePath", tempDir.resolve("debug_reply.txt").toString());
+        System.setProperty("game.output.dataFilePath", resultPath.toString());
+
+        Director director = Director.INSTANCE;
+        director.reset();
+        director.registerPlayer(registration(1001, "red"), ignored -> {
+        });
+        director.registerPlayer(registration(2002, "blue"), ignored -> {
+        });
+
+        director.gameOver();
+
+        JSONObject result = JSON.parseObject(new String(java.nio.file.Files.readAllBytes(resultPath),
+                java.nio.charset.StandardCharsets.UTF_8));
+        List<Integer> playerIds = result.getJSONArray("players")
+                .stream()
+                .map(JSONObject.class::cast)
+                .map(player -> player.getIntValue("playerId"))
+                .collect(Collectors.toList());
+        assertThat(result.getString("matchId")).isEqualTo("match_001");
+        assertThat(result.getJSONArray("players")).hasSize(2);
+        assertThat(playerIds).containsExactlyInAnyOrder(1001, 2002);
+        assertThat(result.containsKey("winnerPlayerId")).isTrue();
     }
 
     private GameRegistration registration(int playerId, String name) {

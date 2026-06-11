@@ -83,30 +83,40 @@ import java.util.stream.StreamSupport;
  */
 @Slf4j
 public class Director {
+    /** 常量：单例实例。 */
     public static final Director INSTANCE = new Director();
 
+    /** 常量：对战种子序列。 */
     private static final AtomicLong MATCH_SEED_SEQUENCE = new AtomicLong();
 
+    /** 玩家消息消费者表。 */
     private final Map<Integer, Consumer<String>> gameMessageConsumers = new HashMap<>();
 
+    /** 全局游戏上下文。 */
     @Getter
     private final GameContext gameContext = new GenericGameContext();
 
+    /** 规则执行器列表。 */
     @Getter
     private final List<GameRoleKeeper> roleKeepers = StreamSupport.stream(
                     ServiceLoader.load(GameRoleKeeper.class).spliterator(), false)
             .sorted(Comparator.comparingInt(GameRoleKeeper::getOrder))
             .collect(Collectors.toList());
 
+    /** 已执行回合列表。 */
     private final List<Integer> executedRounds = new ArrayList<>();
 
+    /** 红方玩家 ID。 */
     private int redPlayerId = -1;
 
+    /** 蓝方玩家 ID。 */
     private int bluePlayerId = -1;
 
+    /** 创建对象实例。 */
     private Director() {
     }
 
+    /** 重置内部运行状态。 */
     public void reset() {
         log.info("荔枝争运战服务端初始化。");
         gameMessageConsumers.clear();
@@ -132,6 +142,7 @@ public class Director {
         log.info("等待玩家接入，playerNumber={}", gameConfig.getPlayer().getNumber());
     }
 
+    /** 结算本局对战随机种子。 */
     static long resolveMatchSeed(GameConfig gameConfig) {
         long configuredSeed = gameConfig.getSeed();
         if (configuredSeed != 0L) {
@@ -148,6 +159,7 @@ public class Director {
         return generatedSeed;
     }
 
+    /** 计算随机种子摘要。 */
     private static String seedHash(long seed) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -162,6 +174,7 @@ public class Director {
         }
     }
 
+    /** 识别预设玩家阵营。 */
     private void detectedPresetPlayersCamp(PlayerConfig playerConfig) {
         if (playerConfig == null || playerConfig.getJoinIds() == null || playerConfig.getJoinIds().length != 2) {
             redPlayerId = -1;
@@ -173,6 +186,7 @@ public class Director {
         log.info("预设阵营：RED={}, BLUE={}", redPlayerId, bluePlayerId);
     }
 
+    /** 注册玩家配置。 */
     public synchronized void registerPlayer(GameRegistration registration, Consumer<String> startMessageConsumer) {
         int playerId = registration.getPlayerId();
         if (redPlayerId != -1 && bluePlayerId != -1 && redPlayerId != playerId && bluePlayerId != playerId) {
@@ -206,6 +220,7 @@ public class Director {
         startMatch();
     }
 
+    /** 校验服务端只允许两名玩家对战。 */
     private void requireTwoPlayers(GameConfig gameConfig) {
         int playerNumber = Optional.ofNullable(gameConfig.getPlayer())
                 .map(PlayerConfig::getNumber)
@@ -216,6 +231,7 @@ public class Director {
         }
     }
 
+    /** 启动对战。 */
     private void startMatch() {
         GameBattlefield battlefield = gameContext.getRequiredBean(GameBattlefield.class);
         GameStart gameStart = startGame();
@@ -237,6 +253,7 @@ public class Director {
         log.info("比赛已开始，地图和初始状态已下发。");
     }
 
+    /** 写入开局回放数据。 */
     private void replayStart(GameStart gameStart) {
         ReplayMachine.INSTANCE.start(replayStart -> {
             GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
@@ -262,6 +279,7 @@ public class Director {
         }, CampType.NONE);
     }
 
+    /** 结算回放地图ID。 */
     private Object resolveReplayMapId(GameConfig gameConfig, GameStartMap map) {
         if (map != null && map.getMapId() != null && !map.getMapId().trim().isEmpty()) {
             return map.getMapId();
@@ -269,6 +287,7 @@ public class Director {
         return gameConfig.getMap() == null ? 0 : gameConfig.getMap().getMapId();
     }
 
+    /** 结算地图配置文件名。 */
     private String resolveMapConfigFile(GameConfig gameConfig, GameStartMap map) {
         if (map != null && map.getMapConfigFile() != null && !map.getMapConfigFile().trim().isEmpty()) {
             return map.getMapConfigFile();
@@ -286,6 +305,7 @@ public class Director {
         return queryIndex >= 0 ? normalized.substring(0, queryIndex) : normalized;
     }
 
+    /** 处理玩家准备消息并下发询问信息。 */
     public synchronized void playerReady(GameReady gameReady, Consumer<String> inquireMessageConsumer) {
         int playerId = gameReady.getPlayerId();
         gameContext.getBean(GamePlayerMetadata.class, playerId).ifPresent(metadata -> metadata.setOnline(true));
@@ -308,6 +328,7 @@ public class Director {
         });
     }
 
+    /** 处理玩家动作逻辑。 */
     public synchronized void playerAction(GameActions gameActions, Consumer<String> actionResultMessageConsumer) {
         GameBattlefield battlefield = gameContext.getRequiredBean(GameBattlefield.class);
         int playerId = gameActions.getPlayerId();
@@ -328,6 +349,7 @@ public class Director {
         log.info("已收到玩家动作，等待回合窗口到期后结算。round={}, playerId={}", gameActions.getRound(), playerId);
     }
 
+    /** 清理非法或过期的玩家动作。 */
     private void clearGameActions(GameActions gameActions) {
         if (gameActions.getActions() == null) {
             gameActions.setActions(new ArrayList<>());
@@ -337,8 +359,10 @@ public class Director {
         }
     }
 
+    /** 初始化注册超时定时器。 */
     public void initInitiateTimer() {
         new Timer("lychee-register-timeout", true).schedule(new TimerTask() {
+            /** 运行内部任务。 */
             @Override
             public void run() {
                 gameContext.getBean(GameBattlefield.class)
@@ -361,8 +385,10 @@ public class Director {
         }, 1000, 1000);
     }
 
+    /** 初始化准备超时定时器。 */
     private void initStartTimer() {
         new Timer("lychee-ready-timeout", true).schedule(new TimerTask() {
+            /** 运行内部任务。 */
             @Override
             public void run() {
                 GameBattlefield battlefield = gameContext.getBean(GameBattlefield.class).orElse(null);
@@ -381,8 +407,10 @@ public class Director {
         }, 1000, 1000);
     }
 
+    /** 初始化回合推进定时器。 */
     private void initTaskTimer() {
         new Timer("lychee-round-timeout", true).schedule(new TimerTask() {
+            /** 运行内部任务。 */
             @Override
             public void run() {
                 GameBattlefield battlefield = gameContext.getBean(GameBattlefield.class).orElse(null);
@@ -398,6 +426,7 @@ public class Director {
         }, 1000, 200);
     }
 
+    /** 为缺失动作的玩家补充等待动作。 */
     private void appendWaitActionsForMissingPlayers(GameRoundManager roundManager) {
         int round = roundManager.getRound();
         Map<Integer, GameActions> currentActions = roundManager.getCurrentRoundActions();
@@ -415,6 +444,7 @@ public class Director {
         }
     }
 
+    /** 在无玩家调试模式下直接推进对战。 */
     private void directPlay() {
         GameRoundManager roundManager = gameContext.getRequiredBean(GameRoundManager.class);
         int round = roundManager.getRound();
@@ -454,6 +484,7 @@ public class Director {
         });
     }
 
+    /** 写入当前回合回放数据。 */
     private void replayRound() {
         int round = gameContext.getRequiredBean(GameRoundManager.class).getRound();
         List<LycheeReplayEvent> events = gameContext.getBean(LycheeRoundEvents.class)
@@ -482,6 +513,7 @@ public class Director {
         replayDebugRound(round, events);
     }
 
+    /** 写入调试回合回放数据。 */
     private void replayDebugRound(int round, List<LycheeReplayEvent> events) {
         GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
         GameRoundManager roundManager = gameContext.getRequiredBean(GameRoundManager.class);
@@ -502,6 +534,7 @@ public class Director {
         });
     }
 
+    /** 生成对战结算消息。 */
     public GameOverMessage gameOverMessage() {
         GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
         int overRound = gameContext.getRequiredBean(GameRoundManager.class).getRound();
@@ -544,6 +577,7 @@ public class Director {
         return new GameOverMessage(gameOver);
     }
 
+    /** 应用未完成分数。 */
     private void applyUnfinishedScore(LycheeTeamState state) {
         LycheeRuleSet.ScoringRules scoring = LycheeGameRoleKeeper.ruleSet(gameContext).getScoring();
         int taskScore = Math.min(Math.max(0, scoring.getUnfinishedTaskScoreCap()),
@@ -560,6 +594,7 @@ public class Director {
         state.setTotalScore(scoreDetail.getTotal());
     }
 
+    /** 写入结算回放数据。 */
     private void replayFinish(GameOver gameOver) {
         ReplayMachine.INSTANCE.finish(replayFinish -> {
             replayFinish.setMatchId(gameOver.getMatchId());
@@ -569,10 +604,12 @@ public class Director {
         }, CampType.NONE);
     }
 
+    /** 处理询问逻辑。 */
     private GameInquire inquire(int round) {
         return inquire(round, null);
     }
 
+    /** 处理询问逻辑。 */
     private GameInquire inquire(int round, Integer viewerPlayerId) {
         GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
         GameStartMap map = LycheeGameRoleKeeper.getStartMap(gameContext);
@@ -602,6 +639,7 @@ public class Director {
         return gameInquire;
     }
 
+    /** 生成玩家可见的站点视图。 */
     private List<LycheeNodeState> generateNodeView(LycheeMatchState matchState, Integer viewerPlayerId) {
         LycheeTeamState viewer = viewerPlayerId == null ? null
                 : gameContext.getBean(LycheeTeamState.class, viewerPlayerId).orElse(null);
@@ -611,6 +649,7 @@ public class Director {
                 .collect(Collectors.toList());
     }
 
+    /** 转换站点视图。 */
     private LycheeNodeState toNodeView(LycheeNodeState node, LycheeTeamState viewer) {
         LycheeNodeState view = new LycheeNodeState();
         view.setNodeId(node.getNodeId());
@@ -635,6 +674,7 @@ public class Director {
         return view;
     }
 
+    /** 生成悬赏视图。 */
     private List<LycheeBountyState> generateBountyView(LycheeMatchState matchState) {
         return matchState.getBounties()
                 .stream()
@@ -642,6 +682,7 @@ public class Director {
                 .collect(Collectors.toList());
     }
 
+    /** 转换悬赏视图。 */
     private LycheeBountyState toBountyView(LycheeBountyState bounty) {
         LycheeBountyState view = new LycheeBountyState();
         view.setBountyId(bounty.getBountyId());
@@ -659,12 +700,14 @@ public class Director {
         return view;
     }
 
+    /** 生成事件视图。 */
     private List<LycheeReplayEvent> generateEventView(List<LycheeReplayEvent> events) {
         return events.stream()
                 .map(this::toEventView)
                 .collect(Collectors.toList());
     }
 
+    /** 转换事件视图。 */
     private LycheeReplayEvent toEventView(LycheeReplayEvent event) {
         LycheeReplayEvent view = new LycheeReplayEvent();
         view.setEventId(event.getEventId());
@@ -677,12 +720,14 @@ public class Director {
         return view;
     }
 
+    /** 生成静态地图状态。 */
     private LycheeMatchState staticMatchState(GameStartMap map) {
         LycheeMatchState matchState = new LycheeMatchState();
         map.getNodes().forEach(node -> matchState.getNodes().put(node.getNodeId(), LycheeNodeState.fromNode(node)));
         return matchState;
     }
 
+    /** 生成当前回合天气视图。 */
     private Map<String, Object> generateWeather(int round) {
         Map<String, Object> weather = new LinkedHashMap<>();
         int forecastLeadRound = LycheeGameRoleKeeper.ruleSet(gameContext).getWeatherPolicy().getWindows()
@@ -706,6 +751,7 @@ public class Director {
         return weather;
     }
 
+    /** 计算当前对战阶段。 */
     private String phase(int round) {
         GameBattlefield battlefield = gameContext.getBean(GameBattlefield.class).orElse(null);
         if (battlefield != null && battlefield.isGameOver()) {
@@ -714,6 +760,7 @@ public class Director {
         return LycheeGameRoleKeeper.isRushPhase(gameContext, round) ? "RUSH" : "NORMAL";
     }
 
+    /** 生成分数预览。 */
     private Map<String, Object> generateScorePreview() {
         Map<String, Object> scorePreview = new LinkedHashMap<>();
         for (LycheeTeamState state : LycheeGameRoleKeeper.getTeamStates(gameContext)) {
@@ -722,6 +769,7 @@ public class Director {
         return scorePreview;
     }
 
+    /** 生成动作执行结果列表。 */
     private List<ActionResult> generateActionResults(int round) {
         int settledRound = round - 1;
         if (settledRound <= 0) {
@@ -755,6 +803,7 @@ public class Director {
                 .collect(Collectors.toList());
     }
 
+    /** 转换动作结果。 */
     private ActionResult toActionResult(int round, GameActions actions, String errorCode) {
         ActionResult result = new ActionResult();
         result.setRound(round);
@@ -770,6 +819,7 @@ public class Director {
         return result;
     }
 
+    /** 获取首个动作名称。 */
     private String firstActionName(GameActions actions) {
         if (actions.getActions() == null || actions.getActions().isEmpty()
                 || actions.getActions().get(0).getAction() == null) {
@@ -778,6 +828,7 @@ public class Director {
         return actions.getActions().get(0).getAction().name();
     }
 
+    /** 生成玩家询问视图。 */
     private List<PlayerInquire> generateInquirePlayers() {
         return LycheeGameRoleKeeper.getTeamStates(gameContext)
                 .stream()
@@ -785,6 +836,7 @@ public class Director {
                 .collect(Collectors.toList());
     }
 
+    /** 转换玩家询问。 */
     private PlayerInquire toPlayerInquire(LycheeTeamState state) {
         PlayerInquire inquire = new PlayerInquire();
         inquire.setPlayerId(state.getPlayerId());
@@ -831,6 +883,7 @@ public class Director {
         return inquire;
     }
 
+    /** 转换处理询问。 */
     private ProcessInquire toProcessInquire(LycheeTeamState state) {
         if (state.getCurrentProcessType() == null) {
             return null;
@@ -848,6 +901,7 @@ public class Director {
         return process;
     }
 
+    /** 创建本局开局数据。 */
     private GameStart startGame() {
         MapConfig mapConfig = gameContext.getRequiredBean(GameConfig.class).getMap();
         GameStartMap gameStartMap = GameMapLoader.load(mapConfig.getPath());
@@ -878,6 +932,7 @@ public class Director {
         return gameStart;
     }
 
+    /** 绑定阵营并创建开局玩家。 */
     private GameStartPlayer bindCampAndCreateStartPlayer(CampType campType, int presetPlayerId, int defaultPlayerId) {
         int playerId = presetPlayerId == -1 ? defaultPlayerId : presetPlayerId;
         GameStartPlayer startPlayer = new GameStartPlayer();
@@ -891,6 +946,7 @@ public class Director {
         return startPlayer;
     }
 
+    /** 处理玩家连接断开后的离线状态。 */
     public synchronized void breakDown(Integer playerId) {
         log.warn("玩家断线，比赛进入结束流程。playerId={}", playerId);
         gameContext.getBean(GamePlayerMetadata.class, playerId).ifPresent(metadata -> metadata.setOnline(false));
@@ -899,18 +955,22 @@ public class Director {
         gameMessageConsumers.values().forEach(consumer -> consumer.accept(MessageUtils.format(gameOverMessage())));
     }
 
+    /** 判断当前对战是否已经结束。 */
     public boolean isGameOver() {
         return gameContext.getBean(GameBattlefield.class).map(GameBattlefield::isGameOver).orElse(false);
     }
 
+    /** 将对战切换为结束状态并写出结算数据。 */
     public synchronized void gameOver() {
         if (isGameOver()) {
             return;
         }
-        BattleRecorder.outputResultFile(gameContext);
+        GameOverMessage overMessage = gameOverMessage();
+        BattleRecorder.outputResultFile(gameContext, overMessage.getMsg_data());
         gameContext.getBean(GameBattlefield.class).ifPresent(battlefield -> battlefield.setStatus(GameStatus.OVER));
     }
 
+    /** 裁剪客户端上报文本长度。 */
     private String trim(String value, int maxLength) {
         String safe = Objects.toString(value, "");
         return safe.length() <= maxLength ? safe : safe.substring(0, maxLength);

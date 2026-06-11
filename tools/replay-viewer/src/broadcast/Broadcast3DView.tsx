@@ -135,7 +135,7 @@ function addPlayerMarker(group: THREE.Group, player: ReplayPlayer, position: THR
 
 export function Broadcast3DView({ frame, previousFrame, mapConfig, start }: Broadcast3DViewProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
-  const handlesRef = useRef<SceneHandles | undefined>();
+  const handlesRef = useRef<SceneHandles | undefined>(undefined);
   const [webglError, setWebglError] = useState<string | undefined>();
 
   const nodes = useMemo(() => frameNodes(frame, mapConfig), [frame, mapConfig]);
@@ -148,8 +148,12 @@ export function Broadcast3DView({ frame, previousFrame, mapConfig, start }: Broa
   const winner = winnerLabel(frame);
   const previousRound = previousFrame?.type === "round" ? previousFrame.round : undefined;
   const currentRound = frame?.type === "round" ? frame.round : previousRound;
+  const stageReady = Boolean(mapConfig || frame);
 
   useEffect(() => {
+    if (!stageReady || handlesRef.current) {
+      return;
+    }
     const mount = mountRef.current;
     if (!mount) {
       return;
@@ -222,7 +226,7 @@ export function Broadcast3DView({ frame, previousFrame, mapConfig, start }: Broa
       mount.removeChild(renderer.domElement);
       handlesRef.current = undefined;
     };
-  }, []);
+  }, [stageReady]);
 
   useEffect(() => {
     const handles = handlesRef.current;
