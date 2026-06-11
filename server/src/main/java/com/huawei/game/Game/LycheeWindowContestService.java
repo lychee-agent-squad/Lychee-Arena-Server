@@ -365,7 +365,7 @@ class LycheeWindowContestService {
             } else if (contest.getBluePoint() > contest.getRedPoint()) {
                 contest.setWinnerTeamId("BLUE");
             } else {
-                contest.setWinnerTeamId(tieBreak(contest, red, blue));
+                contest.setWinnerTeamId("DRAW");
             }
             recordEffectiveWindowSignals(gameContext, contest, round, roundEvents);
         }
@@ -750,7 +750,7 @@ class LycheeWindowContestService {
         return -1;
     }
 
-    // 统计窗口出牌真实花费，用于DRAW判负和后续计分规则。
+    // Tracks real window-card costs for events and diagnostics.
     private void recordWindowCost(LycheeContestState contest, LycheeTeamState state, int costCount) {
         if (costCount <= 0 || state == null) {
             return;
@@ -801,27 +801,6 @@ class LycheeWindowContestService {
                 && !Objects.equals(attacker.getCamp().name(), contest.getWinnerTeamId())) {
             bountyService.recordGuardBlock(gameContext, nodeState, round, roundEvents);
         }
-    }
-
-    // 窗口平局规则：鲜度优先，再看好果，最后比窗口出牌成本。
-    private String tieBreak(LycheeContestState contest, LycheeTeamState red, LycheeTeamState blue) {
-        if (red == null) {
-            return "BLUE";
-        }
-        if (blue == null) {
-            return "RED";
-        }
-        int freshnessCompare = Double.compare(red.getFreshness(), blue.getFreshness());
-        if (freshnessCompare != 0) {
-            return freshnessCompare > 0 ? "RED" : "BLUE";
-        }
-        if (red.getGoodFruit() != blue.getGoodFruit()) {
-            return red.getGoodFruit() > blue.getGoodFruit() ? "RED" : "BLUE";
-        }
-        if (contest.getRedCostCount() != contest.getBlueCostCount()) {
-            return contest.getRedCostCount() > contest.getBlueCostCount() ? "RED" : "BLUE";
-        }
-        return "DRAW";
     }
 
     // 按 winnerTeamId 映射具体队伍实体，供后续结算读取。

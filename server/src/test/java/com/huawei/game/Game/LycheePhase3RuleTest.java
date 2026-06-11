@@ -2550,6 +2550,51 @@ class LycheePhase3RuleTest {
     }
 
     @Test
+    void equalWindowPointsDrawEvenWhenBlueHasBetterState() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        red.setCurrentNodeId("S07");
+        blue.setCurrentNodeId("S07");
+        red.setFreshness(70.0D);
+        red.setGoodFruit(80);
+        blue.setFreshness(95.0D);
+        blue.setGoodFruit(100);
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.CLAIM_RESOURCE)
+                .targetNodeId("S07")
+                .resourceType("FAST_HORSE")
+                .build());
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.CLAIM_RESOURCE)
+                .targetNodeId("S07")
+                .resourceType("FAST_HORSE")
+                .build());
+        playRound(context);
+        LycheeContestState contest = context.getRequiredBean(LycheeMatchState.class).getActiveContests().get(0);
+        nextRound(context);
+
+        for (int round = 2; round <= 4; round++) {
+            appendWindow(context, round, 1001, contest.getContestId(), "ABSTAIN");
+            appendWindow(context, round, 2002, contest.getContestId(), "ABSTAIN");
+            playRound(context);
+            nextRound(context);
+        }
+
+        LycheeNodeState node = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S07");
+        assertThat(contest.isResolved()).isTrue();
+        assertThat(contest.getRedPoint()).isEqualTo(contest.getBluePoint());
+        assertThat(contest.getWinnerTeamId()).isEqualTo("DRAW");
+        assertThat(node.getResourceStock()).containsEntry("FAST_HORSE", 1);
+        assertThat(red.getResources()).doesNotContainEntry("FAST_HORSE", 1);
+        assertThat(blue.getResources()).doesNotContainEntry("FAST_HORSE", 1);
+        assertThat(red.getCurrentProcessType()).isEqualTo("RESTING");
+        assertThat(blue.getCurrentProcessType()).isEqualTo("RESTING");
+    }
+
+    @Test
     void multipleWindowCardsConflictAndAbstainForThatBeat() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         keeper.init(context);
@@ -2852,7 +2897,7 @@ class LycheePhase3RuleTest {
     }
 
     @Test
-    void windowTieBreakUsesActualCostCountBeforeExtremeTie() {
+    void equalWindowPointsDrawEvenWhenOneSidePaidMoreWindowCost() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         context.putBean(testRuleSet("CLEAR"));
         keeper.init(context);
@@ -2883,10 +2928,15 @@ class LycheePhase3RuleTest {
         }
 
         assertThat(contest.isResolved()).isTrue();
-        assertThat(contest.getWinnerTeamId()).isEqualTo("RED");
+        assertThat(contest.getWinnerTeamId()).isEqualTo("DRAW");
         assertThat(contest.getRedCostCount()).isEqualTo(3);
         assertThat(contest.getBlueCostCount()).isZero();
-        assertThat(red.getResources()).containsEntry("FAST_HORSE", 1);
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getNodes().get("S07").getResourceStock())
+                .containsEntry("FAST_HORSE", 1);
+        assertThat(red.getResources()).doesNotContainEntry("FAST_HORSE", 1);
+        assertThat(blue.getResources()).doesNotContainEntry("FAST_HORSE", 1);
+        assertThat(red.getCurrentProcessType()).isEqualTo("RESTING");
+        assertThat(blue.getCurrentProcessType()).isEqualTo("RESTING");
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
                 .noneSatisfy(event -> assertThat(event.getType()).isEqualTo("WINDOW_EXTREME_TIE"));
     }
