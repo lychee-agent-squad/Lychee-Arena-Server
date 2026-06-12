@@ -287,6 +287,8 @@ const LAYER_LABELS: Array<[keyof VisibleLayers, string]> = [
 ];
 
 const STRATEGY_EDGE_IDS = new Set(["E18", "E19", "E20"]);
+const CONVOY_ICON = "/assets/icons/convoy-general.svg";
+const SQUAD_ICON = "/assets/icons/squad-soldiers.svg";
 
 export function MapView({ frame, mapConfig, selectedObject, onSelectObject }: MapViewProps) {
   const [visibleLayers, setVisibleLayers] = useState<VisibleLayers>(DEFAULT_LAYERS);
@@ -579,9 +581,15 @@ export function MapView({ frame, mapConfig, selectedObject, onSelectObject }: Ma
               {visibleLayers.squads && squadActive && (
                 <g className="squad-badge" transform={`translate(${point.x - nodeRadius * 1.1}, ${point.y - nodeRadius * 0.9})`}>
                   <circle r={nodeRadius * 0.42} />
-                  <text fontSize={textSize * 0.42} y={textSize * 0.14}>
-                    S
-                  </text>
+                  <image
+                    className="squad-icon-image"
+                    height={nodeRadius * 1.28}
+                    href={SQUAD_ICON}
+                    preserveAspectRatio="xMidYMid meet"
+                    width={nodeRadius * 1.28}
+                    x={-nodeRadius * 0.64}
+                    y={-nodeRadius * 0.64}
+                  />
                 </g>
               )}
             </g>
@@ -605,6 +613,15 @@ export function MapView({ frame, mapConfig, selectedObject, onSelectObject }: Ma
               transform={`translate(${point.x + offset}, ${point.y + offset})`}
             >
               <circle className="player-aura" r={playerRadius * 1.72} />
+              <image
+                className="convoy-icon-image"
+                height={playerRadius * 3.3}
+                href={CONVOY_ICON}
+                preserveAspectRatio="xMidYMid meet"
+                width={playerRadius * 3.3}
+                x={-playerRadius * 1.65}
+                y={-playerRadius * 2.62}
+              />
               <path
                 className="convoy-shadow"
                 d={`M ${-playerRadius * 1.05} ${playerRadius * 0.42} h ${playerRadius * 2.1} l ${playerRadius * 0.28} ${playerRadius * 0.28} h ${-playerRadius * 2.66} Z`}
