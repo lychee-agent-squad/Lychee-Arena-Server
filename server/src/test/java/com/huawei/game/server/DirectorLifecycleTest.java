@@ -121,6 +121,28 @@ class DirectorLifecycleTest {
     }
 
     @Test
+    void startMatchGeneratesUniqueMatchIdForCurrentGame(@TempDir Path tempDir) {
+        System.setProperty("game.output.directory", tempDir.toString());
+
+        Director director = Director.INSTANCE;
+        director.reset();
+        List<String> redStart = new ArrayList<>();
+        List<String> blueStart = new ArrayList<>();
+        director.registerPlayer(registration(1001, "red"), redStart::add);
+        director.registerPlayer(registration(2002, "blue"), blueStart::add);
+
+        String redMatchId = frame(redStart.get(0)).getJSONObject("msg_data").getString("matchId");
+        String blueMatchId = frame(blueStart.get(0)).getJSONObject("msg_data").getString("matchId");
+        String configMatchId = director.getGameContext()
+                .getRequiredBean(com.huawei.game.config.GameConfig.class)
+                .getMatchId();
+
+        assertThat(redMatchId).isEqualTo(blueMatchId).isEqualTo(configMatchId);
+        assertThat(redMatchId).isNotEqualTo("match_001");
+        assertThat(redMatchId).matches("match_\\d{8}_\\d{6}_\\d{3}_1001_vs_2002_[0-9a-f]{8}");
+    }
+
+    @Test
     void gameOverMessageWritesResultFileWhenBattlefieldWasAlreadyMarkedOver(@TempDir Path tempDir) throws Exception {
         System.setProperty("game.output.directory", tempDir.toString());
 
@@ -189,21 +211,24 @@ class DirectorLifecycleTest {
         director.playerReady(ready(1001), redMessages::add);
         director.playerReady(ready(2002), blueMessages::add);
         redMessages.clear();
+        String currentMatchId = director.getGameContext()
+                .getRequiredBean(com.huawei.game.config.GameConfig.class)
+                .getMatchId();
 
         GameActions wrongMatch = waitAction(1001, 1);
         wrongMatch.setMatchId("wrong_match");
         director.playerAction(wrongMatch, redMessages::add);
 
         GameActions futureRound = waitAction(1001, 2);
-        futureRound.setMatchId("match_001");
+        futureRound.setMatchId(currentMatchId);
         director.playerAction(futureRound, redMessages::add);
 
         GameActions valid = waitAction(1001, 1);
-        valid.setMatchId("match_001");
+        valid.setMatchId(currentMatchId);
         director.playerAction(valid, redMessages::add);
 
         GameActions duplicate = waitAction(1001, 1);
-        duplicate.setMatchId("match_001");
+        duplicate.setMatchId(currentMatchId);
         director.playerAction(duplicate, redMessages::add);
 
         assertThat(redMessages).extracting(message -> frame(message).getString("msg_name"))

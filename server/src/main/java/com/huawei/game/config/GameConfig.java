@@ -12,7 +12,7 @@ import lombok.Setter;
 @Setter
 public class GameConfig {
     /** 对战 ID。 */
-    private String matchId = "match_001";
+    private String matchId = "";
 
     /** 规则版本号。 */
     private String rulesVersion = "4.1";

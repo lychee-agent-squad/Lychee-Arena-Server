@@ -18,7 +18,7 @@ public class ReplayFinish {
     private String type = "over";
 
     /** 对战 ID。 */
-    private String matchId = "match_001";
+    private String matchId = "";
 
     /** 结束回合。 */
     private int overRound;

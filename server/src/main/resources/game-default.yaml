@@ -1,5 +1,5 @@
 game:
-  matchId: match_001
+  matchId: ""
   rulesVersion: "4.1"
   seedHash: sha256_dev_seed
   debugWithViewRange: false

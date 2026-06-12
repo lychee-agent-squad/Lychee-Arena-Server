@@ -33,6 +33,7 @@ import com.huawei.game.config.GameConfig;
 import com.huawei.game.config.GameConfigurer;
 import com.huawei.game.config.GameMapLoader;
 import com.huawei.game.config.LycheeRuleSet;
+import com.huawei.game.config.MatchIdGenerator;
 import com.huawei.game.config.MatchOutputPaths;
 import com.huawei.game.config.MapConfig;
 import com.huawei.game.config.PlayerConfig;
@@ -973,6 +974,7 @@ public class Director {
         GameStartPlayer red = bindCampAndCreateStartPlayer(CampType.RED, redPlayerId, ids.get(0));
         GameStartPlayer blue = bindCampAndCreateStartPlayer(CampType.BLUE, bluePlayerId, ids.get(ids.size() - 1));
         GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
+        gameConfig.setMatchId(MatchIdGenerator.create(red.getPlayerId(), blue.getPlayerId()));
         configureMatchOutputPaths(gameConfig, red.getPlayerId(), blue.getPlayerId());
         GameStart gameStart = GameStart.withPlayers(red, blue).playOnMap(gameStartMap);
         gameStart.setMatchId(gameConfig.getMatchId());
