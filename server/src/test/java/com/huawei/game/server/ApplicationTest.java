@@ -8,7 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class ApplicationTest {
     @Test
     void defaultOutputDirectoryMatchesRuntimeLayout() {
-        assertThat(Application.DEFAULT_OUTPUT_DIRECTORY).isEqualTo("match_outputs");
+        assertThat(Application.DEFAULT_OUTPUT_DIRECTORY).isEqualTo(".");
     }
 
     @Test

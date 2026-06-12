@@ -21,7 +21,6 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -90,7 +89,7 @@ class DirectorLifecycleTest {
     }
 
     @Test
-    void startMatchGeneratesOutputPathsWithPlayerIdsAndMinuteTimestamp(@TempDir Path tempDir) {
+    void startMatchGeneratesOutputFilesDirectlyUnderOutputDirectory(@TempDir Path tempDir) {
         System.setProperty("game.output.directory", tempDir.toString());
 
         Director director = Director.INSTANCE;
@@ -113,10 +112,9 @@ class DirectorLifecycleTest {
                 .getOutput()
                 .getDataFilePath();
 
-        assertThat(replayFilePath).startsWith(tempDir.toString());
-        assertThat(replayFilePath).matches(Pattern.compile(".*\\d{8}_\\d{6}_1001_vs_2002\\\\replay\\.txt"));
-        assertThat(debugReplayFilePath).matches(Pattern.compile(".*\\d{8}_\\d{6}_1001_vs_2002\\\\debug_replay\\.txt"));
-        assertThat(dataFilePath).matches(Pattern.compile(".*\\d{8}_\\d{6}_1001_vs_2002\\\\data\\.csv"));
+        assertThat(replayFilePath).isEqualTo(tempDir.resolve("replay.txt").toString());
+        assertThat(debugReplayFilePath).isEqualTo(tempDir.resolve("debug_replay.txt").toString());
+        assertThat(dataFilePath).isEqualTo(tempDir.resolve("data.csv").toString());
         assertThat(Files.exists(Paths.get(replayFilePath))).isTrue();
     }
 

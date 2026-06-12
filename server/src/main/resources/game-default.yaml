@@ -7,6 +7,7 @@ game:
   player:
     number: 2
     heroNumber: 0
+    joinIds:
   runtimeSettings:
     maxGameRound: 600
     maxTime: 600
@@ -19,8 +20,8 @@ game:
     maxX: 80
     maxY: 60
   output:
-    replayFilePath: ./reply.txt
-    debugReplayFilePath: ./debug_reply.txt
+    replayFilePath: ./replay.txt
+    debugReplayFilePath: ./debug_replay.txt
     dataFilePath: ./data.csv
   lychee:
     ruleSetPath: classpath:lychee-rule-set.json

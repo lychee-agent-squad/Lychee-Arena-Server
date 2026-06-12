@@ -9,22 +9,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class OutputDirectoryResolverTest {
     @Test
-    void resolvesDefaultAgainstRepositoryRootWhenStartedFromRepositoryRoot() {
+    void resolvesDefaultToRepositoryRootWhenStartedFromRepositoryRoot() {
         Path repositoryRoot = repositoryRoot();
 
-        Path resolved = OutputDirectoryResolver.resolve("match_outputs", repositoryRoot);
+        Path resolved = OutputDirectoryResolver.resolve(OutputDirectoryResolver.DEFAULT_OUTPUT_DIRECTORY, repositoryRoot);
 
-        assertThat(resolved).isEqualTo(repositoryRoot.resolve("match_outputs").normalize());
+        assertThat(resolved).isEqualTo(repositoryRoot.normalize());
     }
 
     @Test
-    void resolvesDefaultAgainstRepositoryRootWhenStartedFromServerModule() {
+    void resolvesDefaultToRepositoryRootWhenStartedFromServerModule() {
         Path repositoryRoot = repositoryRoot();
         Path serverDirectory = repositoryRoot.resolve("server");
 
-        Path resolved = OutputDirectoryResolver.resolve("match_outputs", serverDirectory);
+        Path resolved = OutputDirectoryResolver.resolve(OutputDirectoryResolver.DEFAULT_OUTPUT_DIRECTORY, serverDirectory);
 
-        assertThat(resolved).isEqualTo(repositoryRoot.resolve("match_outputs").normalize());
+        assertThat(resolved).isEqualTo(repositoryRoot.normalize());
     }
 
     @Test

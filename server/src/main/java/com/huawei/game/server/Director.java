@@ -550,7 +550,7 @@ public class Director {
             frame.put("round", round);
             frame.put("tick", round - 1);
             frame.put("phase", phase(round));
-            // debug_reply 是裁判审计文件，可以记录原始提交动作；公开 reply.txt 不写这些输入。
+            // debug_replay 是裁判审计文件，可以记录原始提交动作；公开 replay.txt 不写这些输入。
             frame.put("actions", actions);
             frame.put("events", events);
         });

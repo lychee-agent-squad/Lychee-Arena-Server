@@ -339,7 +339,7 @@ class DirectorInquireProjectionTest {
         matchState.getWeatherEvents().add(weather);
         context.putBean(matchState);
 
-        Path replayPath = tempDir.resolve("reply.txt");
+        Path replayPath = tempDir.resolve("replay.txt");
         ReplayMachine.INSTANCE.setReplayFilePath(replayPath.toString());
         ReplayMachine.INSTANCE.reset();
 
@@ -446,8 +446,8 @@ class DirectorInquireProjectionTest {
         events.add(LycheeReplayEvent.of(1, "WAIT", 1).put("playerId", 1001));
         context.putBean(events);
 
-        Path publicReplayPath = tempDir.resolve("reply.txt");
-        Path debugReplayPath = tempDir.resolve("debug_reply.txt");
+        Path publicReplayPath = tempDir.resolve("replay.txt");
+        Path debugReplayPath = tempDir.resolve("debug_replay.txt");
         ReplayMachine.INSTANCE.setReplayFilePath(publicReplayPath.toString());
         ReplayMachine.INSTANCE.setDebugReplayFilePath(debugReplayPath.toString());
         ReplayMachine.INSTANCE.reset();

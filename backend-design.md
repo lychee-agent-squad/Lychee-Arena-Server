@@ -252,7 +252,7 @@ MVP 不必一次性拆文件，但设计上应避免把全部 V3.9 继续堆进�
 - start 包含 `type/matchId/rulesVersion/seed/durationRound/mapId/mapConfigFile/map/players/nodes/edges/routePaths/weatherSchedule`；同时保留旧字段 `weatherEvents` 以兼容既有工具。
 - round 包含 players、events/messages、nodes、weather、tasks、bounties、contests、scores；Replay 使用权威全量状态，不按实时玩家视角裁剪隐藏字段。
 - over 包含 winner、players、scoreDetail。
-- 公开回放默认写入 `reply.txt`；裁判审计回放默认写入 `debug_reply.txt`，当前每个 `debug_round` 记录该回合原始提交动作和服务端事件，不通过实时接口下发。
+- 公开回放默认写入 `replay.txt`；裁判审计回放默认写入 `debug_replay.txt`，当前每个 `debug_round` 记录该回合原始提交动作和服务端事件，不通过实时接口下发。
 - 同 seed、同动作序列可复现。
 
 后续建议增加：
@@ -436,7 +436,7 @@ TASK 窗口胜方会启动任务处理，极端平局会将任务标记为失败
 - `output.dataFilePath`
 - 各规则参数
 
-启动参数和 YAML 默认值必须统一。当前默认值已收敛为：`roundMaxTimeout=1000ms`、`maxRegisterTimeout=30000ms`、`maxReadyTimeout=30000ms`、`player.number=2`、`map.path=classpath:maps/map_config.json`、`output.replayFilePath=./reply.txt`、`output.debugReplayFilePath=./debug_reply.txt`。`-n` 只接受 `2`；如果系统属性、YAML 或其他启动方式把 `game.player.number` 改成非 2，服务端初始化直接失败，避免出现单人局、多客户端局或电脑补位局。
+启动参数和 YAML 默认值必须统一。当前默认值已收敛为：`roundMaxTimeout=1000ms`、`maxRegisterTimeout=30000ms`、`maxReadyTimeout=30000ms`、`player.number=2`、`map.path=classpath:maps/map_config.json`、`output.replayFilePath=./replay.txt`、`output.debugReplayFilePath=./debug_replay.txt`。`-n` 只接受 `2`；如果系统属性、YAML 或其他启动方式把 `game.player.number` 改成非 2，服务端初始化直接失败，避免出现单人局、多客户端局或电脑补位局。
 
 ## 8. 测试策略
 
@@ -523,8 +523,8 @@ MVP 验收：
 - 将 Unity 地图中的 `legend/weatherRegionRule/assetMapping/dynamicRenderContract` 从透传字段升级为可选强校验。
 - 将 `weatherSchedule.region/endRound/forecastRound` 从兼容默认值改为规则配置驱动。
 - 按 `MovementRule/ResourceRule/GuardRule/ContestRule/TaskRule/SquadRule/ScoreCalculator` 拆分当前较大的 `LycheeGameRoleKeeper`。
-- 收敛实时 `inquire`、公开 `reply.txt`、审计 `debug_reply.txt` 的字段边界，避免隐藏信息误发。
-- 增加双 demo 客户端完整局联调脚本，并把生成的 `reply.txt/data.csv` 纳入样例回归。
+- 收敛实时 `inquire`、公开 `replay.txt`、审计 `debug_replay.txt` 的字段边界，避免隐藏信息误发。
+- 增加双 demo 客户端完整局联调脚本，并把生成的 `replay.txt/data.csv` 纳入样例回归。
 
 ## 12. V4.8.3 定稿差异落地
 

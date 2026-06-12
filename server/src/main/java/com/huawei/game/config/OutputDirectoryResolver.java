@@ -7,7 +7,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 
 public final class OutputDirectoryResolver {
-    public static final String DEFAULT_OUTPUT_DIRECTORY = "match_outputs";
+    public static final String DEFAULT_OUTPUT_DIRECTORY = ".";
 
     private OutputDirectoryResolver() {
     }
