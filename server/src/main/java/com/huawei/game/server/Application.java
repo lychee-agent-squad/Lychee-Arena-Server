@@ -24,6 +24,7 @@ public class Application {
 
     /** 服务端启动入口。 */
     public static void main(String[] args) throws ParseException, IOException {
+        Path logFilePath = LogFileConfigurer.configureProjectRootLogFile();
         Options options = new Options();
         options.addOption(Option.builder().option("h").required(false).hasArg(true).desc("Socket listen host").build());
         options.addOption(Option.builder().option("p").required(false).hasArg(true).desc("Socket listen port").build());
@@ -85,6 +86,7 @@ public class Application {
 
         String logLevel = cmd.getOptionValue("l", "INFO");
         log.info("game log level: {}", logLevel);
+        log.info("game logFilePath: {}", logFilePath);
         Configurator.setAllLevels(LogManager.getRootLogger().getName(), Level.toLevel(logLevel));
         File outputDir = resolvedOutputDirectory.toFile();
         if (!outputDir.exists()) {

@@ -240,6 +240,11 @@ public class Director {
 
         roleKeepers.forEach(roleKeeper -> roleKeeper.init(gameContext));
         replayStart(gameStart);
+        GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
+        log.info("match start prepared, matchId={}, redPlayerId={}, bluePlayerId={}, replay={}, debugReplay={}, data={}",
+                gameConfig.getMatchId(), gameStart.getPlayers().get(0).getPlayerId(),
+                gameStart.getPlayers().get(1).getPlayerId(), gameConfig.getOutput().getReplayFilePath(),
+                gameConfig.getOutput().getDebugReplayFilePath(), gameConfig.getOutput().getDataFilePath());
 
         String startMessage = MessageUtils.format(new GameStartMessage(gameStart));
         gameMessageConsumers.values().forEach(consumer -> consumer.accept(startMessage));
@@ -304,6 +309,7 @@ public class Director {
     /** 处理玩家准备消息并下发询问信息。 */
     public synchronized void playerReady(GameReady gameReady, Consumer<String> inquireMessageConsumer) {
         int playerId = gameReady.getPlayerId();
+        log.info("player ready received, playerId={}", playerId);
         gameContext.getBean(GamePlayerMetadata.class, playerId).ifPresent(metadata -> metadata.setOnline(true));
         gameContext.getBean(LycheeTeamState.class, playerId).ifPresent(state -> state.setOnline(true));
         gameMessageConsumers.putIfAbsent(playerId, inquireMessageConsumer);
@@ -318,6 +324,7 @@ public class Director {
 
         battlefield.setStatus(GameStatus.RUNNING);
         initTaskTimer();
+        log.info("all players ready, match running, matchId={}", gameConfig.getMatchId());
         gameMessageConsumers.forEach((id, consumer) -> {
             consumer.accept(MessageUtils.format(new GameInquireMessage(inquire(1, id))));
             gameContext.getRequiredBean(GameRoundManager.class).recordTimeStamp(1);
@@ -342,6 +349,9 @@ public class Director {
         GameRoundManager roundManager = gameContext.getRequiredBean(GameRoundManager.class);
         String validationError = validateActionPackage(gameActions, roundManager);
         if (validationError != null) {
+            log.warn("action rejected, matchId={}, playerId={}, round={}, errorCode={}, actionCount={}",
+                    gameContext.getRequiredBean(GameConfig.class).getMatchId(), gameActions.getPlayerId(),
+                    gameActions.getRound(), validationError, gameActions.getActions().size());
             actionResultMessageConsumer.accept(MessageUtils.format(new GameErrorMessage(
                     actionError(gameActions, validationError))));
             return;
@@ -350,6 +360,9 @@ public class Director {
         gameMessageConsumers.putIfAbsent(playerId, actionResultMessageConsumer);
         // 回合窗口是固定时长：即使双方都提前提交，也要等 roundMaxTimeout 到期后统一结算。
         log.info("已收到玩家动作，等待回合窗口到期后结算。round={}, playerId={}", gameActions.getRound(), playerId);
+        log.info("action accepted, matchId={}, playerId={}, round={}, actionCount={}",
+                gameContext.getRequiredBean(GameConfig.class).getMatchId(), playerId,
+                gameActions.getRound(), gameActions.getActions().size());
     }
 
     /** 校验客户端 action 包头。 */
@@ -479,11 +492,16 @@ public class Director {
             return;
         }
         executedRounds.add(round);
+        log.info("round resolve start, matchId={}, round={}, submittedPlayers={}",
+                gameContext.getRequiredBean(GameConfig.class).getMatchId(), round,
+                roundManager.getCurrentRoundActions().keySet());
 
         roleKeepers.forEach(roleKeeper -> roleKeeper.beforeAction(gameContext));
         roleKeepers.forEach(roleKeeper -> roleKeeper.action(gameContext));
         roleKeepers.forEach(roleKeeper -> roleKeeper.afterAction(gameContext));
         replayRound();
+        log.info("round resolve finished, matchId={}, round={}",
+                gameContext.getRequiredBean(GameConfig.class).getMatchId(), round);
 
         RuntimeSettings runtimeSettings = gameContext.getRequiredBean(GameConfig.class).getRuntimeSettings();
         GameBattlefield battlefield = gameContext.getRequiredBean(GameBattlefield.class);
@@ -595,6 +613,11 @@ public class Director {
                 .stream()
                 .max(Comparator.comparingInt(GameOverPlayer::getTotalScore))
                 .ifPresent(player -> gameOver.setWinnerPlayerId(player.getPlayerId()));
+        log.info("game over calculated, matchId={}, overRound={}, winnerPlayerId={}, players={}",
+                gameOver.getMatchId(), gameOver.getOverRound(), gameOver.getWinnerPlayerId(),
+                gameOver.getPlayers().stream()
+                        .map(player -> player.getPlayerId() + ":" + player.getTotalScore())
+                        .collect(Collectors.toList()));
         BattleRecorder.outputResultFile(gameContext, gameOver);
         replayFinish(gameOver);
         return new GameOverMessage(gameOver);
@@ -993,6 +1016,8 @@ public class Director {
         paths.applyTo(gameConfig.getOutput());
         ReplayMachine.INSTANCE.setReplayFilePath(paths.getReplayFilePath());
         ReplayMachine.INSTANCE.setDebugReplayFilePath(paths.getDebugReplayFilePath());
+        log.info("match output paths configured, replay={}, debugReplay={}, data={}",
+                paths.getReplayFilePath(), paths.getDebugReplayFilePath(), paths.getDataFilePath());
     }
 
     /** 绑定阵营并创建开局玩家。 */
