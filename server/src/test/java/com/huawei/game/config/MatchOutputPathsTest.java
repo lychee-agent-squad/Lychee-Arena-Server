@@ -23,7 +23,7 @@ class MatchOutputPathsTest {
         assertThat(paths.getDebugReplayFilePath())
                 .isEqualTo(matchDirectory.resolve("debug_replay.txt").toString());
         assertThat(paths.getDataFilePath())
-                .isEqualTo(matchDirectory.resolve("result.json").toString());
+                .isEqualTo(matchDirectory.resolve("data.csv").toString());
     }
 
     @Test
@@ -37,6 +37,6 @@ class MatchOutputPathsTest {
 
         assertThat(output.getReplayFilePath()).endsWith("20260611_090800_1001_vs_2002\\replay.txt");
         assertThat(output.getDebugReplayFilePath()).endsWith("20260611_090800_1001_vs_2002\\debug_replay.txt");
-        assertThat(output.getDataFilePath()).endsWith("20260611_090800_1001_vs_2002\\result.json");
+        assertThat(output.getDataFilePath()).endsWith("20260611_090800_1001_vs_2002\\data.csv");
     }
 }

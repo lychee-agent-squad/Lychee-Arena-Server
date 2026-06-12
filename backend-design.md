@@ -30,7 +30,7 @@
 - Unity 地图 JSON 输入格式 `map_config.json` 的加载、字段映射和地图校验。
 - Reply v2 一行一帧格式，start/round/over 对齐 `reply_full_coverage_unity_v2.txt` 的主结构。
 - Replay start/round/over。
-- `result.json` 输出。
+- `data.csv` 输出。
 - 基础 Bot 可跑完整局。
 
 ### 2.2 后续扩展范围
@@ -503,7 +503,7 @@ MVP 验收：
 - 未提交动作按 WAIT。
 - 非法 MOVE 不崩溃，有事件或 actionResults。
 - Replay 可被前端逐帧播放。
-- `result.json` 包含双方最终状态和得分。
+- `data.csv` 包含双方最终状态和得分。
 - `mvn -q test` 通过。
 
 完整 V3.9 验收：
@@ -524,7 +524,7 @@ MVP 验收：
 - 将 `weatherSchedule.region/endRound/forecastRound` 从兼容默认值改为规则配置驱动。
 - 按 `MovementRule/ResourceRule/GuardRule/ContestRule/TaskRule/SquadRule/ScoreCalculator` 拆分当前较大的 `LycheeGameRoleKeeper`。
 - 收敛实时 `inquire`、公开 `reply.txt`、审计 `debug_reply.txt` 的字段边界，避免隐藏信息误发。
-- 增加双 demo 客户端完整局联调脚本，并把生成的 `reply.txt/result.json` 纳入样例回归。
+- 增加双 demo 客户端完整局联调脚本，并把生成的 `reply.txt/data.csv` 纳入样例回归。
 
 ## 12. V4.8.3 定稿差异落地
 

@@ -15,6 +15,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -27,6 +28,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class DirectorLifecycleTest {
+    private static final String RESULT_CSV_HEADER =
+            "team_id,offline,round,good_fruit_number,freshness,total_scope,progress,player_name";
+
     @AfterEach
     void clearOverrides() {
         System.clearProperty("game.player.number");
@@ -112,7 +116,7 @@ class DirectorLifecycleTest {
         assertThat(replayFilePath).startsWith(tempDir.toString());
         assertThat(replayFilePath).matches(Pattern.compile(".*\\d{8}_\\d{6}_1001_vs_2002\\\\replay\\.txt"));
         assertThat(debugReplayFilePath).matches(Pattern.compile(".*\\d{8}_\\d{6}_1001_vs_2002\\\\debug_replay\\.txt"));
-        assertThat(dataFilePath).matches(Pattern.compile(".*\\d{8}_\\d{6}_1001_vs_2002\\\\result\\.json"));
+        assertThat(dataFilePath).matches(Pattern.compile(".*\\d{8}_\\d{6}_1001_vs_2002\\\\data\\.csv"));
         assertThat(Files.exists(Paths.get(replayFilePath))).isTrue();
     }
 
@@ -136,11 +140,11 @@ class DirectorLifecycleTest {
         director.gameOverMessage();
 
         assertThat(Files.exists(Paths.get(dataFilePath))).isTrue();
-        JSONObject result = JSON.parseObject(new String(Files.readAllBytes(Paths.get(dataFilePath)),
-                java.nio.charset.StandardCharsets.UTF_8));
-        assertThat(result.getString("matchId")).isEqualTo("match_001");
-        assertThat(result.getJSONArray("players")).hasSize(2);
-        assertThat(result.containsKey("winnerPlayerId")).isTrue();
+        List<String> lines = Files.readAllLines(Paths.get(dataFilePath), StandardCharsets.UTF_8);
+        assertThat(lines).hasSize(3);
+        assertThat(lines.get(0)).isEqualTo(RESULT_CSV_HEADER);
+        assertThat(lines).anySatisfy(line -> assertThat(line).startsWith("1001,FALSE,"));
+        assertThat(lines).anySatisfy(line -> assertThat(line).startsWith("2002,FALSE,"));
     }
 
     @Test
@@ -231,17 +235,15 @@ class DirectorLifecycleTest {
 
         director.gameOver();
 
-        JSONObject result = JSON.parseObject(new String(java.nio.file.Files.readAllBytes(Paths.get(dataFilePath)),
-                java.nio.charset.StandardCharsets.UTF_8));
-        List<Integer> playerIds = result.getJSONArray("players")
+        List<String> lines = Files.readAllLines(Paths.get(dataFilePath), StandardCharsets.UTF_8);
+        List<Integer> playerIds = lines
                 .stream()
-                .map(JSONObject.class::cast)
-                .map(player -> player.getIntValue("playerId"))
+                .skip(1)
+                .map(line -> Integer.parseInt(line.split(",", -1)[0]))
                 .collect(Collectors.toList());
-        assertThat(result.getString("matchId")).isEqualTo("match_001");
-        assertThat(result.getJSONArray("players")).hasSize(2);
+        assertThat(lines).hasSize(3);
+        assertThat(lines.get(0)).isEqualTo(RESULT_CSV_HEADER);
         assertThat(playerIds).containsExactlyInAnyOrder(1001, 2002);
-        assertThat(result.containsKey("winnerPlayerId")).isTrue();
     }
 
     private GameRegistration registration(int playerId, String name) {

@@ -21,6 +21,6 @@ game:
   output:
     replayFilePath: ./reply.txt
     debugReplayFilePath: ./debug_reply.txt
-    dataFilePath: ./result.json
+    dataFilePath: ./data.csv
   lychee:
     ruleSetPath: classpath:lychee-rule-set.json

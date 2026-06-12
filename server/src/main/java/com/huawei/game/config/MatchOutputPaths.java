@@ -31,7 +31,7 @@ public class MatchOutputPaths {
         return new MatchOutputPaths(
                 matchDirectory.resolve("replay.txt").toString(),
                 matchDirectory.resolve("debug_replay.txt").toString(),
-                matchDirectory.resolve("result.json").toString());
+                matchDirectory.resolve("data.csv").toString());
     }
 
     public void applyTo(GameOutput output) {
