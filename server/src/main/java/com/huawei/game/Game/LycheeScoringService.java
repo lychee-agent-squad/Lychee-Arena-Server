@@ -7,7 +7,9 @@ import com.huawei.game.config.LycheeRuleSet;
 import com.huawei.game.config.RuntimeSettings;
 import com.huawei.game.model.GameActions;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -79,14 +81,15 @@ class LycheeScoringService {
                 / (double) Math.max(1, ruleSet.getInitial().getGoodFruit()) * scoring.getGoodFruitScore()));
         scoreDetail.setFreshness((int) Math.floor(state.getFreshness()
                 / Math.max(1.0D, ruleSet.getInitial().getFreshness()) * scoring.getFreshnessScore()));
-        scoreDetail.setTime((int) Math.floor(Math.max(0, durationRound - round)
-                / (double) durationRound * scoring.getTimeScore()));
-        scoreDetail.setTasks(cappedTaskScore(gameContext, state));
-        scoreDetail.setBounty(cappedBountyScore(gameContext, state));
+        int taskScore = cappedTaskScore(gameContext, state);
+        int bountyScore = cappedBountyScore(gameContext, state);
+        int rawTimeScore = (int) Math.floor(Math.max(0, durationRound - round)
+                / (double) durationRound * scoring.getTimeScore());
+        scoreDetail.setTime(adjustedTimeScore(scoring, rawTimeScore, taskScore));
+        scoreDetail.setTasks(taskScoreWithMilestones(scoring, taskScore));
+        scoreDetail.setBounty(bountyScoreWithCompletionBonus(scoring, bountyScore));
         scoreDetail.setPenalty(state.getPenaltyScore());
-        scoreDetail.setTotal(Math.max(0, scoreDetail.getDelivery() + scoreDetail.getGoodFruit()
-                + scoreDetail.getFreshness() + scoreDetail.getTime() + scoreDetail.getTasks()
-                + scoreDetail.getBounty() - scoreDetail.getPenalty()));
+        scoreDetail.setTotal(totalScore(scoreDetail));
         state.setScoreDetail(scoreDetail);
         state.setTotalScore(scoreDetail.getTotal());
     }
@@ -101,10 +104,9 @@ class LycheeScoringService {
         if (scoreDetail == null) {
             return;
         }
-        scoreDetail.setTasks(cappedTaskScore(gameContext, state));
-        scoreDetail.setTotal(Math.max(0, scoreDetail.getDelivery() + scoreDetail.getGoodFruit()
-                + scoreDetail.getFreshness() + scoreDetail.getTime() + scoreDetail.getTasks()
-                + scoreDetail.getBounty() - scoreDetail.getPenalty()));
+        LycheeRuleSet.ScoringRules scoring = LycheeGameRoleKeeper.ruleSet(gameContext).getScoring();
+        scoreDetail.setTasks(taskScoreWithMilestones(scoring, cappedTaskScore(gameContext, state)));
+        scoreDetail.setTotal(totalScore(scoreDetail));
         state.setTotalScore(scoreDetail.getTotal());
     }
 
@@ -142,9 +144,7 @@ class LycheeScoringService {
             return;
         }
         scoreDetail.setPenalty(state.getPenaltyScore());
-        scoreDetail.setTotal(Math.max(0, scoreDetail.getDelivery() + scoreDetail.getGoodFruit()
-                + scoreDetail.getFreshness() + scoreDetail.getTime() + scoreDetail.getTasks()
-                + scoreDetail.getBounty() - scoreDetail.getPenalty()));
+        scoreDetail.setTotal(totalScore(scoreDetail));
         state.setTotalScore(scoreDetail.getTotal());
     }
 
@@ -164,7 +164,62 @@ class LycheeScoringService {
         return Math.min(cap, Math.max(0, state.getBountyScore()));
     }
 
-    /** 添加事件。 */
+    /**
+     * 根据任务参与度折减时间分，避免完全直冲交付仍拿满时间优势。
+     */
+    private int adjustedTimeScore(LycheeRuleSet.ScoringRules scoring, int rawTimeScore, int taskScore) {
+        int fullTaskScore = Math.max(0, scoring.getTimeScoreFullTaskScore());
+        if (fullTaskScore <= 0) {
+            return rawTimeScore;
+        }
+        double factor = Math.min(1.0D, Math.max(0, taskScore) / (double) fullTaskScore);
+        return (int) Math.floor(Math.max(0, rawTimeScore) * factor);
+    }
+
+    /**
+     * 在任务基础分上追加里程碑奖励，鼓励持续完成皇榜任务。
+     */
+    private int taskScoreWithMilestones(LycheeRuleSet.ScoringRules scoring, int taskScore) {
+        int result = Math.max(0, taskScore);
+        Map<String, Integer> milestones = Optional.ofNullable(scoring.getTaskMilestoneBonuses())
+                .orElse(Collections.emptyMap());
+        for (Map.Entry<String, Integer> entry : milestones.entrySet()) {
+            int threshold = parsePositiveInt(entry.getKey());
+            if (threshold > 0 && taskScore >= threshold) {
+                result += Math.max(0, Optional.ofNullable(entry.getValue()).orElse(0));
+            }
+        }
+        return Math.min(Math.max(0, scoring.getTaskScoreCap()), result);
+    }
+
+    /**
+     * 完成至少一个破关悬赏后追加一次性奖励，奖励对抗型路线。
+     */
+    private int bountyScoreWithCompletionBonus(LycheeRuleSet.ScoringRules scoring, int bountyScore) {
+        int result = Math.max(0, bountyScore);
+        if (result > 0) {
+            result += Math.max(0, scoring.getBountyCompletionBonus());
+        }
+        return result;
+    }
+
+    /** 解析配置中的正整数门槛，非法配置按无效门槛处理。 */
+    private int parsePositiveInt(String value) {
+        try {
+            return Integer.parseInt(value);
+        } catch (NumberFormatException ex) {
+            return -1;
+        }
+    }
+
+    /** 汇总当前得分明细，并保证最终总分不小于 0。 */
+    private int totalScore(LycheeScoreDetail scoreDetail) {
+        return Math.max(0, scoreDetail.getDelivery() + scoreDetail.getGoodFruit()
+                + scoreDetail.getFreshness() + scoreDetail.getTime() + scoreDetail.getTasks()
+                + scoreDetail.getBounty() - scoreDetail.getPenalty());
+    }
+
+    /** 添加回放事件。 */
     private LycheeReplayEvent addEvent(LycheeRoundEvents roundEvents, int round, String type) {
         LycheeReplayEvent event = LycheeReplayEvent.of(round, type, roundEvents.getEvents().size() + 1);
         roundEvents.getEvents().add(event);

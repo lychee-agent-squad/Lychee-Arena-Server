@@ -199,10 +199,8 @@ class LycheeBountyService {
         if (scoreDetail == null) {
             return;
         }
-        scoreDetail.setBounty(cappedBountyScore(gameContext, state));
-        scoreDetail.setTotal(Math.max(0, scoreDetail.getDelivery() + scoreDetail.getGoodFruit()
-                + scoreDetail.getFreshness() + scoreDetail.getTime() + scoreDetail.getTasks()
-                + scoreDetail.getBounty() - scoreDetail.getPenalty()));
+        scoreDetail.setBounty(bountyScoreWithCompletionBonus(gameContext, state));
+        scoreDetail.setTotal(totalScore(scoreDetail));
         state.setTotalScore(scoreDetail.getTotal());
     }
 
@@ -214,7 +212,25 @@ class LycheeBountyService {
         return Math.min(cap, Math.max(0, state.getBountyScore()));
     }
 
-    /** 添加事件。 */
+    /** 完成至少一个破关悬赏后追加一次性奖励。 */
+    private int bountyScoreWithCompletionBonus(GameContext gameContext, LycheeTeamState state) {
+        int bountyScore = cappedBountyScore(gameContext, state);
+        if (bountyScore <= 0) {
+            return 0;
+        }
+        int bonus = Math.max(0,
+                LycheeGameRoleKeeper.ruleSet(gameContext).getScoring().getBountyCompletionBonus());
+        return bountyScore + bonus;
+    }
+
+    /** 汇总当前得分明细，并保证最终总分不小于 0。 */
+    private int totalScore(LycheeScoreDetail scoreDetail) {
+        return Math.max(0, scoreDetail.getDelivery() + scoreDetail.getGoodFruit()
+                + scoreDetail.getFreshness() + scoreDetail.getTime() + scoreDetail.getTasks()
+                + scoreDetail.getBounty() - scoreDetail.getPenalty());
+    }
+
+    /** 添加回放事件。 */
     private LycheeReplayEvent addEvent(LycheeRoundEvents roundEvents, int round, String type) {
         LycheeReplayEvent event = LycheeReplayEvent.of(round, type, roundEvents.getEvents().size() + 1);
         roundEvents.getEvents().add(event);

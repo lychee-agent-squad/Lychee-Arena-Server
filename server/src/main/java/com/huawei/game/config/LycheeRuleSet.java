@@ -143,6 +143,15 @@ public class LycheeRuleSet {
 
         /** 未送达时悬赏分数上限。 */
         private int unfinishedBountyScoreCap = 15;
+
+        /** 拿满时间分所需的任务分，0 表示不启用任务参与系数。 */
+        private int timeScoreFullTaskScore = 0;
+
+        /** 任务分里程碑奖励，key 为任务分门槛，value 为额外奖励。 */
+        private Map<String, Integer> taskMilestoneBonuses = new LinkedHashMap<>();
+
+        /** 完成任意破关悬赏后的额外奖励。 */
+        private int bountyCompletionBonus = 0;
     }
 
     @Getter

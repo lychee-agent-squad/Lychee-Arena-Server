@@ -15,6 +15,8 @@ import org.junit.jupiter.api.Test;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -96,9 +98,19 @@ class LycheeGameRoleKeeperTest {
         assertThat(ruleSet.getInitial().getGuardActionPoint()).isEqualTo(4);
         assertThat(ruleSet.getFreshness().getThresholds())
                 .containsExactly(90, 80, 70, 60, 50, 40, 30, 20, 10);
-        assertThat(ruleSet.getScoring().getDeliveryScore()).isEqualTo(300);
-        assertThat(ruleSet.getScoring().getTaskScoreCap()).isEqualTo(80);
-        assertThat(ruleSet.getScoring().getBountyScoreCap()).isEqualTo(40);
+        assertThat(ruleSet.getScoring().getDeliveryScore()).isEqualTo(240);
+        assertThat(ruleSet.getScoring().getGoodFruitScore()).isEqualTo(180);
+        assertThat(ruleSet.getScoring().getFreshnessScore()).isEqualTo(180);
+        assertThat(ruleSet.getScoring().getTimeScore()).isEqualTo(70);
+        assertThat(ruleSet.getScoring().getTaskScoreCap()).isEqualTo(220);
+        assertThat(ruleSet.getScoring().getBountyScoreCap()).isEqualTo(80);
+        assertThat(ruleSet.getScoring().getUnfinishedTaskScoreCap()).isEqualTo(80);
+        assertThat(ruleSet.getScoring().getUnfinishedBountyScoreCap()).isEqualTo(25);
+        assertThat(ruleSet.getScoring().getTimeScoreFullTaskScore()).isEqualTo(60);
+        assertThat(ruleSet.getScoring().getTaskMilestoneBonuses())
+                .containsEntry("60", 30)
+                .containsEntry("120", 40);
+        assertThat(ruleSet.getScoring().getBountyCompletionBonus()).isEqualTo(20);
         assertThat(ruleSet.getResources())
                 .extracting(resource -> resource.getNodeId() + ":" + resource.getResourceType() + ":" + resource.getCount())
                 .containsExactly(
@@ -417,6 +429,44 @@ class LycheeGameRoleKeeperTest {
     }
 
     @Test
+    void deliveryTimeScoreIsDiscountedByTaskParticipation() {
+        LycheeRuleSet ruleSet = new LycheeRuleSet();
+        ruleSet.getScoring().setDeliveryScore(0);
+        ruleSet.getScoring().setGoodFruitScore(0);
+        ruleSet.getScoring().setFreshnessScore(0);
+        ruleSet.getScoring().setTimeScore(60);
+        ruleSet.getScoring().setTaskScoreCap(220);
+        ruleSet.getScoring().setTimeScoreFullTaskScore(60);
+
+        assertThat(deliverAtTerminalWithScore(0, 0, ruleSet).getTime()).isZero();
+        assertThat(deliverAtTerminalWithScore(30, 0, ruleSet).getTime()).isEqualTo(29);
+        assertThat(deliverAtTerminalWithScore(60, 0, ruleSet).getTime()).isEqualTo(59);
+    }
+
+    @Test
+    void deliveryAddsTaskAndBountyMilestoneBonuses() {
+        LycheeRuleSet ruleSet = new LycheeRuleSet();
+        ruleSet.getScoring().setDeliveryScore(0);
+        ruleSet.getScoring().setGoodFruitScore(0);
+        ruleSet.getScoring().setFreshnessScore(0);
+        ruleSet.getScoring().setTimeScore(0);
+        ruleSet.getScoring().setTaskScoreCap(220);
+        ruleSet.getScoring().setBountyScoreCap(80);
+        Map<String, Integer> taskMilestoneBonuses = new LinkedHashMap<>();
+        taskMilestoneBonuses.put("60", 30);
+        taskMilestoneBonuses.put("120", 40);
+        ruleSet.getScoring().setTaskMilestoneBonuses(taskMilestoneBonuses);
+        ruleSet.getScoring().setBountyCompletionBonus(20);
+
+        LycheeScoreDetail scoreDetail = deliverAtTerminalWithScore(120, 10, ruleSet);
+
+        assertThat(scoreDetail.getTasks()).isEqualTo(190);
+        assertThat(scoreDetail.getBounty()).isEqualTo(30);
+        assertThat(scoreDetail.getTotal()).isEqualTo(220);
+        assertThat(deliverAtTerminalWithScore(220, 0, ruleSet).getTasks()).isEqualTo(220);
+    }
+
+    @Test
     void deliverRequiresGateVerificationBeforeTerminalDelivery() {
         GameConfig config = defaultConfig();
         GameContext context = createContext(config, gateMap());
@@ -548,6 +598,25 @@ class LycheeGameRoleKeeperTest {
         edge.setBidirectional(true);
         map.setEdges(Collections.singletonList(edge));
         return map;
+    }
+
+    private LycheeScoreDetail deliverAtTerminalWithScore(int taskScore, int bountyScore, LycheeRuleSet ruleSet) {
+        GameContext context = createContext(defaultConfig(), simpleMap(1));
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.setCurrentNodeId("S02");
+        red.setVerified(true);
+        red.setTaskScore(taskScore);
+        red.setBountyScore(bountyScore);
+
+        appendDeliver(context, 1, 1001);
+        appendWait(context, 1, 2002);
+        keeper.beforeAction(context);
+        keeper.action(context);
+
+        assertThat(red.isDelivered()).isTrue();
+        return red.getScoreDetail();
     }
 
     private LycheeRuleSet ruleSetWithGateVerifyRound(int gateVerifyRound) {
