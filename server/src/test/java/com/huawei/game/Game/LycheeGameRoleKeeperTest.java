@@ -106,6 +106,8 @@ class LycheeGameRoleKeeperTest {
         assertThat(ruleSet.getScoring().getBountyScoreCap()).isEqualTo(80);
         assertThat(ruleSet.getScoring().getUnfinishedTaskScoreCap()).isEqualTo(80);
         assertThat(ruleSet.getScoring().getUnfinishedBountyScoreCap()).isEqualTo(25);
+        assertThat(ruleSet.getScoring().getDeliveryScoreFullTaskScore()).isEqualTo(60);
+        assertThat(ruleSet.getScoring().getDeliveryScoreMinFactor()).isEqualTo(0.5D);
         assertThat(ruleSet.getScoring().getTimeScoreFullTaskScore()).isEqualTo(60);
         assertThat(ruleSet.getScoring().getTaskMilestoneBonuses())
                 .containsEntry("60", 30)
@@ -441,6 +443,23 @@ class LycheeGameRoleKeeperTest {
         assertThat(deliverAtTerminalWithScore(0, 0, ruleSet).getTime()).isZero();
         assertThat(deliverAtTerminalWithScore(30, 0, ruleSet).getTime()).isEqualTo(29);
         assertThat(deliverAtTerminalWithScore(60, 0, ruleSet).getTime()).isEqualTo(59);
+    }
+
+    @Test
+    void deliveryBaseScoreIsDiscountedByTaskParticipation() {
+        LycheeRuleSet ruleSet = new LycheeRuleSet();
+        ruleSet.getScoring().setDeliveryScore(240);
+        ruleSet.getScoring().setGoodFruitScore(0);
+        ruleSet.getScoring().setFreshnessScore(0);
+        ruleSet.getScoring().setTimeScore(0);
+        ruleSet.getScoring().setTaskScoreCap(220);
+        ruleSet.getScoring().setDeliveryScoreFullTaskScore(60);
+        ruleSet.getScoring().setDeliveryScoreMinFactor(0.5D);
+
+        assertThat(deliverAtTerminalWithScore(0, 0, ruleSet).getDelivery()).isEqualTo(120);
+        assertThat(deliverAtTerminalWithScore(20, 0, ruleSet).getDelivery()).isEqualTo(120);
+        assertThat(deliverAtTerminalWithScore(40, 0, ruleSet).getDelivery()).isEqualTo(160);
+        assertThat(deliverAtTerminalWithScore(60, 0, ruleSet).getDelivery()).isEqualTo(240);
     }
 
     @Test

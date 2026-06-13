@@ -11,6 +11,8 @@
   },
   "scoring": {
     "deliveryScore": 240,
+    "deliveryScoreFullTaskScore": 60,
+    "deliveryScoreMinFactor": 0.5,
     "goodFruitScore": 180,
     "freshnessScore": 180,
     "timeScore": 70,

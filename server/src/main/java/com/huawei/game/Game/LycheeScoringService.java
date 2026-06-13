@@ -76,13 +76,13 @@ class LycheeScoringService {
         LycheeScoreDetail scoreDetail = new LycheeScoreDetail();
         LycheeRuleSet ruleSet = LycheeGameRoleKeeper.ruleSet(gameContext);
         LycheeRuleSet.ScoringRules scoring = ruleSet.getScoring();
-        scoreDetail.setDelivery(scoring.getDeliveryScore());
+        int taskScore = cappedTaskScore(gameContext, state);
+        int bountyScore = cappedBountyScore(gameContext, state);
+        scoreDetail.setDelivery(adjustedDeliveryScore(scoring, scoring.getDeliveryScore(), taskScore));
         scoreDetail.setGoodFruit((int) Math.floor(state.getGoodFruit()
                 / (double) Math.max(1, ruleSet.getInitial().getGoodFruit()) * scoring.getGoodFruitScore()));
         scoreDetail.setFreshness((int) Math.floor(state.getFreshness()
                 / Math.max(1.0D, ruleSet.getInitial().getFreshness()) * scoring.getFreshnessScore()));
-        int taskScore = cappedTaskScore(gameContext, state);
-        int bountyScore = cappedBountyScore(gameContext, state);
         int rawTimeScore = (int) Math.floor(Math.max(0, durationRound - round)
                 / (double) durationRound * scoring.getTimeScore());
         scoreDetail.setTime(adjustedTimeScore(scoring, rawTimeScore, taskScore));
@@ -162,6 +162,20 @@ class LycheeScoringService {
     private int cappedBountyScore(GameContext gameContext, LycheeTeamState state) {
         int cap = Math.max(0, LycheeGameRoleKeeper.ruleSet(gameContext).getScoring().getBountyScoreCap());
         return Math.min(cap, Math.max(0, state.getBountyScore()));
+    }
+
+    /**
+     * 根据任务参与度折减送达基础分，让完全直冲交付只能拿到保底送达分。
+     */
+    private int adjustedDeliveryScore(LycheeRuleSet.ScoringRules scoring, int rawDeliveryScore, int taskScore) {
+        int fullTaskScore = Math.max(0, scoring.getDeliveryScoreFullTaskScore());
+        if (fullTaskScore <= 0) {
+            return Math.max(0, rawDeliveryScore);
+        }
+        double minFactor = Math.max(0.0D, Math.min(1.0D, scoring.getDeliveryScoreMinFactor()));
+        double taskFactor = Math.min(1.0D, Math.max(0, taskScore) / (double) fullTaskScore);
+        double factor = Math.max(minFactor, taskFactor);
+        return (int) Math.floor(Math.max(0, rawDeliveryScore) * factor);
     }
 
     /**

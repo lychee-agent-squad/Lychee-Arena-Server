@@ -123,6 +123,12 @@ public class LycheeRuleSet {
         /** 送达分数。 */
         private int deliveryScore = 300;
 
+        /** 拿满送达基础分所需的任务分，0 表示不启用送达分参与系数。 */
+        private int deliveryScoreFullTaskScore = 0;
+
+        /** 送达基础分最低保底系数。 */
+        private double deliveryScoreMinFactor = 1.0D;
+
         /** 好果分数。 */
         private int goodFruitScore = 220;
 
