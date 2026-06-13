@@ -316,7 +316,6 @@ MVP Tick：
 合法绑定动作来自配置 `rush.tactics.BREAK_ORDER.bindActions`，当前为：
 
 - `BREAK_GUARD`：本次攻坚 `attackValue + attackBonus`。
-- `WINDOW_CARD`：本次窗口出牌有效时额外增加 `windowPointBonus`。
 - `VERIFY_GATE`：本次验核时间减少 `verifyRoundReduction`，但不低于 `minVerifyRound`。
 
 成本规则：
@@ -325,6 +324,7 @@ MVP Tick：
 - 好果不足且 `badFruit >= badFruitCost` 时，消耗坏果作为兜底。
 - 两者都不足时，本次绑定返回 `RESOURCE_NOT_ENOUGH`。
 - 空放 `BREAK_ORDER` 或绑定到未配置动作，返回 `INVALID_ACTION_TYPE` / `RUSH_TACTIC_INVALID_BINDING`。
+- `BREAK_ORDER` 不允许绑定 `WINDOW_CARD`，也不影响窗口争夺点数。
 
 ### 5.1.2 破关悬赏
 
@@ -339,11 +339,10 @@ MVP Tick：
 
 悬赏领取语义：
 
-- 攻破有效悬赏节点后，完成方总能获得配置的资源奖励。
 - 只有完成方当前总分低于防守方当前总分时，才获得悬赏分。
-- 完成方不低于防守方时，只获得通行/破关效果和资源奖励，不增加悬赏分。
-- 活跃悬赏实时只公开类型、节点、触发原因、分值和归属，不公开随机资源奖励；实时 `BOUNTY_CREATE` 事件同样移除 `rewardResourceType`，避免未领取前泄露奖励。
-- `BOUNTY_CLAIM` 后公开实际奖励资源；Replay/debug replay 保留完整悬赏奖励，供赛后审计。
+- 完成方不低于防守方时，只获得通行/破关效果，不增加悬赏分。
+- 破关悬赏不再随机发放资源；活跃悬赏实时只公开类型、节点、触发原因、分值和归属。
+- `BOUNTY_CLAIM` 公开领取结果和是否得分；Replay/debug replay 保留完整悬赏状态，供赛后审计。
 
 ### 5.1.3 任务与窗口
 
@@ -490,8 +489,8 @@ TASK 窗口胜方会启动任务处理，极端平局会将任务标记为失败
 ### Phase 4：高阶规则
 
 - 小分队：已完成基础派出、延迟落地、RUSH 后禁用新小分队。
-- 皇榜任务：已完成普通任务、RUSH 任务、任务窗口和过期处理。
-- 破关悬赏：已完成主要触发、奖励和得分限制。
+- 皇榜任务：已完成普通任务、RUSH 任务、任务窗口、过期处理和 T04 目标丢失失败。
+- 破关悬赏：已完成主要触发和追赶得分限制，不发随机资源。
 - 宫宴冲刺：已完成持久 RUSH 阶段和终局任务刷新。
 - 终局急策：已完成 RUSH_SPEED、RUSH_PROTECT、BREAK_ORDER 绑定模型。
 
@@ -550,13 +549,16 @@ MVP 验收：
 - 马匹覆盖：`FAST_HORSE`、`SHORT_HORSE` 以及同类移动 buff 按新资源覆盖旧资源，刷新持续回合。
 - RUSH 回溯任务：RUSH 启动时，已完成验关状态的队伍可回溯完成终局验关任务并获得封顶内任务分。
 - 独立悬赏封顶：悬赏得分在领取和最终结算时均按 `bountyScoreCap` 约束。
+- 皇榜任务模板收敛：默认配置仅保留 T01、T02、T04、T06、T08、T09；T03/T10 分别并入鲜度评分和交付评分。
+- T04 目标丢失：清障任务目标被非任务动作清除时，任务进入失败，不补刷、不加分。
+- 破关令收敛：`BREAK_ORDER` 只允许绑定 `BREAK_GUARD`、`VERIFY_GATE`，不再影响 `WINDOW_CARD`。
 - 协议投影补齐：`inquire` 与 Replay 均输出新增移动进度字段，便于前端显示定稿版行进条。
 
 ### 12.3 测试覆盖
 
 - `LycheeGameRoleKeeperTest` 覆盖 V4.8.3 静态配置、移动进度毫秒字段和千分比。
 - `DirectorInquireProjectionTest` 覆盖资源库存公开投影，以及 `PlayerInquire` 新移动字段投影。
-- `LycheePhase3RuleTest` 覆盖马匹资源覆盖刷新、资源不足错误、RUSH 回溯任务完成、任务分和悬赏分独立封顶。
+- `LycheePhase3RuleTest` 覆盖马匹资源覆盖刷新、资源不足错误、RUSH 回溯任务完成、T04 目标丢失、破关令绑定限制、任务分和悬赏分独立封顶。
 
 ### 12.4 后续优化点
 

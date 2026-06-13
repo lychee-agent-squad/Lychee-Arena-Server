@@ -236,6 +236,24 @@ class LycheeTaskService {
         completeTask(gameContext, state, task, round, roundEvents);
     }
 
+    // T04清障任务的目标障碍被任务外动作清除时，任务直接失败且不补刷。
+    void failClearObstacleTasksForLostTarget(GameContext gameContext, String nodeId, int round,
+                                             LycheeRoundEvents roundEvents) {
+        LycheeGameRoleKeeper.matchState(gameContext).getTasks()
+                .stream()
+                .filter(task -> task.isActive() && !task.isCompleted() && !task.isFailed())
+                .filter(task -> Objects.equals(task.getNodeId(), nodeId))
+                .filter(task -> "CLEAR_OBSTACLE".equals(task.getProcessType()))
+                .forEach(task -> {
+                    task.setActive(false);
+                    task.setFailed(true);
+                    addEvent(roundEvents, round, "TASK_TARGET_LOST")
+                            .put("taskId", task.getTaskId())
+                            .put("targetNodeId", nodeId)
+                            .put("reason", "OBSTACLE_CLEARED");
+                });
+    }
+
     // 自动完成类型任务：交付、验宫、窗口触发任务在到达目标时统一收口。
     void completeAutoTasks(GameContext gameContext, LycheeTeamState state, String nodeId,
                            String processType, int round, LycheeRoundEvents roundEvents) {

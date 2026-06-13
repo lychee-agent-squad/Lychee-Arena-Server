@@ -189,7 +189,7 @@
     "tactics": {
       "RUSH_SPEED": {"goodFruitCost": 2, "durationRound": 15, "moveMultiplier": 0.7, "freshnessMultiplier": 1.25},
       "RUSH_PROTECT": {"goodFruitCost": 1, "durationRound": 20, "freshnessMultiplier": 0.6},
-      "BREAK_ORDER": {"goodFruitCost": 1, "badFruitCost": 2, "attackBonus": 3, "windowPointBonus": 1, "verifyRoundReduction": 3, "minVerifyRound": 3, "bindActions": ["BREAK_GUARD", "WINDOW_CARD", "VERIFY_GATE"]}
+      "BREAK_ORDER": {"goodFruitCost": 1, "badFruitCost": 2, "attackBonus": 3, "verifyRoundReduction": 3, "minVerifyRound": 3, "bindActions": ["BREAK_GUARD", "VERIFY_GATE"]}
     }
   },
   "obstacles": {

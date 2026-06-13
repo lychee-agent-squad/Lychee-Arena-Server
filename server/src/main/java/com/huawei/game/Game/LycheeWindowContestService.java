@@ -332,25 +332,19 @@ class LycheeWindowContestService {
             String redCard = consumeWindowCard(gameContext, red, actionMap.get(contest.getRedPlayerId()), contest, roundEvents, round);
             String blueCard = consumeWindowCard(gameContext, blue, actionMap.get(contest.getBluePlayerId()), contest, roundEvents, round);
             String winner = cardWinner(gameContext, redCard, blueCard);
-            int redBreakOrderPointBonus = consumeBreakOrderWindowPointBonus(gameContext, red,
-                    actionMap.get(contest.getRedPlayerId()), contest, redCard, roundEvents, round);
-            int blueBreakOrderPointBonus = consumeBreakOrderWindowPointBonus(gameContext, blue,
-                    actionMap.get(contest.getBluePlayerId()), contest, blueCard, roundEvents, round);
+            rejectBreakOrderWindowBinding(gameContext, red, actionMap.get(contest.getRedPlayerId()), contest, roundEvents, round);
+            rejectBreakOrderWindowBinding(gameContext, blue, actionMap.get(contest.getBluePlayerId()), contest, roundEvents, round);
             if ("RED".equals(winner)) {
                 contest.setRedPoint(contest.getRedPoint() + 1);
             } else if ("BLUE".equals(winner)) {
                 contest.setBluePoint(contest.getBluePoint() + 1);
             }
-            contest.setRedPoint(contest.getRedPoint() + redBreakOrderPointBonus);
-            contest.setBluePoint(contest.getBluePoint() + blueBreakOrderPointBonus);
             addEvent(roundEvents, round, "WINDOW_CARD_REVEAL")
                     .put("contestId", contest.getContestId())
                     .put("roundIndex", contest.getRoundIndex())
                     .put("redCard", redCard)
                     .put("blueCard", blueCard)
                     .put("winner", winner)
-                    .put("redBreakOrderPointBonus", redBreakOrderPointBonus)
-                    .put("blueBreakOrderPointBonus", blueBreakOrderPointBonus)
                     .put("redPoint", contest.getRedPoint())
                     .put("bluePoint", contest.getBluePoint());
             if (contest.getRoundIndex() >= contest.getTotalRounds()) {
@@ -430,6 +424,7 @@ class LycheeWindowContestService {
             if (winner != null && nodeState != null && nodeState.isHasObstacle()) {
                 nodeState.setHasObstacle(false);
                 nodeState.setObstacleType(null);
+                taskService.failClearObstacleTasksForLostTarget(gameContext, nodeState.getNodeId(), round, roundEvents);
                 addEvent(roundEvents, round, "OBSTACLE_CONTEST_WIN")
                         .put("contestId", contest.getContestId())
                         .put("playerId", winner.getPlayerId())
@@ -791,32 +786,16 @@ class LycheeWindowContestService {
                 .findFirst();
     }
 
-    // 窗口出牌若绑定诡计，读取额外加分且写入事件。
-    private int consumeBreakOrderWindowPointBonus(GameContext gameContext, LycheeTeamState state, GameActions actions,
-                                                  LycheeContestState contest, String card,
-                                                  LycheeRoundEvents roundEvents, int round) {
-        if ("ABSTAIN".equals(card) || !hasWindowCardAction(actions, contest)) {
-            return 0;
+    // 窗口牌不允许绑定破关令；出牌仍正常结算，但急策绑定记为非法。
+    private void rejectBreakOrderWindowBinding(GameContext gameContext, LycheeTeamState state, GameActions actions,
+                                               LycheeContestState contest, LycheeRoundEvents roundEvents, int round) {
+        if (state == null) {
+            return;
         }
         RoleAction cardAction = windowCardAction(actions, contest).orElse(null);
-        LycheeRuleSet.RushTacticRule breakOrder = keeper.consumeBreakOrder(gameContext, state, cardAction,
-                ActionType.WINDOW_CARD, round, roundEvents);
-        if (breakOrder == null) {
-            return 0;
+        if (cardAction != null && "BREAK_ORDER".equals(cardAction.getRushTactic())) {
+            keeper.addInvalidEvent(gameContext, roundEvents, round, state, "RUSH_TACTIC_INVALID_BINDING");
         }
-        int bonus = Math.max(0, breakOrder.getWindowPointBonus());
-        if (bonus > 0) {
-            addEvent(roundEvents, round, "BREAK_ORDER_WINDOW_BONUS")
-                    .put("playerId", state.getPlayerId())
-                    .put("contestId", contest.getContestId())
-                    .put("breakOrderPointBonus", bonus);
-        }
-        return bonus;
-    }
-
-    // 判断窗口是否带了 WINDOW_CARD 动作（用于是否可扣诡计和出牌校验）。
-    private boolean hasWindowCardAction(GameActions actions, LycheeContestState contest) {
-        return windowCardAction(actions, contest).isPresent();
     }
 
     // 取窗口卡动作：窗口回合只允许绑定到同一争夺实例。

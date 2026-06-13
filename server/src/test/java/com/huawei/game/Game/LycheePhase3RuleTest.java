@@ -1328,7 +1328,7 @@ class LycheePhase3RuleTest {
     }
 
     @Test
-    void breakOrderAddsConfiguredPointBonusToNextWindowCard() {
+    void breakOrderCannotBindWindowCard() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
         ruleSet.getRush().getTrigger().setMinRound(1);
@@ -1365,10 +1365,11 @@ class LycheePhase3RuleTest {
         playRound(context);
 
         assertThat(red.isBreakOrderReady()).isFalse();
-        assertThat(contest.getRedPoint()).isEqualTo(2);
+        assertThat(red.getRushTacticUsedCount()).isZero();
+        assertThat(contest.getRedPoint()).isEqualTo(1);
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
-                .anySatisfy(event -> assertThat(event.getType()).isEqualTo("BREAK_ORDER_WINDOW_BONUS"))
-                .noneSatisfy(event -> assertThat(event.getPayload())
+                .noneSatisfy(event -> assertThat(event.getType()).isEqualTo("BREAK_ORDER_BIND"))
+                .anySatisfy(event -> assertThat(event.getPayload())
                         .containsEntry("errorCode", "RUSH_TACTIC_INVALID_BINDING"));
     }
 
@@ -1657,6 +1658,43 @@ class LycheePhase3RuleTest {
         assertThat(task.isCompleted()).isTrue();
         assertThat(target.isHasObstacle()).isFalse();
         assertThat(target.getObstacleType()).isNull();
+    }
+
+    @Test
+    void clearObstacleTaskFailsWhenObstacleIsClearedOutsideTask() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getObstacles().getClearActions().add("CLEAR");
+        ruleSet.getObstacles().setMainClearRound(1);
+        LycheeRuleSet.TaskTemplateRule template = taskTemplate("T_CLEAR", "CLEAR_OBSTACLE", "S10", 2, 15);
+        ruleSet.getTasks().getTemplates().add(template);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        blue.setCurrentNodeId("S10");
+        LycheeNodeState target = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S10");
+        target.setHasObstacle(true);
+        target.setObstacleType("ROCKFALL");
+        LycheeTaskState task = addTask(context, template, "TASK_CLEAR", "S10", 1, 20);
+
+        appendWait(context, 1, 1001);
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.CLEAR)
+                .targetNodeId("S10")
+                .build());
+        playRound(context);
+
+        assertThat(target.isHasObstacle()).isFalse();
+        assertThat(task.isActive()).isFalse();
+        assertThat(task.isFailed()).isTrue();
+        assertThat(task.isCompleted()).isFalse();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("TASK_TARGET_LOST");
+                    assertThat(event.getPayload()).containsEntry("taskId", task.getTaskId())
+                            .containsEntry("targetNodeId", "S10")
+                            .containsEntry("reason", "OBSTACLE_CLEARED");
+                });
     }
 
     @Test
@@ -3654,10 +3692,9 @@ class LycheePhase3RuleTest {
         breakOrder.setGoodFruitCost(1);
         breakOrder.setBadFruitCost(2);
         breakOrder.setAttackBonus(3);
-        breakOrder.setWindowPointBonus(1);
         breakOrder.setVerifyRoundReduction(3);
         breakOrder.setMinVerifyRound(3);
-        breakOrder.getBindActions().addAll(Arrays.asList("BREAK_GUARD", "WINDOW_CARD", "VERIFY_GATE"));
+        breakOrder.getBindActions().addAll(Arrays.asList("BREAK_GUARD", "VERIFY_GATE"));
         ruleSet.getRush().getTactics().put("BREAK_ORDER", breakOrder);
         ruleSet.getSquad().getResolveOrder().addAll(Arrays.asList(
                 "SQUAD_REINFORCE", "SQUAD_WEAKEN", "SQUAD_CLEAR", "SQUAD_SCOUT"));
