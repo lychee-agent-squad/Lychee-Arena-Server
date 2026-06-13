@@ -211,7 +211,7 @@
     "illegalPenaltyCap": 20,
     "postDeliverPenaltyPerAction": 5,
     "postDeliverPenaltyCap": 30,
-    "postDeliverPenaltyActions": ["SET_GUARD", "BREAK_GUARD", "FORCED_PASS", "PROCESS", "dock", "SQUAD_SCOUT", "SQUAD_CLEAR", "SQUAD_REINFORCE", "SQUAD_WEAKEN", "WINDOW_CARD", "CLAIM_TASK"]
+    "postDeliverPenaltyActions": ["SET_GUARD", "BREAK_GUARD", "FORCED_PASS", "SQUAD_SCOUT", "SQUAD_CLEAR", "SQUAD_REINFORCE", "SQUAD_WEAKEN", "WINDOW_CARD", "CLAIM_TASK"]
   },
   "retirement": {
     "warningAfterMissingRounds": 10,
