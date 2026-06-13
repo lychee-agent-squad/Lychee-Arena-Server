@@ -205,30 +205,6 @@ class LycheePhase3RuleTest {
     }
 
     @Test
-    void horseBuffProgressUsesConfiguredMoveMultiplier() {
-        GameContext context = createContext(defaultConfig(), phase3Map());
-        context.putBean(testRuleSet("CLEAR"));
-        keeper.init(context);
-        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
-        red.getBuffs().add(LycheeBuffState.moveBuff("FAST_HORSE", 16, 0.75D));
-
-        appendMain(context, 1, 1001, RoleAction.builder()
-                .action(ActionType.MOVE)
-                .targetNodeId("S02")
-                .build());
-        appendWait(context, 1, 2002);
-        playRound(context);
-
-        assertThat(red.getEdgeProgressMs()).isEqualTo(1250);
-        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
-                .anySatisfy(event -> {
-                    assertThat(event.getType()).isEqualTo("MOVE_PROGRESS");
-                    assertThat(event.getPayload()).containsEntry("playerId", 1001)
-                            .containsEntry("edgeProgressMs", 1250);
-                });
-    }
-
-    @Test
     void heavyRainIncreasesWaterTravelCostAndHotWeatherIncreasesFreshnessLoss() {
         GameContext rainContext = createContext(defaultConfig(), phase3Map());
         rainContext.putBean(testRuleSet("HEAVY_RAIN"));

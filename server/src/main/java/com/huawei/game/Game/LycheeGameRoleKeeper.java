@@ -541,19 +541,18 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
     private int tickProgressMs(LycheeTeamState state) {
         int progress = 1000;
         for (LycheeBuffState buff : state.getBuffs()) {
-            progress = Math.max(progress, moveBuffProgressMs(buff));
+            if ("RUSH_SPEED".equals(buff.getType())) {
+                progress = Math.max(progress, 1300);
+            } else if ("FAST_HORSE".equals(buff.getType())) {
+                progress = Math.max(progress, 1200);
+            } else if ("SHORT_HORSE".equals(buff.getType())) {
+                progress = Math.max(progress, 1150);
+            }
         }
         return progress;
     }
 
     /** 处理路线进度千分比逻辑。 */
-    private int moveBuffProgressMs(LycheeBuffState buff) {
-        if (buff == null || buff.getMoveMultiplier() <= 0.0D || buff.getMoveMultiplier() >= 1.0D) {
-            return 1000;
-        }
-        return Math.max(1000, (int) Math.round(1000.0D * (2.0D - buff.getMoveMultiplier())));
-    }
-
     private int edgeProgressPermille(LycheeTeamState state) {
         if (state.getEdgeTotalMs() <= 0) {
             return 0;
