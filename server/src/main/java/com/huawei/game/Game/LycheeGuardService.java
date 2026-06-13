@@ -181,14 +181,21 @@ class LycheeGuardService {
         }
         LycheeRuleSet.RushTacticRule breakOrder = keeper.consumeBreakOrder(gameContext, state, action,
                 ActionType.VERIFY_GATE, round, roundEvents);
-        int verifyRound = verifyGateRound(gameContext, state.getCurrentNodeId(), breakOrder);
+        int verifyRound = verifyGateRound(gameContext, state, state.getCurrentNodeId(), breakOrder, round, roundEvents);
         keeper.startProcess(gameContext, state, "VERIFY_GATE", state.getCurrentNodeId(), verifyRound, round, roundEvents);
     }
 
     // 计算验宫回合：底层规则加诡计减免后还要受最小值下限约束。
     int verifyGateRound(GameContext gameContext, String nodeId, LycheeRuleSet.RushTacticRule breakOrder) {
-        int verifyRound = keeper.processRound(gameContext, nodeId, "VERIFY",
-                Math.max(1, LycheeGameRoleKeeper.ruleSet(gameContext).getProcess().getVerifyGateRound()));
+        return verifyGateRound(gameContext, null, nodeId, breakOrder, 0, null);
+    }
+
+    // 计算带队伍上下文的宫门验核回合，用于探路标记锁定减时。
+    int verifyGateRound(GameContext gameContext, LycheeTeamState state, String nodeId,
+                        LycheeRuleSet.RushTacticRule breakOrder, int round, LycheeRoundEvents roundEvents) {
+        int verifyRound = keeper.processRound(gameContext, state, nodeId, "VERIFY",
+                Math.max(1, LycheeGameRoleKeeper.ruleSet(gameContext).getProcess().getVerifyGateRound()),
+                round, roundEvents);
         if (breakOrder == null) {
             return verifyRound;
         }

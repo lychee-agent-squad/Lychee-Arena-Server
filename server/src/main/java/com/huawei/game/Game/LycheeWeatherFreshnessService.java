@@ -138,8 +138,11 @@ class LycheeWeatherFreshnessService {
             return;
         }
         double before = state.getFreshness();
-        double loss = movingThisRound ? routeFreshnessLoss(gameContext, state.getRouteType())
+        String freshnessRouteType = state.getFreshnessRouteTypeThisRound() == null
+                ? state.getRouteType() : state.getFreshnessRouteTypeThisRound();
+        double loss = movingThisRound ? routeFreshnessLoss(gameContext, freshnessRouteType)
                 : stateFreshnessLoss(gameContext, state);
+        state.setFreshnessRouteTypeThisRound(null);
         loss = loss * weatherFreshnessMultiplier(gameContext, state, movingThisRound, round)
                 * buffFreshnessMultiplier(state);
         state.setFreshness(Math.max(0.0D, before - loss));
@@ -276,6 +279,7 @@ class LycheeWeatherFreshnessService {
         state.setProcessResourceType(null);
         state.setProcessTaskId(null);
         state.setProcessDefense(0);
+        state.setCurrentScoutMarkerNodeId(null);
         state.setFrozenGoodFruit(0);
         addEvent(roundEvents, round, "COST_BANKRUPT")
                 .put("playerId", state.getPlayerId())

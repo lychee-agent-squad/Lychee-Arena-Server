@@ -117,6 +117,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         LycheeRoundEvents roundEvents = gameContext.getRequiredBean(LycheeRoundEvents.class);
         // Tick 顺序很重要：先结算跨 Tick 状态，再创建新争夺，最后执行本 Tick 主动作。
         weatherFreshnessService.tickBuffs(gameContext);
+        pruneExpiredScoutMarkers(gameContext, round, roundEvents);
         weatherFreshnessService.weatherGuards(gameContext, round, roundEvents);
         updateRushPhase(gameContext, round, roundEvents);
         taskService.refreshTasks(gameContext, round, roundEvents);
@@ -489,6 +490,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                     state.getPlayerId(), state.getCurrentNodeId(), targetNodeId, state.getCurrentEdgeCost());
         }
         state.setState("MOVING");
+        state.setFreshnessRouteTypeThisRound(edge.getRouteType());
         state.setEdgeProgressMs(Math.min(state.getEdgeTotalMs(),
                 state.getEdgeProgressMs() + tickProgressMs(state)));
         state.setMoveProgressRound((int) Math.ceil(state.getEdgeProgressMs() / 1000.0D));
@@ -579,18 +581,21 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         }
         state.setProcessResourceType(resourceType);
         startProcess(gameContext, state, "CLAIM_RESOURCE", targetNodeId,
-                claimResourceRound(gameContext, targetNodeId, resourceType), round, roundEvents);
+                claimResourceRound(gameContext, state, targetNodeId, resourceType, round, roundEvents),
+                round, roundEvents);
     }
 
     /** 领取资源回合。 */
-    private int claimResourceRound(GameContext gameContext, String nodeId, String resourceType) {
-        return ruleSet(gameContext).getResources()
+    private int claimResourceRound(GameContext gameContext, LycheeTeamState state, String nodeId, String resourceType,
+                                   int round, LycheeRoundEvents roundEvents) {
+        int baseRound = ruleSet(gameContext).getResources()
                 .stream()
                 .filter(resource -> Objects.equals(resource.getNodeId(), nodeId))
                 .filter(resource -> Objects.equals(resource.getResourceType(), resourceType))
                 .findFirst()
                 .map(LycheeRuleSet.ResourceStock::getClaimRound)
                 .orElse(ruleSet(gameContext).getProcess().getClaimResourceRound());
+        return applyScoutMarkerToProcess(gameContext, state, nodeId, "CLAIM_RESOURCE", baseRound, round, roundEvents);
     }
 
     /**
@@ -640,12 +645,16 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 return;
             }
             LycheeResourceService.decrementResource(state.getResources(), resourceType, 1);
-            state.getScoutedNodeIds().add(targetNodeId);
+            addScoutMarker(gameContext, state, targetNodeId, round, roundEvents);
             addEvent(roundEvents, round, "RESOURCE_USE")
                     .put("playerId", state.getPlayerId())
                     .put("resourceType", resourceType)
                     .put("effect", "REVEAL_NODE")
                     .put("targetNodeId", targetNodeId);
+            return;
+        }
+        if (effect != null && "DOCK_MARKER".equals(effect.getEffectType())) {
+            addInvalidEvent(gameContext, roundEvents, round, state, "INVALID_ACTION_TYPE");
             return;
         }
         if (effect != null && "NO_OP".equals(effect.getEffectType())) {
@@ -743,7 +752,8 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             addInvalidEvent(gameContext, roundEvents, round, state, "INVALID_ACTION_TYPE");
             return;
         }
-        int totalRound = processRound(gameContext, targetNodeId, processType, nodeState.getProcessRound(), round);
+        int totalRound = processRound(gameContext, state, targetNodeId, processType,
+                nodeState.getProcessRound(), round, roundEvents);
         startProcess(gameContext, state, processType, targetNodeId, totalRound, round, roundEvents);
     }
 
@@ -1035,7 +1045,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         }
         if ("SCOUT".equals(effectType)) {
             if (state != null) {
-                state.getScoutedNodeIds().add(order.getTargetNodeId());
+                addScoutMarker(gameContext, state, order.getTargetNodeId(), round, roundEvents);
             }
             addEvent(roundEvents, round, "SQUAD_SCOUT")
                     .put("orderId", order.getOrderId())
@@ -1094,11 +1104,17 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
 
     /** 处理处理回合数逻辑。 */
     int processRound(GameContext gameContext, String nodeId, String processType, int fallbackRound) {
-        return processRound(gameContext, nodeId, processType, fallbackRound, 0);
+        return processRound(gameContext, null, nodeId, processType, fallbackRound, 0, null);
     }
 
     /** 处理处理回合数逻辑。 */
     int processRound(GameContext gameContext, String nodeId, String processType, int fallbackRound, int round) {
+        return processRound(gameContext, null, nodeId, processType, fallbackRound, round, null);
+    }
+
+    /** 计算处理回合数，并在有己方探路标记时锁定本次读条减时。 */
+    int processRound(GameContext gameContext, LycheeTeamState state, String nodeId, String processType,
+                     int fallbackRound, int round, LycheeRoundEvents roundEvents) {
         int baseRound = ruleSet(gameContext).getProcessNodes()
                 .stream()
                 .filter(rule -> Objects.equals(rule.getNodeId(), nodeId))
@@ -1112,7 +1128,123 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         }
         int weatherAdd = weatherFreshnessService.processRoundAdd(gameContext, processType, round);
         // 处理站点的天气加时来自配置，主要覆盖暴雨下码头/水驿处理 +3 秒。
-        return Math.max(1, baseRound + weatherAdd);
+        int totalRound = Math.max(1, baseRound + weatherAdd);
+        return applyScoutMarkerToProcess(gameContext, state, nodeId, processType, totalRound, round, roundEvents);
+    }
+
+    /** 为队伍添加或刷新目标节点的己方探路标记。 */
+    private void addScoutMarker(GameContext gameContext, LycheeTeamState state, String targetNodeId, int round,
+                                LycheeRoundEvents roundEvents) {
+        if (state == null || targetNodeId == null || targetNodeId.trim().isEmpty()) {
+            return;
+        }
+        LycheeRuleSet.SquadRules squadRules = ruleSet(gameContext).getSquad();
+        LycheeScoutMarker marker = new LycheeScoutMarker();
+        marker.setNodeId(targetNodeId);
+        marker.setExpireRound(round + Math.max(0, squadRules.getScoutMarkerTtlRound()));
+        marker.setRemainingTriggers(Math.max(1, squadRules.getScoutMarkerTriggerCount()));
+        marker.setProcessReduceRound(Math.max(0, squadRules.getScoutMarkerProcessReduceRound()));
+        state.getScoutMarkers().put(targetNodeId, marker);
+        state.getScoutedNodeIds().add(targetNodeId);
+        addEvent(roundEvents, round, "SCOUT_MARKER_ADD")
+                .put("playerId", state.getPlayerId())
+                .put("targetNodeId", targetNodeId)
+                .put("expireRound", marker.getExpireRound())
+                .put("remainingTriggers", marker.getRemainingTriggers());
+    }
+
+    /** 清理已经自然过期的探路标记。 */
+    private void pruneExpiredScoutMarkers(GameContext gameContext, int round, LycheeRoundEvents roundEvents) {
+        for (LycheeTeamState state : getTeamStates(gameContext)) {
+            List<String> expiredNodeIds = state.getScoutMarkers().entrySet()
+                    .stream()
+                    .filter(entry -> !Objects.equals(entry.getKey(), state.getCurrentScoutMarkerNodeId()))
+                    .filter(entry -> isScoutMarkerExpired(entry.getValue(), round))
+                    .map(Map.Entry::getKey)
+                    .collect(Collectors.toList());
+            for (String nodeId : expiredNodeIds) {
+                state.getScoutMarkers().remove(nodeId);
+                state.getScoutedNodeIds().remove(nodeId);
+                addEvent(roundEvents, round, "SCOUT_MARKER_EXPIRE")
+                        .put("playerId", state.getPlayerId())
+                        .put("targetNodeId", nodeId);
+            }
+        }
+    }
+
+    /** 判断探路标记是否已经过期。 */
+    private boolean isScoutMarkerExpired(LycheeScoutMarker marker, int round) {
+        return marker == null || marker.getRemainingTriggers() <= 0
+                || (marker.getExpireRound() > 0 && round > marker.getExpireRound());
+    }
+
+    /** 在适用读条开始时锁定探路减时，但不立即消耗触发次数。 */
+    private int applyScoutMarkerToProcess(GameContext gameContext, LycheeTeamState state, String nodeId,
+                                          String processType, int totalRound, int round,
+                                          LycheeRoundEvents roundEvents) {
+        if (state == null) {
+            return totalRound;
+        }
+        state.setCurrentScoutMarkerNodeId(null);
+        if (nodeId == null || processType == null || round <= 0 || !isScoutMarkerProcessType(gameContext, processType)) {
+            return totalRound;
+        }
+        LycheeScoutMarker marker = state.getScoutMarkers().get(nodeId);
+        if (isScoutMarkerExpired(marker, round)) {
+            state.getScoutMarkers().remove(nodeId);
+            state.getScoutedNodeIds().remove(nodeId);
+            return totalRound;
+        }
+        int reducedRound = Math.max(ruleSet(gameContext).getSquad().getScoutMarkerMinProcessRound(),
+                totalRound - marker.getProcessReduceRound());
+        if (reducedRound >= totalRound) {
+            return totalRound;
+        }
+        state.setCurrentScoutMarkerNodeId(nodeId);
+        if (roundEvents != null) {
+            addEvent(roundEvents, round, "SCOUT_MARKER_APPLY")
+                    .put("playerId", state.getPlayerId())
+                    .put("targetNodeId", nodeId)
+                    .put("processType", processType)
+                    .put("beforeRound", totalRound)
+                    .put("afterRound", reducedRound);
+        }
+        return reducedRound;
+    }
+
+    /** 判断当前处理类型是否允许享受探路减时。 */
+    private boolean isScoutMarkerProcessType(GameContext gameContext, String processType) {
+        List<String> processTypes = ruleSet(gameContext).getSquad().getScoutMarkerProcessTypes();
+        return processTypes != null && processTypes.contains(processType);
+    }
+
+    /** 成功完成读条后扣除已经锁定的探路标记触发次数。 */
+    void consumeAppliedScoutMarker(GameContext gameContext, LycheeTeamState state, int round,
+                                   LycheeRoundEvents roundEvents) {
+        String nodeId = state == null ? null : state.getCurrentScoutMarkerNodeId();
+        if (nodeId == null) {
+            return;
+        }
+        LycheeScoutMarker marker = state.getScoutMarkers().get(nodeId);
+        if (marker != null) {
+            marker.setRemainingTriggers(Math.max(0, marker.getRemainingTriggers() - 1));
+            addEvent(roundEvents, round, "SCOUT_MARKER_CONSUME")
+                    .put("playerId", state.getPlayerId())
+                    .put("targetNodeId", nodeId)
+                    .put("remainingTriggers", marker.getRemainingTriggers());
+            if (isScoutMarkerExpired(marker, round)) {
+                state.getScoutMarkers().remove(nodeId);
+                state.getScoutedNodeIds().remove(nodeId);
+            }
+        }
+        state.setCurrentScoutMarkerNodeId(null);
+    }
+
+    /** 读条失败或中断时仅解除本次锁定，不扣除探路标记触发次数。 */
+    void clearAppliedScoutMarker(LycheeTeamState state) {
+        if (state != null) {
+            state.setCurrentScoutMarkerNodeId(null);
+        }
     }
 
     /**
@@ -1134,6 +1266,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             state.setVerified(true);
             state.setState("IDLE");
             taskService.completeAutoTasks(gameContext, state, state.getCurrentNodeId(), "RUSH_VERIFY_GATE", round, roundEvents);
+            consumeAppliedScoutMarker(gameContext, state, round, roundEvents);
             addEvent(roundEvents, round, "VERIFY_GATE_COMPLETE")
                     .put("playerId", state.getPlayerId())
                     .put("nodeId", state.getCurrentNodeId());
@@ -1157,6 +1290,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         } else {
             // 配置化站点处理只负责消耗时间；业务奖励由任务/窗口等上层规则触发。
             state.setState("IDLE");
+            consumeAppliedScoutMarker(gameContext, state, round, roundEvents);
             addEvent(roundEvents, round, "PROCESS_COMPLETE")
                     .put("playerId", state.getPlayerId())
                     .put("processType", state.getCurrentProcessType())
@@ -1169,6 +1303,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         state.setProcessResourceType(null);
         state.setProcessTaskId(null);
         state.setProcessDefense(0);
+        state.setCurrentScoutMarkerNodeId(null);
     }
 
     /** 转换处理类型对应的状态名。 */
@@ -1194,11 +1329,13 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 || nodeState.getResourceStock().getOrDefault(resourceType, 0) <= 0) {
             addInvalidEvent(gameContext, roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
             state.setState("IDLE");
+            clearAppliedScoutMarker(state);
             return;
         }
         LycheeResourceService.decrementResource(nodeState.getResourceStock(), resourceType, 1);
         LycheeResourceService.incrementResource(state.getResources(), resourceType, 1);
         state.setState("IDLE");
+        consumeAppliedScoutMarker(gameContext, state, round, roundEvents);
         addEvent(roundEvents, round, "RESOURCE_CLAIM")
                 .put("playerId", state.getPlayerId())
                 .put("nodeId", state.getProcessTargetNodeId())
@@ -1212,11 +1349,13 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         if (nodeState == null) {
             addInvalidEvent(gameContext, roundEvents, round, state, "TARGET_NOT_FOUND");
             state.setState("IDLE");
+            clearAppliedScoutMarker(state);
             return;
         }
         if (!nodeState.isHasObstacle()) {
             addInvalidEvent(gameContext, roundEvents, round, state, "OBSTACLE_NOT_FOUND");
             state.setState("IDLE");
+            clearAppliedScoutMarker(state);
             return;
         }
         // 当前每队只有一个主读条，frozenGoodFruit 即为本次 CLEAR 的待支付成本。
@@ -1226,6 +1365,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         nodeState.setObstacleType(null);
         taskService.failClearObstacleTasksForLostTarget(gameContext, nodeState.getNodeId(), round, roundEvents);
         state.setState("IDLE");
+        consumeAppliedScoutMarker(gameContext, state, round, roundEvents);
         addEvent(roundEvents, round, "OBSTACLE_CLEAR")
                 .put("playerId", state.getPlayerId())
                 .put("targetNodeId", nodeState.getNodeId())

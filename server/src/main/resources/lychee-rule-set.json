@@ -34,10 +34,14 @@
     "BRANCH": 0.07,
     "PALACE_ROAD": 0.06,
     "DEFAULT_MOVE": 0.5,
+    "IDLE": 0.05,
     "PROCESSING": 0.05,
     "WAITING": 0.05,
     "RESTING": 0.05,
-    "FORCED_PASSING": 0.05
+    "CONTESTING": 0.05,
+    "VERIFYING": 0.05,
+    "FORCED_PASSING": 0.05,
+    "COST_BANKRUPT": 0.05
   },
   "resources": [
     {"nodeId": "S03", "resourceType": "ICE_BOX", "count": 1, "claimRound": 3},
@@ -135,6 +139,11 @@
     "delayDivisor": 3,
     "delayMaxRound": 15,
     "mountainFogScoutExtraRound": 3,
+    "scoutMarkerTtlRound": 45,
+    "scoutMarkerTriggerCount": 1,
+    "scoutMarkerProcessReduceRound": 2,
+    "scoutMarkerMinProcessRound": 2,
+    "scoutMarkerProcessTypes": ["CLAIM_RESOURCE", "CLAIM_TASK", "VERIFY", "VERIFY_GATE", "CLEAR_OBSTACLE", "BOARD", "WATER_TRANSFER"],
     "resolveOrder": ["SQUAD_REINFORCE", "SQUAD_WEAKEN", "SQUAD_CLEAR", "SQUAD_SCOUT"],
     "tactics": {
       "SQUAD_SCOUT": {"manpowerCost": 1, "effectType": "SCOUT"},

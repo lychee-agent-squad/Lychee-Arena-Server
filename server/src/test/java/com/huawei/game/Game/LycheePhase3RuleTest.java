@@ -96,28 +96,110 @@ class LycheePhase3RuleTest {
     }
 
     @Test
-    void scoutedNodeMarkerDoesNotReduceProcessTimeInCurrentLogic() {
+    void scoutedNodeMarkerReducesEligibleProcessTimeAndConsumesAfterSuccess() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        LycheeRuleSet.ResourceEffect intel = new LycheeRuleSet.ResourceEffect();
+        intel.setEffectType("REVEAL_NODE");
+        ruleSet.getResourceEffects().put("INTEL", intel);
         ruleSet.getProcessNodes().add(processNode("S04", "BOARD", 6, true));
         context.putBean(ruleSet);
         keeper.init(context);
         LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
         red.setCurrentNodeId("S04");
-        red.getScoutedNodeIds().add("S04");
+        red.getResources().put("INTEL", 1);
 
         appendMain(context, 1, 1001, RoleAction.builder()
-                .action(ActionType.PROCESS)
+                .action(ActionType.USE_RESOURCE)
+                .resourceType("INTEL")
                 .targetNodeId("S04")
                 .build());
         appendWait(context, 1, 2002);
         playRound(context);
+        nextRound(context);
+
+        appendMain(context, 2, 1001, RoleAction.builder()
+                .action(ActionType.PROCESS)
+                .targetNodeId("S04")
+                .build());
+        appendWait(context, 2, 2002);
+        playRound(context);
 
         assertThat(red.getCurrentProcessType()).isEqualTo("BOARD");
-        assertThat(red.getProcessTotalRound()).isEqualTo(6);
+        assertThat(red.getProcessTotalRound()).isEqualTo(4);
         assertThat(red.getScoutedNodeIds()).contains("S04");
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
-                .noneSatisfy(event -> assertThat(event.getType()).isEqualTo("SCOUTED_APPLY"));
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("SCOUT_MARKER_APPLY");
+                    assertThat(event.getPayload()).containsEntry("targetNodeId", "S04")
+                            .containsEntry("beforeRound", 6)
+                            .containsEntry("afterRound", 4);
+                });
+
+        for (int round = 3; round <= 5; round++) {
+            nextRound(context);
+            appendWait(context, round, 1001);
+            appendWait(context, round, 2002);
+            playRound(context);
+        }
+
+        assertThat(red.getCurrentProcessType()).isNull();
+        assertThat(red.getScoutedNodeIds()).doesNotContain("S04");
+        assertThat(red.getScoutMarkers()).doesNotContainKey("S04");
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("SCOUT_MARKER_CONSUME");
+                    assertThat(event.getPayload()).containsEntry("targetNodeId", "S04");
+                });
+    }
+
+    @Test
+    void arrivalFreshnessUsesCompletedEdgeRouteTypeInsteadOfDefaultMoveFallback() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getRouteFreshnessLoss().put("DEFAULT_MOVE", 0.5D);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.setCurrentNodeId("S02");
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.MOVE)
+                .targetNodeId("S03")
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        assertThat(red.getCurrentNodeId()).isEqualTo("S03");
+        assertThat(red.getRouteType()).isNull();
+        assertThat(red.getFreshness()).isEqualTo(99.94D);
+    }
+
+    @Test
+    void boatRightActiveUseIsRejectedAndDoesNotConsumeMarkerResource() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        LycheeRuleSet.ResourceEffect boatRight = new LycheeRuleSet.ResourceEffect();
+        boatRight.setEffectType("DOCK_MARKER");
+        ruleSet.getResourceEffects().put("BOAT_RIGHT", boatRight);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.getResources().put("BOAT_RIGHT", 1);
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.USE_RESOURCE)
+                .resourceType("BOAT_RIGHT")
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        assertThat(red.getResources()).containsEntry("BOAT_RIGHT", 1);
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("INVALID_ACTION");
+                    assertThat(event.getPayload()).containsEntry("errorCode", "INVALID_ACTION_TYPE");
+                });
     }
 
     @Test

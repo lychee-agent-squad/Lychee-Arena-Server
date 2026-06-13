@@ -45,6 +45,9 @@ public class LycheeTeamState {
     /** 当前路线类型。 */
     private String routeType;
 
+    /** 本结算帧实际用于鲜度损耗的移动路线类型。 */
+    private String freshnessRouteTypeThisRound;
+
     /** 移动进度回合数。 */
     private int moveProgressRound;
 
@@ -176,6 +179,12 @@ public class LycheeTeamState {
 
     /** 已探路站点集合。 */
     private Set<String> scoutedNodeIds = new HashSet<>();
+
+    /** 当前仍可触发减时的己方探路标记。 */
+    private Map<String, LycheeScoutMarker> scoutMarkers = new LinkedHashMap<>();
+
+    /** 当前主读条已经锁定使用的探路标记节点。 */
+    private String currentScoutMarkerNodeId;
 
     /** 已完成本次停留所需处理的站点集合，离开后重新进入会清除。 */
     private Set<String> processedNodeIds = new HashSet<>();

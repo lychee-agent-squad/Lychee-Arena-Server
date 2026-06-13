@@ -4,6 +4,7 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -355,6 +356,23 @@ public class LycheeRuleSet {
 
         /** 山路迷雾探路额外回合。 */
         private int mountainFogScoutExtraRound = 3;
+
+        /** 探路标记持续回合数。 */
+        private int scoutMarkerTtlRound = 45;
+
+        /** 探路标记可成功触发次数。 */
+        private int scoutMarkerTriggerCount = 1;
+
+        /** 探路标记减少的读条回合数。 */
+        private int scoutMarkerProcessReduceRound = 2;
+
+        /** 探路标记生效后的最低读条回合数。 */
+        private int scoutMarkerMinProcessRound = 2;
+
+        /** 探路标记可作用的处理类型。 */
+        private List<String> scoutMarkerProcessTypes = new ArrayList<>(Arrays.asList(
+                "CLAIM_RESOURCE", "CLAIM_TASK", "VERIFY", "VERIFY_GATE",
+                "CLEAR_OBSTACLE", "BOARD", "WATER_TRANSFER"));
 
         /** 结算顺序列表。 */
         private List<String> resolveOrder = new ArrayList<>();

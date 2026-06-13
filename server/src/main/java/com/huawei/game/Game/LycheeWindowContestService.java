@@ -426,7 +426,8 @@ class LycheeWindowContestService {
         } else if ("GATE".equals(contest.getContestType())) {
             LycheeTeamState winner = contestWinnerState(contest, red, blue);
             if (winner != null && !winner.isVerified()) {
-                int verifyRound = guardService.verifyGateRound(gameContext, contest.getTargetNodeId(), null);
+                int verifyRound = guardService.verifyGateRound(gameContext, winner, contest.getTargetNodeId(),
+                        null, round, roundEvents);
                 keeper.queueProcess(winner, "VERIFY_GATE", contest.getTargetNodeId(), verifyRound);
                 addEvent(roundEvents, round, "GATE_CONTEST_WIN")
                         .put("contestId", contest.getContestId())
@@ -441,7 +442,9 @@ class LycheeWindowContestService {
                 if (taskService.canStartTask(gameContext, winner, task, template) && taskService.consumeTaskStartCost(winner, template)) {
                     taskService.protectExpiredTaskForWinner(task, winner, round, roundEvents);
                     winner.setProcessTaskId(task.getTaskId());
-                    keeper.queueProcess(winner, "CLAIM_TASK", task.getNodeId(), task.getProcessRound());
+                    int processTotalRound = keeper.processRound(gameContext, winner, task.getNodeId(), "CLAIM_TASK",
+                            task.getProcessRound(), round, roundEvents);
+                    keeper.queueProcess(winner, "CLAIM_TASK", task.getNodeId(), processTotalRound);
                     addEvent(roundEvents, round, "TASK_CONTEST_WIN")
                             .put("contestId", contest.getContestId())
                             .put("playerId", winner.getPlayerId())
@@ -472,8 +475,8 @@ class LycheeWindowContestService {
             LycheeNodeState nodeState = LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(contest.getTargetNodeId());
             if (winner != null && nodeState != null && nodeState.getProcessType() != null) {
                 String processType = nodeState.getProcessType();
-                int processTotalRound = keeper.processRound(gameContext, contest.getTargetNodeId(), processType,
-                        nodeState.getProcessRound(), round);
+                int processTotalRound = keeper.processRound(gameContext, winner, contest.getTargetNodeId(), processType,
+                        nodeState.getProcessRound(), round, roundEvents);
                 keeper.queueProcess(winner, processType, contest.getTargetNodeId(), processTotalRound);
                 taskService.completeDockWindowTasks(gameContext, winner, contest, round, roundEvents);
                 addEvent(roundEvents, round, "DOCK_CONTEST_WIN")

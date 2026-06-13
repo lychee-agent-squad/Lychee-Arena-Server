@@ -159,7 +159,9 @@ class LycheeTaskService {
             return;
         }
         state.setProcessTaskId(task.getTaskId());
-        keeper.startProcess(gameContext, state, "CLAIM_TASK", task.getNodeId(), task.getProcessRound(), round, roundEvents);
+        int processRound = keeper.processRound(gameContext, state, task.getNodeId(), "CLAIM_TASK",
+                task.getProcessRound(), round, roundEvents);
+        keeper.startProcess(gameContext, state, "CLAIM_TASK", task.getNodeId(), processRound, round, roundEvents);
     }
 
     // 按taskId查找任务，供动作和窗口争夺统一使用。
@@ -249,11 +251,13 @@ class LycheeTaskService {
         if (task == null || !task.isActive() || task.isCompleted()) {
             keeper.addInvalidEvent(gameContext, roundEvents, round, state, "TASK_NOT_FOUND");
             state.setState("IDLE");
+            keeper.clearAppliedScoutMarker(state);
             return;
         }
         if (isTaskProtectedForOther(task, state)) {
             keeper.addInvalidEvent(gameContext, roundEvents, round, state, "TASK_PROTECTED");
             state.setState("IDLE");
+            keeper.clearAppliedScoutMarker(state);
             return;
         }
         if ("CLEAR_OBSTACLE".equals(task.getProcessType())) {
@@ -264,6 +268,7 @@ class LycheeTaskService {
             }
         }
         completeTask(gameContext, state, task, round, roundEvents);
+        keeper.consumeAppliedScoutMarker(gameContext, state, round, roundEvents);
     }
 
     // T04清障任务的目标障碍被任务外动作清除时，任务直接失败且不补刷。
