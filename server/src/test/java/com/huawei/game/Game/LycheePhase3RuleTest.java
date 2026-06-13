@@ -265,7 +265,7 @@ class LycheePhase3RuleTest {
         playRound(rainWaterContext);
 
         assertThat(rainWaterContext.getRequiredBean(LycheeTeamState.class, 1001).getFreshness())
-                .isEqualTo(99.948D);
+                .isEqualTo(99.95D);
     }
 
     @Test

@@ -3,6 +3,8 @@ package com.huawei.game.Game;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -177,4 +179,8 @@ public class LycheeTeamState {
 
     /** 已完成本次停留所需处理的站点集合，离开后重新进入会清除。 */
     private Set<String> processedNodeIds = new HashSet<>();
+
+    public void setFreshness(double freshness) {
+        this.freshness = BigDecimal.valueOf(freshness).setScale(2, RoundingMode.HALF_UP).doubleValue();
+    }
 }
