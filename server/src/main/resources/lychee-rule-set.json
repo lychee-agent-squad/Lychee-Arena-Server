@@ -13,7 +13,7 @@
     "deliveryScore": 300,
     "goodFruitScore": 220,
     "freshnessScore": 220,
-    "timeScore": 140,
+    "timeScore": 120,
     "taskScoreCap": 80,
     "bountyScoreCap": 40,
     "unfinishedTaskScoreCap": 40
@@ -40,21 +40,21 @@
     "FORCED_PASSING": 0.05
   },
   "resources": [
-    {"nodeId": "S03", "resourceType": "ICE_BOX", "count": 1, "claimRound": 3},
-    {"nodeId": "S03", "resourceType": "PASS_TOKEN", "count": 1, "claimRound": 3},
-    {"nodeId": "S03", "resourceType": "INTEL", "count": 1, "claimRound": 3},
-    {"nodeId": "S04", "resourceType": "SHORT_HORSE", "count": 1, "claimRound": 3},
-    {"nodeId": "S04", "resourceType": "BOAT_RIGHT", "count": 1, "claimRound": 3},
-    {"nodeId": "S04", "resourceType": "INTEL", "count": 1, "claimRound": 3},
-    {"nodeId": "S07", "resourceType": "ICE_BOX", "count": 1, "claimRound": 3},
-    {"nodeId": "S07", "resourceType": "FAST_HORSE", "count": 1, "claimRound": 3},
-    {"nodeId": "S07", "resourceType": "INTEL", "count": 1, "claimRound": 3},
-    {"nodeId": "S09", "resourceType": "FAST_HORSE", "count": 1, "claimRound": 3},
-    {"nodeId": "S09", "resourceType": "OFFICIAL_PERMIT", "count": 1, "claimRound": 3},
-    {"nodeId": "S09", "resourceType": "INTEL", "count": 1, "claimRound": 3},
-    {"nodeId": "S13", "resourceType": "PASS_TOKEN", "count": 1, "claimRound": 3},
-    {"nodeId": "S13", "resourceType": "OFFICIAL_PERMIT", "count": 1, "claimRound": 3},
-    {"nodeId": "S13", "resourceType": "INTEL", "count": 1, "claimRound": 3}
+    {"nodeId": "S03", "resourceType": "ICE_BOX", "count": 1, "claimRound": 2},
+    {"nodeId": "S03", "resourceType": "PASS_TOKEN", "count": 1, "claimRound": 2},
+    {"nodeId": "S03", "resourceType": "INTEL", "count": 1, "claimRound": 2},
+    {"nodeId": "S04", "resourceType": "SHORT_HORSE", "count": 1, "claimRound": 2},
+    {"nodeId": "S04", "resourceType": "BOAT_RIGHT", "count": 1, "claimRound": 2},
+    {"nodeId": "S04", "resourceType": "INTEL", "count": 1, "claimRound": 2},
+    {"nodeId": "S07", "resourceType": "ICE_BOX", "count": 1, "claimRound": 2},
+    {"nodeId": "S07", "resourceType": "FAST_HORSE", "count": 1, "claimRound": 2},
+    {"nodeId": "S07", "resourceType": "INTEL", "count": 1, "claimRound": 2},
+    {"nodeId": "S09", "resourceType": "FAST_HORSE", "count": 1, "claimRound": 2},
+    {"nodeId": "S09", "resourceType": "OFFICIAL_PERMIT", "count": 1, "claimRound": 2},
+    {"nodeId": "S09", "resourceType": "INTEL", "count": 1, "claimRound": 2},
+    {"nodeId": "S13", "resourceType": "PASS_TOKEN", "count": 1, "claimRound": 2},
+    {"nodeId": "S13", "resourceType": "OFFICIAL_PERMIT", "count": 1, "claimRound": 2},
+    {"nodeId": "S13", "resourceType": "INTEL", "count": 1, "claimRound": 2}
   ],
   "weatherEvents": [
     {"weatherId": "W_01", "type": "HOT", "startRound": 80, "durationRound": 60, "freshnessMultiplier": 1.5},
@@ -73,7 +73,7 @@
     ]
   },
   "process": {
-    "claimResourceRound": 3,
+    "claimResourceRound": 2,
     "setGuardRound": 4,
     "verifyGateRound": 6
   },
@@ -121,9 +121,9 @@
     }
   },
   "resourceEffects": {
-    "ICE_BOX": {"effectType": "FRESHNESS_ADD", "freshnessAdd": 8},
-    "FAST_HORSE": {"effectType": "MOVE_BUFF", "durationRound": 12, "moveMultiplier": 0.8},
-    "SHORT_HORSE": {"effectType": "MOVE_BUFF", "durationRound": 8, "moveMultiplier": 0.85},
+    "ICE_BOX": {"effectType": "FRESHNESS_ADD", "freshnessAdd": 10},
+    "FAST_HORSE": {"effectType": "MOVE_BUFF", "durationRound": 16, "moveMultiplier": 0.75},
+    "SHORT_HORSE": {"effectType": "MOVE_BUFF", "durationRound": 12, "moveMultiplier": 0.8},
     "PASS_TOKEN": {"effectType": "WINDOW_COST"},
     "OFFICIAL_PERMIT": {"effectType": "WINDOW_COST"},
     "INTEL": {"effectType": "REVEAL_NODE"},
@@ -155,14 +155,14 @@
       {"round": 390, "count": 2, "expireRound": 210, "rush": true}
     ],
     "templates": [
-      {"taskTemplateId": "T01", "name": "限时过关", "candidateNodeIds": ["S03", "S10", "S11"], "processType": "PASS_NODE", "processRound": 3, "score": 15},
-      {"taskTemplateId": "T02", "name": "抵驿催运", "candidateNodeIds": ["S02", "S07", "S09", "S13"], "processType": "STATION_PROCESS", "processRound": 4, "score": 15},
-      {"taskTemplateId": "T03", "name": "比鲜验收", "candidateNodeIds": ["S07", "S09", "S14"], "processType": "FRESHNESS_CHECK", "processRound": 4, "requiredFreshness": 80.0, "score": 15},
-      {"taskTemplateId": "T04", "name": "清障任务", "candidateNodeIds": ["S06", "S08", "S11"], "processType": "CLEAR_OBSTACLE", "processRound": 8, "score": 15},
-      {"taskTemplateId": "T06", "name": "争马换乘", "candidateNodeIds": ["S04", "S07", "S09"], "processType": "WIN_HORSE_WINDOW", "processRound": 4, "requiredResourceTypes": ["FAST_HORSE", "SHORT_HORSE"], "score": 15},
-      {"taskTemplateId": "T08", "name": "码头争船", "candidateNodeIds": ["S04", "S05"], "processType": "WIN_DOCK_WINDOW", "processRound": 6, "score": 15},
-      {"taskTemplateId": "T09", "name": "宫门催运", "candidateNodeIds": ["S14"], "processType": "RUSH_VERIFY_GATE", "processRound": 6, "score": 20},
-      {"taskTemplateId": "T10", "name": "御前验鲜", "candidateNodeIds": ["S15"], "processType": "DELIVER_FRESHNESS_CHECK", "processRound": 0, "requiredFreshness": 80.0, "score": 20}
+      {"taskTemplateId": "T01", "name": "限时过关", "candidateNodeIds": ["S03", "S10", "S11"], "processType": "PASS_NODE", "processRound": 3, "score": 25},
+      {"taskTemplateId": "T02", "name": "抵驿催运", "candidateNodeIds": ["S02", "S07", "S09", "S13"], "processType": "STATION_PROCESS", "processRound": 4, "score": 25},
+      {"taskTemplateId": "T03", "name": "比鲜验收", "candidateNodeIds": ["S07", "S09", "S14"], "processType": "FRESHNESS_CHECK", "processRound": 4, "requiredFreshness": 80.0, "score": 25},
+      {"taskTemplateId": "T04", "name": "清障任务", "candidateNodeIds": ["S06", "S08", "S11"], "processType": "CLEAR_OBSTACLE", "processRound": 8, "score": 25},
+      {"taskTemplateId": "T06", "name": "争马换乘", "candidateNodeIds": ["S04", "S07", "S09"], "processType": "WIN_HORSE_WINDOW", "processRound": 4, "requiredResourceTypes": ["FAST_HORSE", "SHORT_HORSE"], "score": 25},
+      {"taskTemplateId": "T08", "name": "码头争船", "candidateNodeIds": ["S04", "S05"], "processType": "WIN_DOCK_WINDOW", "processRound": 6, "score": 25},
+      {"taskTemplateId": "T09", "name": "宫门催运", "candidateNodeIds": ["S14"], "processType": "RUSH_VERIFY_GATE", "processRound": 6, "score": 25},
+      {"taskTemplateId": "T10", "name": "御前验鲜", "candidateNodeIds": ["S15"], "processType": "DELIVER_FRESHNESS_CHECK", "processRound": 0, "requiredFreshness": 80.0, "score": 25}
     ]
   },
   "bounty": {

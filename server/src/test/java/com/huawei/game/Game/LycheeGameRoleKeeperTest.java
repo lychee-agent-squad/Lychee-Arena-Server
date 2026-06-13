@@ -97,6 +97,9 @@ class LycheeGameRoleKeeperTest {
         assertThat(ruleSet.getFreshness().getThresholds())
                 .containsExactly(90, 80, 70, 60, 50, 40, 30, 20, 10);
         assertThat(ruleSet.getScoring().getDeliveryScore()).isEqualTo(300);
+        assertThat(ruleSet.getScoring().getGoodFruitScore()).isEqualTo(220);
+        assertThat(ruleSet.getScoring().getFreshnessScore()).isEqualTo(220);
+        assertThat(ruleSet.getScoring().getTimeScore()).isEqualTo(120);
         assertThat(ruleSet.getScoring().getTaskScoreCap()).isEqualTo(80);
         assertThat(ruleSet.getScoring().getBountyScoreCap()).isEqualTo(40);
         assertThat(ruleSet.getResources())
@@ -107,6 +110,8 @@ class LycheeGameRoleKeeperTest {
                         "S07:ICE_BOX:1", "S07:FAST_HORSE:1", "S07:INTEL:1",
                         "S09:FAST_HORSE:1", "S09:OFFICIAL_PERMIT:1", "S09:INTEL:1",
                         "S13:PASS_TOKEN:1", "S13:OFFICIAL_PERMIT:1", "S13:INTEL:1");
+        assertThat(ruleSet.getResources()).allSatisfy(resource -> assertThat(resource.getClaimRound()).isEqualTo(2));
+        assertThat(ruleSet.getProcess().getClaimResourceRound()).isEqualTo(2);
         assertThat(ruleSet.getRouteCost()).containsEntry("OFFICIAL_ROAD", 1.4D)
                 .containsEntry("WATER", 1.2D)
                 .containsEntry("MOUNTAIN", 1.8D)
@@ -123,12 +128,19 @@ class LycheeGameRoleKeeperTest {
             assertThat(weather.getProcessRoundAdd()).containsEntry("BOARD", 3)
                     .containsEntry("WATER_TRANSFER", 3);
         });
+        assertThat(ruleSet.getResourceEffects().get("ICE_BOX").getFreshnessAdd()).isEqualTo(10.0D);
+        assertThat(ruleSet.getResourceEffects().get("FAST_HORSE").getDurationRound()).isEqualTo(16);
+        assertThat(ruleSet.getResourceEffects().get("FAST_HORSE").getMoveMultiplier()).isEqualTo(0.75D);
+        assertThat(ruleSet.getResourceEffects().get("SHORT_HORSE").getDurationRound()).isEqualTo(12);
+        assertThat(ruleSet.getResourceEffects().get("SHORT_HORSE").getMoveMultiplier()).isEqualTo(0.8D);
         assertThat(ruleSet.getResourceEffects().get("BOAT_RIGHT").getEffectType()).isEqualTo("DOCK_MARKER");
         assertThat(ruleSet.getWindow().getExtremeTie()).isEmpty();
         assertThat(ruleSet.getTasks().getTemplates())
                 .extracting(LycheeRuleSet.TaskTemplateRule::getTaskTemplateId)
                 .doesNotContain("T05", "T07");
         assertThat(ruleSet.getTasks().getTemplates()).hasSize(8);
+        assertThat(ruleSet.getTasks().getTemplates())
+                .allSatisfy(template -> assertThat(template.getScore()).isEqualTo(25));
         assertThat(ruleSet.getBounty().getRewards().keySet()).contains("NORMAL_BOUNTY", "KEY_BOUNTY");
         assertThat(ruleSet.getBounty().getRandomRewardPool()).isEmpty();
         assertThat(ruleSet.getBounty().getRewards().values())
@@ -291,7 +303,8 @@ class LycheeGameRoleKeeperTest {
         assertThat(red.getScoreDetail().getDelivery()).isEqualTo(300);
         assertThat(red.getScoreDetail().getGoodFruit()).isEqualTo(220);
         assertThat(red.getScoreDetail().getFreshness()).isEqualTo(218);
-        assertThat(red.getTotalScore()).isEqualTo(877);
+        assertThat(red.getScoreDetail().getTime()).isEqualTo(119);
+        assertThat(red.getTotalScore()).isEqualTo(857);
     }
 
     @Test
