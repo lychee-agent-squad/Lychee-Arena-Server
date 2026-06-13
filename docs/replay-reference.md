@@ -389,7 +389,7 @@
 | `WINDOW_CARD_REVEAL` | 窗口争夺一拍亮牌结算。 | `contestId`、`roundIndex`、`redCard`、`blueCard`、`winner`、`redBreakOrderPointBonus`、`blueBreakOrderPointBonus`、`redPoint`、`bluePoint` |
 | `WINDOW_CONTEST_END` | 窗口争夺结束。 | `contestId`、`winnerTeamId`、`redPoint`、`bluePoint`、`redCostCount`、`blueCostCount` |
 | `WINDOW_CONTEST_DRAW` | 窗口争夺平局。 | `contestId`、`contestType`、`targetNodeId`、`resourceType`、`taskId`、`redPlayerId`、`bluePlayerId`、`restRound` |
-| `WINDOW_CONTEST_REPEAT_SUPPRESSED` | 同对象重复平局达到兜底上限，服务端抑制再次创建争夺。 | `contestType`、`targetNodeId`、`resourceType`、`taskId`、`suppressUntilRound` |
+| `WINDOW_CONTEST_REPEAT_SUPPRESSED` | 同对象处于平局冷却或达到兜底上限，服务端抑制再次创建争夺；提交方会同时收到 `INVALID_ACTION/WINDOW_DRAW_RETRY_LIMIT`。 | `contestType`、`targetNodeId`、`resourceType`、`taskId`、`suppressUntilRound` |
 | `WINDOW_EFFECTIVE_COMBAT` | 窗口争夺触发有效攻坚计数。 | `contestId`、`contestType`、`targetNodeId` |
 | `RESOURCE_CONTEST_WIN` | 资源窗口争夺胜出。 | `contestId`、`playerId`、`targetNodeId`、`resourceType` |
 | `TASK_CONTEST_WIN` | 任务窗口争夺胜出。 | `contestId`、`playerId`、`taskId`、`targetNodeId` |

@@ -124,9 +124,9 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         taskService.expireTasks(gameContext, round, roundEvents);
         bountyService.triggerGuardHoldBounties(gameContext, round, roundEvents);
         resolveSquadOrders(gameContext, round, roundEvents);
-        windowContestService.resolveWindowCards(gameContext, actionMap, round, roundEvents);
+        Set<Integer> windowHandledPlayers = new HashSet<>(
+                windowContestService.resolveWindowCards(gameContext, actionMap, round, roundEvents));
         dispatchSquadActions(gameContext, actionMap, round, roundEvents);
-        Set<Integer> windowHandledPlayers = new HashSet<>();
         windowHandledPlayers.addAll(windowContestService.createResourceContests(gameContext, actionMap, round, roundEvents));
         windowHandledPlayers.addAll(windowContestService.createTaskContests(gameContext, actionMap, round, roundEvents));
         windowHandledPlayers.addAll(windowContestService.createObstacleContests(gameContext, actionMap, round, roundEvents));

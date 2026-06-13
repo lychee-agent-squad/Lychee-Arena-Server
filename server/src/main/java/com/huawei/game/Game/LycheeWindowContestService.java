@@ -126,6 +126,10 @@ class LycheeWindowContestService {
             if (task == null) {
                 continue;
             }
+            if (rejectIfDrawRepeatSuppressed(gameContext, "TASK", task.getNodeId(), null, task.getTaskId(),
+                    entry.getValue(), contestedPlayers, round, roundEvents)) {
+                continue;
+            }
             if (rejectIfDrawRetryLimitReached(gameContext, taskObjectKey(task.getTaskId()),
                     entry.getValue(), contestedPlayers, round, roundEvents)) {
                 continue;
@@ -170,6 +174,10 @@ class LycheeWindowContestService {
             if (entry.getValue().size() < 2) {
                 continue;
             }
+            if (rejectIfDrawRepeatSuppressed(gameContext, "OBSTACLE", entry.getKey(), null, null,
+                    entry.getValue(), contestedPlayers, round, roundEvents)) {
+                continue;
+            }
             if (rejectIfDrawRetryLimitReached(gameContext, nodeObjectKey("OBSTACLE", entry.getKey()),
                     entry.getValue(), contestedPlayers, round, roundEvents)) {
                 continue;
@@ -210,6 +218,10 @@ class LycheeWindowContestService {
         Set<Integer> contestedPlayers = new HashSet<>();
         for (Map.Entry<String, List<GameActions>> entry : verifies.entrySet()) {
             if (entry.getValue().size() < 2) {
+                continue;
+            }
+            if (rejectIfDrawRepeatSuppressed(gameContext, "GATE", entry.getKey(), null, null,
+                    entry.getValue(), contestedPlayers, round, roundEvents)) {
                 continue;
             }
             if (rejectIfDrawRetryLimitReached(gameContext, nodeObjectKey("GATE", entry.getKey()),
@@ -258,6 +270,10 @@ class LycheeWindowContestService {
             if (entry.getValue().size() < 2) {
                 continue;
             }
+            if (rejectIfDrawRepeatSuppressed(gameContext, "DOCK", entry.getKey(), null, null,
+                    entry.getValue(), contestedPlayers, round, roundEvents)) {
+                continue;
+            }
             if (rejectIfDrawRetryLimitReached(gameContext, nodeObjectKey("DOCK", entry.getKey()),
                     entry.getValue(), contestedPlayers, round, roundEvents)) {
                 continue;
@@ -299,6 +315,13 @@ class LycheeWindowContestService {
             if (defender == null) {
                 continue;
             }
+            int redPlayerId = attacker.getCamp() == CampType.RED ? attacker.getPlayerId() : defender.getPlayerId();
+            int bluePlayerId = attacker.getCamp() == CampType.BLUE ? attacker.getPlayerId() : defender.getPlayerId();
+            if (rejectIfDrawRepeatSuppressed(gameContext, "PASS", targetNodeId, null, null,
+                    redPlayerId, bluePlayerId, Collections.singletonList(attacker.getPlayerId()),
+                    contestedPlayers, round, roundEvents)) {
+                continue;
+            }
             if (rejectIfDrawRetryLimitReached(gameContext, nodeObjectKey("PASS", targetNodeId),
                     Collections.singletonList(actions), contestedPlayers, round, roundEvents)) {
                 continue;
@@ -320,8 +343,9 @@ class LycheeWindowContestService {
     }
 
     // 逐轮结算窗口卡：到截止回合公开出牌/放弃，累计分数与加成。
-    void resolveWindowCards(GameContext gameContext, Map<Integer, GameActions> actionMap, int round,
-                            LycheeRoundEvents roundEvents) {
+    Set<Integer> resolveWindowCards(GameContext gameContext, Map<Integer, GameActions> actionMap, int round,
+                                    LycheeRoundEvents roundEvents) {
+        Set<Integer> resolvedPlayers = new HashSet<>();
         // 严格三拍窗口：到 deadline 才揭示本拍，未出牌或成本不足都按 ABSTAIN。
         for (LycheeContestState contest : LycheeGameRoleKeeper.matchState(gameContext).getActiveContests()) {
             if (contest.isResolved() || round < contest.getDeadlineRound()) {
@@ -349,11 +373,13 @@ class LycheeWindowContestService {
                     .put("bluePoint", contest.getBluePoint());
             if (contest.getRoundIndex() >= contest.getTotalRounds()) {
                 finishContest(gameContext, contest, red, blue, round, roundEvents);
+                addResolvedContestPlayers(contest, resolvedPlayers);
             } else {
                 contest.setRoundIndex(contest.getRoundIndex() + 1);
                 contest.setDeadlineRound(round + 1);
             }
         }
+        return resolvedPlayers;
     }
 
     // 窗口争夺收尾：先判胜/平，再按类型分发胜负后果与事件。
@@ -508,6 +534,16 @@ class LycheeWindowContestService {
         keeper.queueProcess(state, "RESTING", state.getCurrentNodeId(), WINDOW_DRAW_REST_ROUND);
     }
 
+    // 刚结算完窗口的双方本 Tick 不再推进读条，保护机会与休整从下一 Tick 开始。
+    private void addResolvedContestPlayers(LycheeContestState contest, Set<Integer> resolvedPlayers) {
+        if (contest.getRedPlayerId() > 0) {
+            resolvedPlayers.add(contest.getRedPlayerId());
+        }
+        if (contest.getBluePlayerId() > 0) {
+            resolvedPlayers.add(contest.getBluePlayerId());
+        }
+    }
+
     // 校验资源争夺目标：必须在当前点、可窗口且有对应库存。
     private String validResourceClaimTarget(GameContext gameContext, LycheeTeamState state, RoleAction action) {
         if (state == null || action == null || action.getResourceType() == null) {
@@ -623,6 +659,38 @@ class LycheeWindowContestService {
                 continue;
             }
             handledPlayers.add(actions.getPlayerId());
+            gameContext.getBean(LycheeTeamState.class, actions.getPlayerId())
+                    .ifPresent(state -> keeper.addInvalidEvent(gameContext, roundEvents, round,
+                            state, WINDOW_DRAW_RETRY_LIMIT));
+        }
+        addEvent(roundEvents, round, "WINDOW_CONTEST_REPEAT_SUPPRESSED")
+                .put("contestType", contestType)
+                .put("targetNodeId", targetNodeId)
+                .put("resourceType", resourceType)
+                .put("taskId", taskId)
+                .put("suppressUntilRound", LycheeGameRoleKeeper.matchState(gameContext)
+                        .getWindowDrawSuppressUntilRound().get(suppressKey));
+        return true;
+    }
+
+    private boolean rejectIfDrawRepeatSuppressed(GameContext gameContext, String contestType, String targetNodeId,
+                                                 String resourceType, String taskId,
+                                                 int redPlayerId, int bluePlayerId, List<Integer> rejectedPlayerIds,
+                                                 Set<Integer> handledPlayers, int round,
+                                                 LycheeRoundEvents roundEvents) {
+        String suppressKey = drawRepeatSuppressKey(contestType, targetNodeId, resourceType, taskId,
+                redPlayerId, bluePlayerId);
+        if (suppressKey == null || !isDrawRepeatSuppressed(gameContext, suppressKey, round)) {
+            return false;
+        }
+        for (Integer playerId : rejectedPlayerIds) {
+            if (playerId == null || playerId <= 0) {
+                continue;
+            }
+            handledPlayers.add(playerId);
+            gameContext.getBean(LycheeTeamState.class, playerId)
+                    .ifPresent(state -> keeper.addInvalidEvent(gameContext, roundEvents, round,
+                            state, WINDOW_DRAW_RETRY_LIMIT));
         }
         addEvent(roundEvents, round, "WINDOW_CONTEST_REPEAT_SUPPRESSED")
                 .put("contestType", contestType)
@@ -649,9 +717,6 @@ class LycheeWindowContestService {
     }
 
     private void registerDrawRepeatSuppression(GameContext gameContext, LycheeContestState contest, int round) {
-        if (!"RESOURCE".equals(contest.getContestType())) {
-            return;
-        }
         int suppressRound = Math.max(0,
                 LycheeGameRoleKeeper.ruleSet(gameContext).getWindow().getDrawRepeatSuppressRound());
         if (suppressRound <= 0) {
@@ -867,7 +932,7 @@ class LycheeWindowContestService {
             return 1;
         }
         if ("QIANG_XING".equals(card)) {
-            if (weatherFreshnessService.hasHorseBuff(state)) {
+            if (hasQiangXingFreeBuff(state)) {
                 return 0;
             }
             if (state.getResources().getOrDefault("FAST_HORSE", 0) > 0) {
@@ -902,6 +967,12 @@ class LycheeWindowContestService {
             return 1;
         }
         return -1;
+    }
+
+    // 强行牌可由马类资源支付；已有马类速移或疾行令生效时免费。
+    private boolean hasQiangXingFreeBuff(LycheeTeamState state) {
+        return weatherFreshnessService.hasHorseBuff(state)
+                || state.getBuffs().stream().anyMatch(buff -> "RUSH_SPEED".equals(buff.getType()));
     }
 
     // Tracks real window-card costs for events and diagnostics.

@@ -2814,6 +2814,7 @@ class LycheePhase3RuleTest {
         assertThat(contest.getWinnerTeamId()).isEqualTo("RED");
         assertThat(red.getCurrentProcessType()).isEqualTo("CLAIM_TASK");
         assertThat(red.getProcessTaskId()).isEqualTo(task.getTaskId());
+        assertThat(red.getProcessRemainingRound()).isEqualTo(template.getProcessRound());
         assertThat(task.isCompleted()).isFalse();
     }
 
@@ -2889,6 +2890,7 @@ class LycheePhase3RuleTest {
         assertThat(task.isActive()).isTrue();
         assertThat(task.getProtectionPlayerId()).isEqualTo(1001);
         assertThat(red.getCurrentProcessType()).isEqualTo("CLAIM_TASK");
+        assertThat(red.getProcessRemainingRound()).isEqualTo(template.getProcessRound());
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
                 .anySatisfy(event -> {
                     assertThat(event.getType()).isEqualTo("TASK_PROTECTION_START");
@@ -2913,6 +2915,12 @@ class LycheePhase3RuleTest {
 
         appendWait(context, 6, 1001);
         appendWait(context, 6, 2002);
+        playRound(context);
+        assertThat(task.isActive()).isTrue();
+        nextRound(context);
+
+        appendWait(context, 7, 1001);
+        appendWait(context, 7, 2002);
         playRound(context);
 
         assertThat(task.isCompleted()).isTrue();
@@ -2949,9 +2957,56 @@ class LycheePhase3RuleTest {
     }
 
     @Test
+    void taskWindowDrawSuppressesImmediateRepeatForCooldownRounds() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getWindow().setDrawRepeatSuppressRound(12);
+        LycheeRuleSet.TaskTemplateRule template = taskTemplate("T_STATION", "STATION_PROCESS", "S07", 2, 15);
+        ruleSet.getTasks().getTemplates().add(template);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        red.setCurrentNodeId("S07");
+        blue.setCurrentNodeId("S07");
+        LycheeTaskState task = addTask(context, template, "TASK_STATION_COOLDOWN_DRAW", "S07", 1, 40);
+
+        LycheeContestState firstContest = playTaskDrawContest(context, 1, task.getTaskId());
+        playWaitRounds(context, 5, 7);
+
+        appendMain(context, 8, 1001, RoleAction.builder()
+                .action(ActionType.CLAIM_TASK)
+                .taskId(task.getTaskId())
+                .build());
+        appendMain(context, 8, 2002, RoleAction.builder()
+                .action(ActionType.CLAIM_TASK)
+                .taskId(task.getTaskId())
+                .build());
+        playRound(context);
+
+        assertThat(firstContest.getWinnerTeamId()).isEqualTo("DRAW");
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getActiveContests()).hasSize(1);
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getActiveContests())
+                .filteredOn(contest -> !contest.isResolved())
+                .isEmpty();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .filteredOn(event -> "WINDOW_CONTEST_REPEAT_SUPPRESSED".equals(event.getType()))
+                .hasSize(1)
+                .allSatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("contestType", "TASK")
+                        .containsEntry("taskId", task.getTaskId()));
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .filteredOn(event -> "INVALID_ACTION".equals(event.getType()))
+                .hasSize(2)
+                .allSatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "WINDOW_DRAW_RETRY_LIMIT"));
+    }
+
+    @Test
     void repeatedTaskWindowDrawsStopCreatingNewContestsAfterRetryLimit() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getWindow().setDrawRepeatSuppressRound(0);
         LycheeRuleSet.TaskTemplateRule template = taskTemplate("T_STATION", "STATION_PROCESS", "S07", 2, 15);
         ruleSet.getTasks().getTemplates().add(template);
         context.putBean(ruleSet);
@@ -2963,15 +3018,15 @@ class LycheePhase3RuleTest {
         LycheeTaskState task = addTask(context, template, "TASK_STATION_REPEAT_DRAW", "S07", 1, 40);
 
         LycheeContestState firstContest = playTaskDrawContest(context, 1, task.getTaskId());
-        playWaitRounds(context, 5, 6);
-        LycheeContestState secondContest = playTaskDrawContest(context, 7, task.getTaskId());
-        playWaitRounds(context, 11, 12);
+        playWaitRounds(context, 5, 7);
+        LycheeContestState secondContest = playTaskDrawContest(context, 8, task.getTaskId());
+        playWaitRounds(context, 12, 14);
 
-        appendMain(context, 13, 1001, RoleAction.builder()
+        appendMain(context, 15, 1001, RoleAction.builder()
                 .action(ActionType.CLAIM_TASK)
                 .taskId(task.getTaskId())
                 .build());
-        appendMain(context, 13, 2002, RoleAction.builder()
+        appendMain(context, 15, 2002, RoleAction.builder()
                 .action(ActionType.CLAIM_TASK)
                 .taskId(task.getTaskId())
                 .build());
@@ -3089,16 +3144,16 @@ class LycheePhase3RuleTest {
         blue.setCurrentNodeId("S07");
 
         LycheeContestState firstContest = playResourceDrawContest(context, 1, "S07", "FAST_HORSE");
-        playWaitRounds(context, 5, 6);
-        LycheeContestState secondContest = playResourceDrawContest(context, 7, "S07", "FAST_HORSE");
-        playWaitRounds(context, 11, 12);
+        playWaitRounds(context, 5, 7);
+        LycheeContestState secondContest = playResourceDrawContest(context, 8, "S07", "FAST_HORSE");
+        playWaitRounds(context, 12, 14);
 
-        appendMain(context, 13, 1001, RoleAction.builder()
+        appendMain(context, 15, 1001, RoleAction.builder()
                 .action(ActionType.CLAIM_RESOURCE)
                 .targetNodeId("S07")
                 .resourceType("FAST_HORSE")
                 .build());
-        appendMain(context, 13, 2002, RoleAction.builder()
+        appendMain(context, 15, 2002, RoleAction.builder()
                 .action(ActionType.CLAIM_RESOURCE)
                 .targetNodeId("S07")
                 .resourceType("FAST_HORSE")
@@ -3135,14 +3190,14 @@ class LycheePhase3RuleTest {
         blue.setCurrentNodeId("S07");
 
         LycheeContestState firstContest = playResourceDrawContest(context, 1, "S07", "FAST_HORSE");
-        playWaitRounds(context, 5, 6);
+        playWaitRounds(context, 5, 7);
 
-        appendMain(context, 7, 1001, RoleAction.builder()
+        appendMain(context, 8, 1001, RoleAction.builder()
                 .action(ActionType.CLAIM_RESOURCE)
                 .targetNodeId("S07")
                 .resourceType("FAST_HORSE")
                 .build());
-        appendMain(context, 7, 2002, RoleAction.builder()
+        appendMain(context, 8, 2002, RoleAction.builder()
                 .action(ActionType.CLAIM_RESOURCE)
                 .targetNodeId("S07")
                 .resourceType("FAST_HORSE")
@@ -3161,9 +3216,14 @@ class LycheePhase3RuleTest {
                         .containsEntry("contestType", "RESOURCE")
                         .containsEntry("targetNodeId", "S07")
                         .containsEntry("resourceType", "FAST_HORSE"));
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .filteredOn(event -> "INVALID_ACTION".equals(event.getType()))
+                .hasSize(2)
+                .allSatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "WINDOW_DRAW_RETRY_LIMIT"));
 
         nextRound(context);
-        playWaitRounds(context, 8, 16);
+        playWaitRounds(context, 9, 16);
 
         appendMain(context, 17, 1001, RoleAction.builder()
                 .action(ActionType.CLAIM_RESOURCE)
@@ -3343,8 +3403,11 @@ class LycheePhase3RuleTest {
 
         assertThat(contest.getRedCostCount()).isZero();
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
-                .noneSatisfy(event -> assertThat(event.getPayload())
-                        .containsEntry("errorCode", "CARD_NOT_AVAILABLE"));
+                .noneSatisfy(event -> assertThat(event.getType()).isEqualTo("INVALID_ACTION"))
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("WINDOW_CARD_REVEAL");
+                    assertThat(event.getPayload()).containsEntry("redCard", "QIANG_XING");
+                });
     }
 
     @Test

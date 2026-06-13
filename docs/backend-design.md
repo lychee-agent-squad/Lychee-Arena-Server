@@ -355,7 +355,7 @@ MVP Tick：
 - `PASS`
 - `OBSTACLE`
 
-TASK 窗口胜方会启动任务处理；若窗口结束时任务已经超过原 `expireRound`，胜方获得一次保护处理机会，保护期内任务不自然过期且对手不能再抢该任务。TASK 窗口平局时，双方休整；若任务已经超过原 `expireRound`，任务立即过期并记录失败原因。DOCK 窗口按配置 `window.dockProcessTypes` 识别 `BOARD`、`WATER_TRANSFER` 等码头处理类型；暴雨可通过天气配置增加这些处理的读条时间。
+TASK 窗口胜方会启动任务处理；若窗口结束时任务已经超过原 `expireRound`，胜方获得一次保护处理机会，保护期内任务不自然过期且对手不能再抢该任务。窗口结束当 Tick 只写入读条/休整状态，读条进度从下一 Tick 开始推进。TASK 窗口平局时，双方休整；若任务已经超过原 `expireRound`，任务立即过期并记录失败原因。RESOURCE 当前没有自然过期字段，窗口只冻结该次库存分配。DOCK 窗口按配置 `window.dockProcessTypes` 识别 `BOARD`、`WATER_TRANSFER` 等码头处理类型；暴雨可通过天气配置增加这些处理的读条时间。
 
 `BOAT_RIGHT` 通过 `resourceEffects.BOAT_RIGHT.effectType=DOCK_MARKER` 作为水路换运任务资源标记，不提供窗口点数加成，也不作为主动 `USE_RESOURCE` 生效。
 
@@ -561,7 +561,7 @@ MVP 验收：
 
 - `LycheeGameRoleKeeperTest` 覆盖 V4.8.3 静态配置、移动进度毫秒字段和千分比。
 - `DirectorInquireProjectionTest` 覆盖资源库存公开投影，以及 `PlayerInquire` 新移动字段投影。
-- `LycheePhase3RuleTest` 覆盖马匹资源覆盖刷新、资源不足错误、RUSH 回溯任务完成、T04 目标丢失、窗口过期保护、破关令绑定限制、任务分和悬赏分独立封顶。
+- `LycheePhase3RuleTest` 覆盖马匹资源覆盖刷新、资源不足错误、RUSH 回溯任务完成、T04 目标丢失、窗口过期保护、窗口结算后下一 Tick 推进、全类型平局冷却抑制、破关令绑定限制、任务分和悬赏分独立封顶。
 
 ### 12.4 后续优化点
 
@@ -606,7 +606,7 @@ MVP 验收：
   - `TASK:{taskId}`
   - `RESOURCE:{targetNodeId}:{resourceType}`
   - `GATE/DOCK/PASS/OBSTACLE:{targetNodeId}`
-- 当同一对象已达到平局上限后，双方再次同 Tick 抢同一对象时，服务端不再创建新 `contestId`，并为提交方记录 `INVALID_ACTION/WINDOW_DRAW_RETRY_LIMIT`。
+- 当同一对象处于冷却期内，或已达到平局上限后，双方再次同 Tick 抢同一对象时，服务端不再创建新 `contestId`，并为提交方记录 `INVALID_ACTION/WINDOW_DRAW_RETRY_LIMIT`。
 - 被拦截的动作只消费本 Tick，不会让任一方按 playerId 顺序进入读条，也不会把玩家伪装成仍处于窗口争夺中。
 
 ### 14.3 客户端建议
