@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -98,6 +99,40 @@ class GameMapLoaderTest {
         assertThat(jsonMap.getMapConfigFile()).isEqualTo("map_config.json");
         assertThat(jsonMap.getRoutePaths()).hasSize(21);
         assertThat(jsonMap.getMapId()).isEqualTo("litchi_map_unity_full_coverage_v2");
+    }
+
+    @Test
+    void loadClasspathJsonFallsBackToSourceResourcesWhenRuntimeClasspathMissesResource(@TempDir Path tempDir)
+            throws Exception {
+        Path resourcePath = tempDir.resolve("src/main/resources/maps/dev_map_config.json");
+        Files.createDirectories(resourcePath.getParent());
+        Files.write(resourcePath, ("{"
+                + "\"mapId\":\"dev-map\","
+                + "\"mapName\":\"development map\","
+                + "\"maxX\":2,"
+                + "\"maxY\":1,"
+                + "\"data\":\"101,115\","
+                + "\"nodes\":["
+                + "{\"nodeId\":\"S01\",\"code\":101,\"name\":\"start\",\"x\":0,\"y\":0,\"type\":\"START\"},"
+                + "{\"nodeId\":\"S02\",\"code\":115,\"name\":\"finish\",\"x\":1,\"y\":0,\"type\":\"TERMINAL\"}"
+                + "],"
+                + "\"edges\":[{\"edgeId\":\"E01\",\"fromNode\":\"S01\",\"toNode\":\"S02\",\"routeType\":\"ROAD\","
+                + "\"distance\":1,\"bidirectional\":true}]"
+                + "}").getBytes(StandardCharsets.UTF_8));
+
+        String previousUserDir = System.getProperty("user.dir");
+        try {
+            System.setProperty("user.dir", tempDir.toString());
+
+            GameStartMap map = GameMapLoader.load("classpath:maps/dev_map_config.json");
+
+            assertThat(map.getMapId()).isEqualTo("dev-map");
+            assertThat(map.getMapConfigFile()).isEqualTo("dev_map_config.json");
+            assertThat(map.getNodes()).hasSize(2);
+            assertThat(map.getEdges()).hasSize(1);
+        } finally {
+            System.setProperty("user.dir", previousUserDir);
+        }
     }
 
     @Test

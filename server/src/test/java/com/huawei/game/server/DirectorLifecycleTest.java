@@ -28,7 +28,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class DirectorLifecycleTest {
     private static final String RESULT_CSV_HEADER =
-            "team_id,offline,round,good_fruit_number,freshness,total_scope,progress,player_name";
+            "team_id,offline,round,good_fruit_number,freshness,total_scope,score_delivery,score_good_fruit,"
+                    + "score_freshness,score_time,score_tasks,score_bounty,score_penalty,progress,player_name";
 
     @AfterEach
     void clearOverrides() {

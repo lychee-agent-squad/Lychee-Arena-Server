@@ -33,6 +33,8 @@ import com.huawei.game.message.inquire.GameInquire;
 import com.huawei.game.message.inquire.PlayerInquire;
 import com.huawei.game.model.GameActions;
 import com.huawei.game.replay.ReplayMachine;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -48,6 +50,26 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class DirectorInquireProjectionTest {
+    @TempDir
+    Path outputDir;
+
+    @BeforeEach
+    void routeDefaultOutputsToTempDir() {
+        System.setProperty("game.output.directory", outputDir.toString());
+        ReplayMachine.INSTANCE.setReplayFilePath(outputDir.resolve("replay.txt").toString());
+        ReplayMachine.INSTANCE.setDebugReplayFilePath(outputDir.resolve("debug_replay.txt").toString());
+        ReplayMachine.INSTANCE.reset();
+    }
+
+    @AfterEach
+    void clearSingletonState() {
+        System.clearProperty("game.output.directory");
+        Director.INSTANCE.getGameContext().clear();
+        ReplayMachine.INSTANCE.setReplayFilePath("");
+        ReplayMachine.INSTANCE.setDebugReplayFilePath("");
+        ReplayMachine.INSTANCE.reset();
+    }
+
     @Test
     void matchSeedIsGeneratedPerMatchWhenNotConfiguredAndExplicitSeedIsPreserved() {
         GameConfig first = new GameConfig();
@@ -82,6 +104,7 @@ class DirectorInquireProjectionTest {
         context.clear();
 
         GameConfig config = new GameConfig();
+        config.getOutput().setDirectory(outputDir.toString());
         config.setSeedHash("sha256_visible_only");
         context.putBean(config);
         context.putBean(new GameBattlefield());

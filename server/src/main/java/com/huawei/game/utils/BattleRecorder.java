@@ -4,6 +4,7 @@ import com.huawei.game.Game.GameContext;
 import com.huawei.game.Game.GameOver;
 import com.huawei.game.Game.GameOverPlayer;
 import com.huawei.game.Game.LycheeGameRoleKeeper;
+import com.huawei.game.Game.LycheeScoreDetail;
 import com.huawei.game.config.GameConfig;
 import com.huawei.game.replay.ReplayPlayer;
 import lombok.extern.slf4j.Slf4j;
@@ -25,7 +26,8 @@ import java.util.Optional;
 @Slf4j
 public class BattleRecorder {
     private static final String CSV_HEADER =
-            "team_id,offline,round,good_fruit_number,freshness,total_scope,progress,player_name";
+            "team_id,offline,round,good_fruit_number,freshness,total_scope,score_delivery,score_good_fruit,"
+                    + "score_freshness,score_time,score_tasks,score_bounty,score_penalty,progress,player_name";
 
     /** 输出当前对局的结果文件。 */
     public static void outputResultFile(GameContext gameContext) {
@@ -65,13 +67,21 @@ public class BattleRecorder {
         lines.add(CSV_HEADER);
         if (gameOver != null) {
             for (GameOverPlayer player : gameOver.getPlayers()) {
+                LycheeScoreDetail scoreDetail = scoreDetail(player.getScoreDetail());
                 lines.add(csvLine(
                         String.valueOf(player.getPlayerId()),
                         booleanText(player.isOnline()),
                         roundText(player.getDeliverRound(), gameOver.getOverRound()),
                         String.valueOf(player.getGoodFruit()),
-                        Double.toString(player.getFreshness()),
+                        freshnessText(player.getFreshness()),
                         String.valueOf(player.getTotalScore()),
+                        String.valueOf(scoreDetail.getDelivery()),
+                        String.valueOf(scoreDetail.getGoodFruit()),
+                        String.valueOf(scoreDetail.getFreshness()),
+                        String.valueOf(scoreDetail.getTime()),
+                        String.valueOf(scoreDetail.getTasks()),
+                        String.valueOf(scoreDetail.getBounty()),
+                        String.valueOf(scoreDetail.getPenalty()),
                         progressText(player.getProgress(), player.isDelivered()),
                         player.getPlayerName()));
             }
@@ -83,13 +93,21 @@ public class BattleRecorder {
         List<String> lines = new ArrayList<>();
         lines.add(CSV_HEADER);
         for (ReplayPlayer player : LycheeGameRoleKeeper.toReplayPlayers(gameContext)) {
+            LycheeScoreDetail scoreDetail = scoreDetail(player.getScoreDetail());
             lines.add(csvLine(
                     numberText(player.getPlayerId()),
                     booleanText(player.isOnline()),
                     String.valueOf(player.getDeliverRound()),
                     String.valueOf(player.getGoodFruit()),
-                    Double.toString(player.getFreshness()),
+                    freshnessText(player.getFreshness()),
                     String.valueOf(player.getTotalScore()),
+                    String.valueOf(scoreDetail.getDelivery()),
+                    String.valueOf(scoreDetail.getGoodFruit()),
+                    String.valueOf(scoreDetail.getFreshness()),
+                    String.valueOf(scoreDetail.getTime()),
+                    String.valueOf(scoreDetail.getTasks()),
+                    String.valueOf(scoreDetail.getBounty()),
+                    String.valueOf(scoreDetail.getPenalty()),
                     progressText(player.getProgress(), player.isDelivered()),
                     player.getName()));
         }
@@ -98,6 +116,17 @@ public class BattleRecorder {
 
     private static String roundText(int deliverRound, int overRound) {
         return String.valueOf(deliverRound > 0 ? deliverRound : overRound);
+    }
+
+    private static LycheeScoreDetail scoreDetail(Object value) {
+        if (value instanceof LycheeScoreDetail) {
+            return (LycheeScoreDetail) value;
+        }
+        return new LycheeScoreDetail();
+    }
+
+    private static String freshnessText(double freshness) {
+        return String.format(Locale.US, "%.2f", freshness);
     }
 
     private static String progressText(double progress, boolean delivered) {

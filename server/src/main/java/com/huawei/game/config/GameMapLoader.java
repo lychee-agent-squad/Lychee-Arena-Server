@@ -82,15 +82,45 @@ public final class GameMapLoader {
         try {
             return new FileUrlResource(ResourceUtils.getURL(path)).getInputStream();
         } catch (FileNotFoundException ex) {
-            File rootCandidate = new File(new File("").getAbsoluteFile().getParentFile(), fileName(path));
-            if (rootCandidate.isFile()) {
-                return new FileInputStream(rootCandidate);
+            for (File candidate : fallbackFiles(path)) {
+                if (candidate.isFile()) {
+                    return new FileInputStream(candidate);
+                }
             }
             throw ex;
         }
     }
 
     /** 判断是否为 Unity 地图配置格式。 */
+    private static List<File> fallbackFiles(String path) {
+        List<File> candidates = new ArrayList<>();
+        String resourcePath = resourcePath(path);
+        String name = fileName(path);
+        File base = new File(System.getProperty("user.dir")).getAbsoluteFile();
+        while (base != null) {
+            if (StringUtils.isNotBlank(resourcePath)) {
+                candidates.add(new File(base, resourcePath));
+                candidates.add(new File(new File(base, "src/main/resources"), resourcePath));
+                candidates.add(new File(new File(base, "server/src/main/resources"), resourcePath));
+            }
+            if (StringUtils.isNotBlank(name)) {
+                candidates.add(new File(base, name));
+            }
+            base = base.getParentFile();
+        }
+        return candidates;
+    }
+
+    private static String resourcePath(String path) {
+        String normalized = StringUtils.substringBefore(path, "?");
+        normalized = StringUtils.removeStart(normalized, "classpath:");
+        normalized = StringUtils.removeStart(normalized, "classpath*:");
+        while (StringUtils.startsWith(normalized, "/") || StringUtils.startsWith(normalized, "\\")) {
+            normalized = normalized.substring(1);
+        }
+        return normalized;
+    }
+
     private static boolean isUnityMapConfig(JSONObject root) {
         return root != null && root.containsKey("grid") && root.containsKey("map") && root.containsKey("routePaths");
     }
