@@ -127,8 +127,10 @@ class LycheeGameRoleKeeperTest {
         assertThat(ruleSet.getWindow().getExtremeTie()).isEmpty();
         assertThat(ruleSet.getTasks().getTemplates())
                 .extracting(LycheeRuleSet.TaskTemplateRule::getTaskTemplateId)
-                .doesNotContain("T05", "T07");
-        assertThat(ruleSet.getTasks().getTemplates()).hasSize(8);
+                .containsExactly("T01", "T02", "T04", "T06", "T08", "T09")
+                .doesNotContain("T03", "T05", "T07", "T10");
+        assertThat(ruleSet.getRush().getTactics().get("BREAK_ORDER").getBindActions())
+                .containsExactlyInAnyOrder("BREAK_GUARD", "VERIFY_GATE");
         assertThat(ruleSet.getBounty().getRewards().keySet()).contains("NORMAL_BOUNTY", "KEY_BOUNTY");
         assertThat(ruleSet.getBounty().getRandomRewardPool()).isEmpty();
         assertThat(ruleSet.getBounty().getRewards().values())

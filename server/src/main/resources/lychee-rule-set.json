@@ -157,12 +157,10 @@
     "templates": [
       {"taskTemplateId": "T01", "name": "限时过关", "candidateNodeIds": ["S03", "S10", "S11"], "processType": "PASS_NODE", "processRound": 3, "score": 15},
       {"taskTemplateId": "T02", "name": "抵驿催运", "candidateNodeIds": ["S02", "S07", "S09", "S13"], "processType": "STATION_PROCESS", "processRound": 4, "score": 15},
-      {"taskTemplateId": "T03", "name": "比鲜验收", "candidateNodeIds": ["S07", "S09", "S14"], "processType": "FRESHNESS_CHECK", "processRound": 4, "requiredFreshness": 80.0, "score": 15},
       {"taskTemplateId": "T04", "name": "清障任务", "candidateNodeIds": ["S06", "S08", "S11"], "processType": "CLEAR_OBSTACLE", "processRound": 8, "score": 15},
       {"taskTemplateId": "T06", "name": "争马换乘", "candidateNodeIds": ["S04", "S07", "S09"], "processType": "WIN_HORSE_WINDOW", "processRound": 4, "requiredResourceTypes": ["FAST_HORSE", "SHORT_HORSE"], "score": 15},
       {"taskTemplateId": "T08", "name": "码头争船", "candidateNodeIds": ["S04", "S05"], "processType": "WIN_DOCK_WINDOW", "processRound": 6, "score": 15},
-      {"taskTemplateId": "T09", "name": "宫门催运", "candidateNodeIds": ["S14"], "processType": "RUSH_VERIFY_GATE", "processRound": 6, "score": 20},
-      {"taskTemplateId": "T10", "name": "御前验鲜", "candidateNodeIds": ["S15"], "processType": "DELIVER_FRESHNESS_CHECK", "processRound": 0, "requiredFreshness": 80.0, "score": 20}
+      {"taskTemplateId": "T09", "name": "宫门催运", "candidateNodeIds": ["S14"], "processType": "RUSH_VERIFY_GATE", "processRound": 6, "score": 20}
     ]
   },
   "bounty": {
@@ -189,7 +187,7 @@
     "tactics": {
       "RUSH_SPEED": {"goodFruitCost": 2, "durationRound": 15, "moveMultiplier": 0.7, "freshnessMultiplier": 1.25},
       "RUSH_PROTECT": {"goodFruitCost": 1, "durationRound": 20, "freshnessMultiplier": 0.6},
-      "BREAK_ORDER": {"goodFruitCost": 1, "badFruitCost": 2, "attackBonus": 3, "windowPointBonus": 1, "verifyRoundReduction": 3, "minVerifyRound": 3, "bindActions": ["BREAK_GUARD", "WINDOW_CARD", "VERIFY_GATE"]}
+      "BREAK_ORDER": {"goodFruitCost": 1, "badFruitCost": 2, "attackBonus": 3, "verifyRoundReduction": 3, "minVerifyRound": 3, "bindActions": ["BREAK_GUARD", "VERIFY_GATE"]}
     }
   },
   "obstacles": {

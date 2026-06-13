@@ -830,6 +830,9 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
 
     /** 判断动作是否可以绑定破令。 */
     private boolean canBindBreakOrder(GameContext gameContext, ActionType actionType) {
+        if (actionType == ActionType.WINDOW_CARD) {
+            return false;
+        }
         LycheeRuleSet.RushTacticRule tactic = breakOrderRule(gameContext);
         return tactic != null
                 && tactic.getBindActions().contains(actionType.name());
@@ -1017,6 +1020,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             if (target.isHasObstacle()) {
                 target.setHasObstacle(false);
                 target.setObstacleType(null);
+                taskService.failClearObstacleTasksForLostTarget(gameContext, target.getNodeId(), round, roundEvents);
                 addEvent(roundEvents, round, "SQUAD_CLEAR")
                         .put("orderId", order.getOrderId())
                         .put("playerId", order.getPlayerId())
@@ -1220,6 +1224,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         state.setGoodFruit(Math.max(0, state.getGoodFruit() - cost));
         nodeState.setHasObstacle(false);
         nodeState.setObstacleType(null);
+        taskService.failClearObstacleTasksForLostTarget(gameContext, nodeState.getNodeId(), round, roundEvents);
         state.setState("IDLE");
         addEvent(roundEvents, round, "OBSTACLE_CLEAR")
                 .put("playerId", state.getPlayerId())

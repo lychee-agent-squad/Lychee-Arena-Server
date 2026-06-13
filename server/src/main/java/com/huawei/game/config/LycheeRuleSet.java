@@ -533,9 +533,6 @@ public class LycheeRuleSet {
         /** 攻坚加成。 */
         private int attackBonus;
 
-        /** 窗口点数加成。 */
-        private int windowPointBonus;
-
         /** 验果回合缩减。 */
         private int verifyRoundReduction;
 
