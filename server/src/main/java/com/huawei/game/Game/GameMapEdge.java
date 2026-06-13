@@ -4,7 +4,7 @@ import lombok.Getter;
 import lombok.Setter;
 
 /**
- * 站点路线边配置。distance 按 Tick 计，bidirectional=true 时可双向通行。
+ * 站点路线边配置。distance 表示路线逻辑距离，bidirectional=true 时可双向通行。
  */
 @Getter
 @Setter

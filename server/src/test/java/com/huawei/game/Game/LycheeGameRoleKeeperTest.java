@@ -175,6 +175,18 @@ class LycheeGameRoleKeeperTest {
     }
 
     @Test
+    void initAcceptsDefaultRuleSetWithDefaultMap() {
+        GameContext context = createContext(defaultConfig(), GameMapLoader.load("classpath:maps/map_config.json"));
+
+        keeper.init(context);
+
+        LycheeMatchState matchState = context.getRequiredBean(LycheeMatchState.class);
+        assertThat(matchState.getNodes()).containsKeys("S01", "S15");
+        assertThat(matchState.getNodes().get("S03").getResourceStock()).containsEntry("ICE_BOX", 1);
+        assertThat(matchState.getNodes().get("S14").getProcessType()).isEqualTo("VERIFY");
+    }
+
+    @Test
     void initUsesInitialValuesFromRuleSet() {
         GameContext context = createContext(defaultConfig(), simpleMap(2));
         LycheeRuleSet ruleSet = new LycheeRuleSet();
@@ -216,8 +228,71 @@ class LycheeGameRoleKeeperTest {
     }
 
     @Test
+    void initRejectsRuleSetResourceNodeMissingFromMap() {
+        GameContext context = createContext(defaultConfig(), simpleMap(1));
+        LycheeRuleSet ruleSet = new LycheeRuleSet();
+        LycheeRuleSet.ResourceStock resource = new LycheeRuleSet.ResourceStock();
+        resource.setNodeId("S99");
+        resource.setResourceType("ICE_BOX");
+        resource.setCount(1);
+        ruleSet.getResources().add(resource);
+        context.putBean(ruleSet);
+
+        assertThatThrownBy(() -> keeper.init(context))
+                .isInstanceOf(GameException.class)
+                .hasMessageContaining("rule resource node");
+    }
+
+    @Test
+    void initRejectsRuleSetProcessNodeMissingFromMap() {
+        GameContext context = createContext(defaultConfig(), simpleMap(1));
+        LycheeRuleSet ruleSet = new LycheeRuleSet();
+        LycheeRuleSet.ProcessNodeRule processNode = new LycheeRuleSet.ProcessNodeRule();
+        processNode.setNodeId("S99");
+        processNode.setProcessType("TRANSFER");
+        processNode.setProcessRound(4);
+        ruleSet.getProcessNodes().add(processNode);
+        context.putBean(ruleSet);
+
+        assertThatThrownBy(() -> keeper.init(context))
+                .isInstanceOf(GameException.class)
+                .hasMessageContaining("rule process node");
+    }
+
+    @Test
+    void initRejectsRuleSetTaskCandidateNodeMissingFromMap() {
+        GameContext context = createContext(defaultConfig(), simpleMap(1));
+        LycheeRuleSet ruleSet = new LycheeRuleSet();
+        LycheeRuleSet.TaskTemplateRule template = new LycheeRuleSet.TaskTemplateRule();
+        template.setTaskTemplateId("T_BAD");
+        template.setCandidateNodeIds(Collections.singletonList("S99"));
+        ruleSet.getTasks().getTemplates().add(template);
+        context.putBean(ruleSet);
+
+        assertThatThrownBy(() -> keeper.init(context))
+                .isInstanceOf(GameException.class)
+                .hasMessageContaining("rule task candidate node");
+    }
+
+    @Test
+    void initRejectsRuleSetObstacleAndSafetyNodeMissingFromMap() {
+        GameContext context = createContext(defaultConfig(), simpleMap(1));
+        LycheeRuleSet ruleSet = new LycheeRuleSet();
+        ruleSet.getObstacles().getCandidateNodeIds().add("S99");
+        ruleSet.getSafety().getSafeZoneNodeIds().add("S98");
+        context.putBean(ruleSet);
+
+        assertThatThrownBy(() -> keeper.init(context))
+                .isInstanceOf(GameException.class)
+                .hasMessageContaining("rule obstacle candidate node");
+    }
+
+    @Test
     void moveConsumesOneTickProgressAndFreshnessWithoutRegistration() {
         GameContext context = createContext(defaultConfig(), simpleMap(2));
+        LycheeRuleSet ruleSet = new LycheeRuleSet();
+        ruleSet.getRouteFreshnessLoss().put("DEFAULT_MOVE", 0.5D);
+        context.putBean(ruleSet);
         keeper.init(context);
 
         appendMove(context, 1, 1001, "S02");
@@ -281,6 +356,9 @@ class LycheeGameRoleKeeperTest {
     @Test
     void deliverAtTerminalCalculatesBaseScore() {
         GameContext context = createContext(defaultConfig(), simpleMap(1));
+        LycheeRuleSet ruleSet = new LycheeRuleSet();
+        ruleSet.getRouteFreshnessLoss().put("DEFAULT_MOVE", 0.5D);
+        context.putBean(ruleSet);
         keeper.init(context);
 
         appendMove(context, 1, 1001, "S02");
@@ -465,6 +543,7 @@ class LycheeGameRoleKeeperTest {
         edge.setEdgeId("E01");
         edge.setFromNode("S01");
         edge.setToNode("S02");
+        edge.setRouteType("ROAD");
         edge.setDistance(distance);
         edge.setBidirectional(true);
         map.setEdges(Collections.singletonList(edge));
@@ -511,6 +590,7 @@ class LycheeGameRoleKeeperTest {
         startToGate.setEdgeId("E01");
         startToGate.setFromNode("S01");
         startToGate.setToNode("S14");
+        startToGate.setRouteType("ROAD");
         startToGate.setDistance(1);
         startToGate.setBidirectional(true);
 
@@ -518,6 +598,7 @@ class LycheeGameRoleKeeperTest {
         gateToTerminal.setEdgeId("E02");
         gateToTerminal.setFromNode("S14");
         gateToTerminal.setToNode("S15");
+        gateToTerminal.setRouteType("ROAD");
         gateToTerminal.setDistance(1);
         gateToTerminal.setBidirectional(true);
         map.setEdges(java.util.Arrays.asList(startToGate, gateToTerminal));

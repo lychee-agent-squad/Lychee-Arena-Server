@@ -136,6 +136,67 @@ class GameMapLoaderTest {
     }
 
     @Test
+    void loadJsonRejectsUnknownEdgeEndpoint(@TempDir Path tempDir) throws Exception {
+        Path resourcePath = tempDir.resolve("src/main/resources/maps/bad_edge_map.json");
+        Files.createDirectories(resourcePath.getParent());
+        Files.write(resourcePath, ("{"
+                + "\"mapId\":\"bad-edge\","
+                + "\"mapName\":\"bad edge map\","
+                + "\"maxX\":2,"
+                + "\"maxY\":1,"
+                + "\"data\":\"101,115\","
+                + "\"nodes\":["
+                + "{\"nodeId\":\"S01\",\"code\":101,\"name\":\"start\",\"x\":0,\"y\":0,\"type\":\"START\"},"
+                + "{\"nodeId\":\"S02\",\"code\":115,\"name\":\"finish\",\"x\":1,\"y\":0,\"type\":\"TERMINAL\"}"
+                + "],"
+                + "\"edges\":[{\"edgeId\":\"E01\",\"fromNode\":\"S01\",\"toNode\":\"S99\",\"routeType\":\"ROAD\","
+                + "\"distance\":1,\"bidirectional\":true}]"
+                + "}").getBytes(StandardCharsets.UTF_8));
+
+        String previousUserDir = System.getProperty("user.dir");
+        try {
+            System.setProperty("user.dir", tempDir.toString());
+
+            assertThatThrownBy(() -> GameMapLoader.load("classpath:maps/bad_edge_map.json"))
+                    .isInstanceOf(GameException.class)
+                    .hasMessageContaining("unknown node");
+        } finally {
+            System.setProperty("user.dir", previousUserDir);
+        }
+    }
+
+    @Test
+    void loadJsonRejectsRoutePathWithoutMatchingEdge(@TempDir Path tempDir) throws Exception {
+        Path resourcePath = tempDir.resolve("src/main/resources/maps/bad_route_path_map.json");
+        Files.createDirectories(resourcePath.getParent());
+        Files.write(resourcePath, ("{"
+                + "\"mapId\":\"bad-route-path\","
+                + "\"mapName\":\"bad route path map\","
+                + "\"maxX\":2,"
+                + "\"maxY\":1,"
+                + "\"data\":\"101,115\","
+                + "\"nodes\":["
+                + "{\"nodeId\":\"S01\",\"code\":101,\"name\":\"start\",\"x\":0,\"y\":0,\"type\":\"START\"},"
+                + "{\"nodeId\":\"S02\",\"code\":115,\"name\":\"finish\",\"x\":1,\"y\":0,\"type\":\"TERMINAL\"}"
+                + "],"
+                + "\"edges\":[{\"edgeId\":\"E01\",\"fromNode\":\"S01\",\"toNode\":\"S02\",\"routeType\":\"ROAD\","
+                + "\"distance\":1,\"bidirectional\":true}],"
+                + "\"routePaths\":[{\"edgeId\":\"E99\",\"pathId\":\"P_E99\",\"points\":[[0,0],[1,0]]}]"
+                + "}").getBytes(StandardCharsets.UTF_8));
+
+        String previousUserDir = System.getProperty("user.dir");
+        try {
+            System.setProperty("user.dir", tempDir.toString());
+
+            assertThatThrownBy(() -> GameMapLoader.load("classpath:maps/bad_route_path_map.json"))
+                    .isInstanceOf(GameException.class)
+                    .hasMessageContaining("routePath references unknown edge");
+        } finally {
+            System.setProperty("user.dir", previousUserDir);
+        }
+    }
+
+    @Test
     void loadMapConfigXlsxRejectsUnknownResourceNode(@TempDir Path tempDir) throws Exception {
         Path workbookPath = tempDir.resolve("bad_resource.xlsx");
         writeWorkbook(workbookPath, workbook -> {

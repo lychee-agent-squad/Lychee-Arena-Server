@@ -955,6 +955,7 @@ class DirectorInquireProjectionTest {
         startToGate.setEdgeId("E01");
         startToGate.setFromNode("S01");
         startToGate.setToNode("S14");
+        startToGate.setRouteType("ROAD");
         startToGate.setDistance(1);
         startToGate.setBidirectional(true);
 
@@ -962,6 +963,7 @@ class DirectorInquireProjectionTest {
         gateToTerminal.setEdgeId("E02");
         gateToTerminal.setFromNode("S14");
         gateToTerminal.setToNode("S15");
+        gateToTerminal.setRouteType("ROAD");
         gateToTerminal.setDistance(1);
         gateToTerminal.setBidirectional(true);
         map.setEdges(java.util.Arrays.asList(startToGate, gateToTerminal));

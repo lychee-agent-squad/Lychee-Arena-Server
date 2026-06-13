@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -22,6 +23,7 @@ class LycheeMatchInitializer {
      */
     LycheeMatchState initMatchState(GameContext gameContext, GameStartMap map) {
         LycheeRuleSet ruleSet = LycheeGameRoleKeeper.ruleSet(gameContext);
+        validateRuleReferences(ruleSet, map);
         LycheeMatchState matchState = new LycheeMatchState();
         for (GameMapNode node : map.getNodes()) {
             LycheeNodeState nodeState = LycheeNodeState.fromNode(node);
@@ -45,6 +47,50 @@ class LycheeMatchInitializer {
             matchState.getWeatherEvents().add(event);
         }
         return matchState;
+    }
+
+    /**
+     * 校验规则配置引用的站点是否存在于当前地图。
+     *
+     * <p>资源、处理站、任务、安全区等配置由 lychee-rule-set.json 承载；这里在开局前统一校验，
+     * 避免配置写错后被初始化逻辑静默跳过。</p>
+     */
+    private void validateRuleReferences(LycheeRuleSet ruleSet, GameStartMap map) {
+        Set<String> nodeIds = map.getNodes().stream()
+                .map(GameMapNode::getNodeId)
+                .collect(Collectors.toSet());
+        for (LycheeRuleSet.ResourceStock resource : ruleSet.getResources()) {
+            validateNodeReference(nodeIds, resource.getNodeId(), "rule resource node");
+        }
+        for (LycheeRuleSet.ProcessNodeRule processNode : ruleSet.getProcessNodes()) {
+            validateNodeReference(nodeIds, processNode.getNodeId(), "rule process node");
+        }
+        for (LycheeRuleSet.TaskTemplateRule taskTemplate : ruleSet.getTasks().getTemplates()) {
+            for (String candidateNodeId : taskTemplate.getCandidateNodeIds()) {
+                validateNodeReference(nodeIds, candidateNodeId, "rule task candidate node");
+            }
+        }
+        for (String candidateNodeId : ruleSet.getObstacles().getCandidateNodeIds()) {
+            validateNodeReference(nodeIds, candidateNodeId, "rule obstacle candidate node");
+        }
+        for (String safeZoneNodeId : ruleSet.getSafety().getSafeZoneNodeIds()) {
+            validateNodeReference(nodeIds, safeZoneNodeId, "rule safe zone node");
+        }
+        if (!ruleSet.getSafety().getSafeZoneNodeIds().isEmpty()) {
+            validateNodeReference(nodeIds, ruleSet.getSafety().getReverifyNodeId(), "rule safety reverify node");
+        }
+    }
+
+    /**
+     * 校验单个站点引用。
+     */
+    private void validateNodeReference(Set<String> nodeIds, String nodeId, String source) {
+        if (nodeId == null || nodeId.trim().isEmpty()) {
+            return;
+        }
+        if (!nodeIds.contains(nodeId)) {
+            throw new GameException(source + " not found in map: " + nodeId);
+        }
     }
 
     /**

@@ -7,6 +7,7 @@ import com.huawei.game.Game.GameException;
 import com.huawei.game.Game.GameMapEdge;
 import com.huawei.game.Game.GameMapNode;
 import com.huawei.game.Game.GameStartMap;
+import com.huawei.game.Game.GenericGameMap;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.poi.ss.usermodel.Cell;
@@ -66,6 +67,7 @@ public final class GameMapLoader {
                     : root.toJavaObject(GameStartMap.class);
             map.setMapConfigFile(fileName(path));
             normalizeAliases(map);
+            GenericGameMap.validateStartMap(map);
             return map;
         } catch (Exception ex) {
             if (ex instanceof GameException) {
@@ -231,6 +233,15 @@ public final class GameMapLoader {
                 } else if (StringUtils.isBlank(node.getType())) {
                     node.setType(node.getNodeType());
                 }
+                String type = StringUtils.defaultString(node.getType());
+                if (!node.isStart() && "START".equalsIgnoreCase(type)) {
+                    node.setStart(true);
+                }
+                if (!node.isTerminal() && ("PALACE".equalsIgnoreCase(type)
+                        || "TERMINAL".equalsIgnoreCase(type)
+                        || "FINISH".equalsIgnoreCase(type))) {
+                    node.setTerminal(true);
+                }
             }
         }
         if (map.getEdges() != null) {
@@ -276,6 +287,8 @@ public final class GameMapLoader {
             map.setEdges(readEdges(workbook));
             map.setMapConfigFile(fileName(path));
             validateWorkbookSheets(workbook, map, weatherData);
+            normalizeAliases(map);
+            GenericGameMap.validateStartMap(map);
             return map;
         } catch (Exception ex) {
             if (ex instanceof GameException) {

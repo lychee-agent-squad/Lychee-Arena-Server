@@ -770,6 +770,10 @@ class LycheePhase3RuleTest {
     @Test
     void safeZoneRejectsForbiddenActionsFromRuleSet() {
         GameContext context = createContext(defaultConfig(), gateContestMap());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getSafety().getSafeZoneNodeIds().add("S15");
+        ruleSet.getSafety().getSafeZoneForbiddenActions().add("SET_GUARD");
+        context.putBean(ruleSet);
         keeper.init(context);
         LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
         red.setCurrentNodeId("S15");
@@ -3827,6 +3831,7 @@ class LycheePhase3RuleTest {
     private GameContext createContext(GameConfig config, GameStartMap map) {
         GenericGameContext context = new GenericGameContext();
         context.putBean(config);
+        context.putBean(testRuleSet("CLEAR"));
         GameBattlefield battlefield = context.getRequiredBean(GameBattlefield.class);
         battlefield.getGameMap().loadMap(map);
 
@@ -4121,14 +4126,16 @@ class LycheePhase3RuleTest {
 
     private GameStartMap gateContestMap() {
         GameStartMap map = new GameStartMap();
-        map.setMaxX(3);
+        map.setMaxX(5);
         map.setMaxY(1);
-        map.setData("101,114,110");
+        map.setData("101,114,115,103,107");
         GameMapNode s01 = node("S01", "start", 0, true, false, "START");
         GameMapNode s14 = node("S14", "gate", 1, false, false, "GATE");
         GameMapNode s10 = node("S10", "key pass", 2, false, false, "KEY_PASS");
         GameMapNode s15 = node("S15", "palace", 2, false, true, "PALACE");
-        map.setNodes(Arrays.asList(s01, s14, s10, s15));
+        GameMapNode s03 = node("S03", "resource", 3, false, false, "PASS");
+        GameMapNode s07 = node("S07", "middle", 4, false, false, "STATION");
+        map.setNodes(Arrays.asList(s01, s14, s10, s15, s03, s07));
         map.setEdges(Arrays.asList(
                 edge("E01", "S01", "S14", 1, "OFFICIAL_ROAD"),
                 edge("E02", "S14", "S10", 1, "OFFICIAL_ROAD"),
