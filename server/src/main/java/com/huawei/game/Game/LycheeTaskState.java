@@ -45,6 +45,12 @@ public class LycheeTaskState {
     /** 是否失败。 */
     private boolean failed;
 
+    /** 失败原因。 */
+    private String failureReason;
+
     /** 归属玩家 ID。 */
     private int ownerPlayerId;
+
+    /** 保护期内唯一允许完成该任务的玩家 ID，0 表示无保护期。 */
+    private int protectionPlayerId;
 }

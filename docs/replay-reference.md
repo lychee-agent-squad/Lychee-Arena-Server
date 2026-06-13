@@ -281,7 +281,9 @@
 | `active` | boolean | 是否生效。 |
 | `completed` | boolean | 是否已完成。 |
 | `failed` | boolean | 是否已失败或过期。 |
+| `failureReason` | string/null | 失败或过期原因；常见值包括 `EXPIRED`、`WINDOW_DRAW_AFTER_EXPIRE`、`EXPIRED_AFTER_PROTECTION_INTERRUPT`、`FAILED_TARGET_LOST`。 |
 | `ownerPlayerId` | number | 任务归属玩家；0 表示无人领取/无归属。 |
+| `protectionPlayerId` | number | 窗口胜方保护期玩家 ID；0 表示无保护期。保护期内只有该玩家能继续完成任务。 |
 
 ## 9. 悬赏字段
 
@@ -353,7 +355,8 @@
 | `RESOURCE_CLAIM` | 资源领取完成并入包。 | `playerId`、`nodeId`、`resourceType` |
 | `RESOURCE_USE` | 玩家使用资源。 | `playerId`、`resourceType`，部分资源还会有 `before`、`after` 或 `effect`、`targetNodeId` |
 | `TASK_COMPLETE` | 皇榜任务完成并得分。 | `playerId`、`taskId`、`score`、`taskScore` |
-| `TASK_EXPIRE` | 皇榜任务过期。 | `taskId`、`nodeId` |
+| `TASK_PROTECTION_START` | 皇榜任务窗口胜方获得过期保护处理机会。 | `taskId`、`playerId`、`expireRound` |
+| `TASK_EXPIRE` | 皇榜任务过期或保护期失败。 | `taskId`、`nodeId`、`reason` |
 | `SQUAD_DISPATCH` | 小分队派遣。 | `orderId`、`playerId`、`action`、`targetNodeId`、`completeRound` |
 | `SQUAD_CLEAR` | 小分队清障成功。 | `orderId`、`playerId`、`targetNodeId` |
 | `SQUAD_FAILED` | 小分队任务失败。 | `orderId`、`action`、`targetNodeId` |
@@ -373,7 +376,6 @@
 | `RETIREMENT_CLEANUP` | 退赛清理小分队、设卡、窗口争夺。 | `playerId`、`cancelledSquadOrders`、`clearedGuards`、`cancelledContests` |
 | `BUFF_OVERWRITE` | 新移动 buff 覆盖旧 buff。 | `playerId`、`resourceType`、`oldBuff`、`oldRemainRound`、`newBuff`、`newDurationRound` |
 | `BREAK_ORDER_BIND` | 破令绑定战术动作。 | `playerId`、`bindAction`、`costType` |
-| `BREAK_ORDER_WINDOW_BONUS` | 破令为窗口争夺提供点数加成。 | `playerId`、`contestId`、`breakOrderPointBonus` |
 | `GUARD_SET` | 设卡完成。 | `playerId`、`nodeId`、`defense` |
 | `GUARD_BREAK` | 攻破或削弱设卡。 | `playerId`、`targetNodeId`、`attackValue`、`breakOrderAttackBonus`、`result`、`defense` |
 | `GUARD_WEATHERING` | 设卡因天气/规则衰减。 | `nodeId`、`ownerTeamId`、`before`、`after` |

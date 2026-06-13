@@ -125,10 +125,17 @@ class LycheeGameRoleKeeperTest {
         });
         assertThat(ruleSet.getResourceEffects().get("BOAT_RIGHT").getEffectType()).isEqualTo("DOCK_MARKER");
         assertThat(ruleSet.getWindow().getExtremeTie()).isEmpty();
+        assertThat(ruleSet.getTasks().getMaxInstances()).isEqualTo(6);
         assertThat(ruleSet.getTasks().getTemplates())
                 .extracting(LycheeRuleSet.TaskTemplateRule::getTaskTemplateId)
-                .doesNotContain("T05", "T07");
-        assertThat(ruleSet.getTasks().getTemplates()).hasSize(8);
+                .containsExactly("T01", "T02", "T04", "T06", "T08", "T09")
+                .doesNotContain("T03", "T05", "T07", "T10");
+        assertThat(ruleSet.getTasks().getRefreshes())
+                .anySatisfy(refresh -> {
+                    assertThat(refresh.isRush()).isTrue();
+                    assertThat(refresh.getCount()).isEqualTo(1);
+                    assertThat(refresh.getExpireRound()).isZero();
+                });
         assertThat(ruleSet.getBounty().getRewards().keySet()).contains("NORMAL_BOUNTY", "KEY_BOUNTY");
         assertThat(ruleSet.getBounty().getRandomRewardPool()).isEmpty();
         assertThat(ruleSet.getBounty().getRewards().values())
@@ -138,11 +145,14 @@ class LycheeGameRoleKeeperTest {
         assertThat(ruleSet.getObstacles().getCandidateNodeIds()).containsExactly("S06", "S08", "S11");
         assertThat(ruleSet.getTasks().getTemplates()).anySatisfy(template -> {
             assertThat(template.getTaskTemplateId()).isEqualTo("T04");
-            assertThat(template.getCandidateNodeIds()).containsExactly("S06", "S08", "S11");
+            assertThat(template.getCandidateNodeIds()).containsExactly("S06", "S08");
         });
         assertThat(ruleSet.getSafety().getSafeZoneNodeIds()).contains("S15");
         assertThat(ruleSet.getSafety().getSafeZoneForbiddenActions()).contains("PROCESS", "dock");
-        assertThat(ruleSet.getPenalty().getPostDeliverPenaltyActions()).contains("PROCESS", "dock");
+        assertThat(ruleSet.getPenalty().getPostDeliverPenaltyActions())
+                .containsExactly("SET_GUARD", "BREAK_GUARD", "FORCED_PASS", "SQUAD_SCOUT", "SQUAD_CLEAR",
+                        "SQUAD_REINFORCE", "SQUAD_WEAKEN", "WINDOW_CARD", "CLAIM_TASK")
+                .doesNotContain("PROCESS", "dock");
         assertThat(ruleSet.getPenalty().getIllegalFreeCount()).isEqualTo(5);
         assertThat(ruleSet.getRetirement().getRetireAfterMissingRounds()).isEqualTo(60);
         assertThat(ruleSet.getWeatherPolicy().getWindows()).hasSize(4);

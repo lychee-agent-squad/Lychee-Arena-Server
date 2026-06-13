@@ -22,9 +22,13 @@ class LycheeTaskService {
     /** 执行器。 */
     private final LycheeGameRoleKeeper keeper;
 
+    /** 计分服务。 */
+    private final LycheeScoringService scoringService;
+
     /** 创建对象实例。 */
-    LycheeTaskService(LycheeGameRoleKeeper keeper) {
+    LycheeTaskService(LycheeGameRoleKeeper keeper, LycheeScoringService scoringService) {
         this.keeper = keeper;
+        this.scoringService = scoringService;
     }
 
     // 刷新皇榜任务：按回合规则和Rush触发条件生成新任务并记日志。
@@ -37,13 +41,17 @@ class LycheeTaskService {
             if (!shouldRefreshTasks(gameContext, refresh, round)) {
                 continue;
             }
+            List<LycheeRuleSet.TaskTemplateRule> templates = templatesForRefresh(gameContext, refresh);
+            if (templates.isEmpty()) {
+                continue;
+            }
             Set<String> batchTargetNodeIds = new HashSet<>();
             for (int i = 0; i < refresh.getCount(); i++) {
-                if (LycheeGameRoleKeeper.matchState(gameContext).getTasks().size() >= taskRules.getMaxInstances()
-                        || (!refresh.isRush() && activeNormalTaskCount(gameContext) >= taskRules.getMaxActive())) {
+                if (!refresh.isRush() && (normalTaskInstanceCount(gameContext) >= taskRules.getMaxInstances()
+                        || activeNormalTaskCount(gameContext) >= taskRules.getMaxActive())) {
                     return;
                 }
-                Optional<LycheeTaskState> taskOpt = createTask(gameContext, refresh, round, batchTargetNodeIds);
+                Optional<LycheeTaskState> taskOpt = createTask(gameContext, refresh, templates, round, batchTargetNodeIds);
                 if (!taskOpt.isPresent()) {
                     continue;
                 }
@@ -80,6 +88,9 @@ class LycheeTaskService {
             state.setTaskScore(Math.min(cap, state.getTaskScore() + configuredScore));
             int awarded = state.getTaskScore() - before;
             state.setRushRetroTaskCompleted(true);
+            if (state.isDelivered()) {
+                scoringService.applyTaskScoreToScoreDetail(gameContext, state);
+            }
             if (retroTask != null && !retroTask.isCompleted()) {
                 retroTask.setActive(false);
                 retroTask.setCompleted(true);
@@ -101,10 +112,17 @@ class LycheeTaskService {
             if (!task.isActive() || task.isCompleted() || task.getExpireRound() <= 0 || round <= task.getExpireRound()) {
                 continue;
             }
-            task.setActive(false);
-            addEvent(roundEvents, round, "TASK_EXPIRE")
-                    .put("taskId", task.getTaskId())
-                    .put("nodeId", task.getNodeId());
+            if (isTaskInActiveContest(gameContext, task)) {
+                continue;
+            }
+            if (isTaskProtected(task)) {
+                if (isProtectionOwnerProcessing(gameContext, task)) {
+                    continue;
+                }
+                expireTask(task, round, roundEvents, "EXPIRED_AFTER_PROTECTION_INTERRUPT", true);
+                continue;
+            }
+            expireTask(task, round, roundEvents, "EXPIRED", false);
         }
     }
 
@@ -115,6 +133,10 @@ class LycheeTaskService {
         LycheeTaskState task = findTask(gameContext, taskId).orElse(null);
         if (task == null || !task.isActive() || task.isCompleted()) {
             keeper.addInvalidEvent(gameContext, roundEvents, round, state, "TASK_NOT_FOUND");
+            return;
+        }
+        if (isTaskProtectedForOther(task, state)) {
+            keeper.addInvalidEvent(gameContext, roundEvents, round, state, "TASK_PROTECTED");
             return;
         }
         if (task.getExpireRound() > 0 && round > task.getExpireRound()) {
@@ -204,6 +226,9 @@ class LycheeTaskService {
         if (task == null || !task.isActive() || task.isCompleted()) {
             return Optional.empty();
         }
+        if (isTaskProtected(task)) {
+            return Optional.empty();
+        }
         if (task.getExpireRound() > 0 && round > task.getExpireRound()) {
             return Optional.empty();
         }
@@ -223,6 +248,11 @@ class LycheeTaskService {
         LycheeTaskState task = findTask(gameContext, state.getProcessTaskId()).orElse(null);
         if (task == null || !task.isActive() || task.isCompleted()) {
             keeper.addInvalidEvent(gameContext, roundEvents, round, state, "TASK_NOT_FOUND");
+            state.setState("IDLE");
+            return;
+        }
+        if (isTaskProtectedForOther(task, state)) {
+            keeper.addInvalidEvent(gameContext, roundEvents, round, state, "TASK_PROTECTED");
             state.setState("IDLE");
             return;
         }
@@ -247,6 +277,8 @@ class LycheeTaskService {
                 .forEach(task -> {
                     task.setActive(false);
                     task.setFailed(true);
+                    task.setFailureReason("FAILED_TARGET_LOST");
+                    task.setProtectionPlayerId(0);
                     addEvent(roundEvents, round, "TASK_TARGET_LOST")
                             .put("taskId", task.getTaskId())
                             .put("targetNodeId", nodeId)
@@ -322,6 +354,35 @@ class LycheeTaskService {
         }
     }
 
+    // 窗口胜方在原过期时间之后获得唯一处理机会，处理成功前任务不自然过期。
+    void protectExpiredTaskForWinner(LycheeTaskState task, LycheeTeamState winner, int round,
+                                     LycheeRoundEvents roundEvents) {
+        if (task == null || winner == null || !isTaskPastExpire(task, round)) {
+            return;
+        }
+        task.setProtectionPlayerId(winner.getPlayerId());
+        addEvent(roundEvents, round, "TASK_PROTECTION_START")
+                .put("taskId", task.getTaskId())
+                .put("playerId", winner.getPlayerId())
+                .put("expireRound", task.getExpireRound());
+    }
+
+    // 平局后若任务原过期时间已到，立即失效，不再恢复自然倒计时。
+    void expireTaskAfterWindowDrawIfNeeded(GameContext gameContext, LycheeTaskState task, int round,
+                                           LycheeRoundEvents roundEvents) {
+        if (task != null && task.isActive() && !task.isCompleted() && isTaskPastExpire(task, round)) {
+            expireTask(task, round, roundEvents, "WINDOW_DRAW_AFTER_EXPIRE", true);
+        }
+    }
+
+    // 胜方保护机会无法启动或中断时，任务进入保护失败过期。
+    void expireTaskAfterProtectionInterrupt(GameContext gameContext, LycheeTaskState task, int round,
+                                            LycheeRoundEvents roundEvents) {
+        if (task != null && task.isActive() && !task.isCompleted() && isTaskPastExpire(task, round)) {
+            expireTask(task, round, roundEvents, "EXPIRED_AFTER_PROTECTION_INTERRUPT", true);
+        }
+    }
+
     // 判断当前回合是否该执行这条刷新规则（rush规则与普通定点刷新分流）。
     private boolean shouldRefreshTasks(GameContext gameContext, LycheeRuleSet.TaskRefreshRule refresh, int round) {
         // 普通任务按配置轮次刷新；RUSH 任务只在实际触发急策的 Tick 刷新一次。
@@ -332,13 +393,27 @@ class LycheeTaskService {
         return refresh.getRound() == round;
     }
 
+    // 按刷新来源拆分模板池：T09宫门催运只允许由RUSH刷新创建，普通刷新不能提前生成。
+    private List<LycheeRuleSet.TaskTemplateRule> templatesForRefresh(GameContext gameContext,
+                                                                     LycheeRuleSet.TaskRefreshRule refresh) {
+        return LycheeGameRoleKeeper.ruleSet(gameContext).getTasks().getTemplates()
+                .stream()
+                .filter(template -> refresh.isRush() == isRushTaskTemplate(template))
+                .collect(Collectors.toList());
+    }
+
+    // 当前定稿版用 RUSH_VERIFY_GATE 标识宫宴冲刺任务模板。
+    private boolean isRushTaskTemplate(LycheeRuleSet.TaskTemplateRule template) {
+        return template != null && "RUSH_VERIFY_GATE".equals(template.getProcessType());
+    }
+
     // 生成单条任务实例：分配唯一ID、刷新来源、过期和rush属性。
     private Optional<LycheeTaskState> createTask(GameContext gameContext, LycheeRuleSet.TaskRefreshRule refresh,
-                                                 int round, Set<String> batchTargetNodeIds) {
+                                                 List<LycheeRuleSet.TaskTemplateRule> templates, int round,
+                                                 Set<String> batchTargetNodeIds) {
         LycheeMatchState matchState = LycheeGameRoleKeeper.matchState(gameContext);
         int sequence = matchState.getTaskSequence() + 1;
         matchState.setTaskSequence(sequence);
-        List<LycheeRuleSet.TaskTemplateRule> templates = LycheeGameRoleKeeper.ruleSet(gameContext).getTasks().getTemplates();
         LycheeRuleSet.TaskTemplateRule template = templates.get((sequence - 1) % templates.size());
         String nodeId = selectTaskTargetNode(gameContext, template, refresh, sequence, batchTargetNodeIds);
         if (nodeId == null) {
@@ -353,7 +428,8 @@ class LycheeTaskService {
         task.setProcessRound(template.getProcessRound());
         task.setScore(template.getScore());
         task.setRefreshRound(round);
-        task.setExpireRound(round + Math.max(0, refresh.getExpireRound()));
+        int expireOffset = Math.max(0, refresh.getExpireRound());
+        task.setExpireRound(expireOffset == 0 ? 0 : round + expireOffset);
         task.setRush(refresh.isRush());
         return Optional.of(task);
     }
@@ -474,11 +550,67 @@ class LycheeTaskService {
                 .count();
     }
 
+    // 普通任务实例上限不包含T09冲刺任务，避免宫宴触发时被普通任务池占满。
+    private long normalTaskInstanceCount(GameContext gameContext) {
+        return LycheeGameRoleKeeper.matchState(gameContext).getTasks()
+                .stream()
+                .filter(task -> !task.isRush())
+                .count();
+    }
+
+    // 判断任务是否已超过原过期回合；expireRound=0 表示不过期。
+    private boolean isTaskPastExpire(LycheeTaskState task, int round) {
+        return task != null && task.getExpireRound() > 0 && round > task.getExpireRound();
+    }
+
+    // 是否正在窗口争夺中；窗口期间自然过期冻结。
+    private boolean isTaskInActiveContest(GameContext gameContext, LycheeTaskState task) {
+        return LycheeGameRoleKeeper.matchState(gameContext).getActiveContests()
+                .stream()
+                .anyMatch(contest -> !contest.isResolved()
+                        && "TASK".equals(contest.getContestType())
+                        && Objects.equals(contest.getTaskId(), task.getTaskId()));
+    }
+
+    // 是否处于胜方保护期。
+    private boolean isTaskProtected(LycheeTaskState task) {
+        return task != null && task.getProtectionPlayerId() > 0;
+    }
+
+    // 保护期只允许窗口胜方继续完成。
+    private boolean isTaskProtectedForOther(LycheeTaskState task, LycheeTeamState state) {
+        return isTaskProtected(task) && (state == null || task.getProtectionPlayerId() != state.getPlayerId());
+    }
+
+    // 保护期要求胜方保持对应任务读条，否则视为保护机会中断。
+    private boolean isProtectionOwnerProcessing(GameContext gameContext, LycheeTaskState task) {
+        LycheeTeamState owner = gameContext.getBean(LycheeTeamState.class, task.getProtectionPlayerId()).orElse(null);
+        return owner != null
+                && !owner.isRetired()
+                && "CLAIM_TASK".equals(owner.getCurrentProcessType())
+                && Objects.equals(owner.getProcessTaskId(), task.getTaskId())
+                && Objects.equals(owner.getProcessTargetNodeId(), task.getNodeId());
+    }
+
+    // 统一任务过期事件，按原因区分自然过期、窗口平局过期和保护期中断。
+    private void expireTask(LycheeTaskState task, int round, LycheeRoundEvents roundEvents,
+                            String reason, boolean failed) {
+        task.setActive(false);
+        task.setFailed(failed);
+        task.setFailureReason(reason);
+        task.setProtectionPlayerId(0);
+        addEvent(roundEvents, round, "TASK_EXPIRE")
+                .put("taskId", task.getTaskId())
+                .put("nodeId", task.getNodeId())
+                .put("reason", reason);
+    }
+
     // 通用任务完成流程：状态切换、任务积分上限、清理与事件记录。
     private void completeTask(GameContext gameContext, LycheeTeamState state, LycheeTaskState task, int round,
                               LycheeRoundEvents roundEvents) {
         task.setActive(false);
         task.setCompleted(true);
+        task.setProtectionPlayerId(0);
         task.setOwnerPlayerId(state.getPlayerId());
         int before = state.getTaskScore();
         int cap = Math.max(0, LycheeGameRoleKeeper.ruleSet(gameContext).getScoring().getTaskScoreCap());

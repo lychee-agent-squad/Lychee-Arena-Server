@@ -383,6 +383,10 @@ class LycheeWindowContestService {
         if ("DRAW".equals(contest.getWinnerTeamId())) {
             registerDrawRepeatSuppression(gameContext, contest, round);
             applyWindowDrawRest(contest, red, blue, round, roundEvents);
+            if ("TASK".equals(contest.getContestType())) {
+                LycheeTaskState task = taskService.findTask(gameContext, contest.getTaskId()).orElse(null);
+                taskService.expireTaskAfterWindowDrawIfNeeded(gameContext, task, round, roundEvents);
+            }
         }
         if (!"DRAW".equals(contest.getWinnerTeamId()) && "RESOURCE".equals(contest.getContestType())) {
             LycheeTeamState winner = "RED".equals(contest.getWinnerTeamId()) ? red : blue;
@@ -409,6 +413,7 @@ class LycheeWindowContestService {
             if (winner != null && task != null && task.isActive() && !task.isCompleted()) {
                 LycheeRuleSet.TaskTemplateRule template = taskService.taskTemplateRule(gameContext, task).orElse(null);
                 if (taskService.canStartTask(gameContext, winner, task, template) && taskService.consumeTaskStartCost(winner, template)) {
+                    taskService.protectExpiredTaskForWinner(task, winner, round, roundEvents);
                     winner.setProcessTaskId(task.getTaskId());
                     keeper.queueProcess(winner, "CLAIM_TASK", task.getNodeId(), task.getProcessRound());
                     addEvent(roundEvents, round, "TASK_CONTEST_WIN")
@@ -416,6 +421,8 @@ class LycheeWindowContestService {
                             .put("playerId", winner.getPlayerId())
                             .put("taskId", task.getTaskId())
                             .put("targetNodeId", task.getNodeId());
+                } else {
+                    taskService.expireTaskAfterProtectionInterrupt(gameContext, task, round, roundEvents);
                 }
             }
         } else if ("OBSTACLE".equals(contest.getContestType())) {

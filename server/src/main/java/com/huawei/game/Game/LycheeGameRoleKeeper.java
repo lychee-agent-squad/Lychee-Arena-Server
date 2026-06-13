@@ -47,7 +47,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
     private final LycheeScoringService scoringService = new LycheeScoringService();
 
     /** 皇榜任务服务。 */
-    private final LycheeTaskService taskService = new LycheeTaskService(this);
+    private final LycheeTaskService taskService = new LycheeTaskService(this, scoringService);
 
     /** 关隘设卡服务。 */
     private final LycheeGuardService guardService = new LycheeGuardService(this, bountyService);

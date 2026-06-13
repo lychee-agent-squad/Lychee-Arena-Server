@@ -1144,6 +1144,76 @@ class LycheePhase3RuleTest {
     }
 
     @Test
+    void normalTaskRefreshDoesNotCreateRushVerifyGateTask() {
+        GameContext context = createContext(defaultConfig(), taskScheduleMap());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getTasks().setMaxActive(10);
+        ruleSet.getTasks().setMaxInstances(10);
+        ruleSet.getTasks().getRefreshes().clear();
+        LycheeRuleSet.TaskRefreshRule normalRefresh = new LycheeRuleSet.TaskRefreshRule();
+        normalRefresh.setRound(1);
+        normalRefresh.setCount(6);
+        normalRefresh.setExpireRound(60);
+        ruleSet.getTasks().getRefreshes().add(normalRefresh);
+        ruleSet.getTasks().getTemplates().clear();
+        addDefaultTaskScheduleTemplates(ruleSet);
+        context.putBean(ruleSet);
+        keeper.init(context);
+
+        appendWait(context, 1, 1001);
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getTasks())
+                .extracting(LycheeTaskState::getTaskTemplateId)
+                .doesNotContain("T09");
+    }
+
+    @Test
+    void rushTaskRefreshUsesT09EvenAfterNormalInstanceCapIsReached() {
+        GameContext context = createContext(defaultConfig(), taskScheduleMap());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getRush().getTrigger().setMinRound(2);
+        ruleSet.getRush().getTrigger().setForceRound(2);
+        ruleSet.getRush().getTrigger().setRemainingDeliveryRound(0);
+        ruleSet.getTasks().setMaxActive(10);
+        ruleSet.getTasks().setMaxInstances(5);
+        ruleSet.getTasks().getRefreshes().clear();
+        LycheeRuleSet.TaskRefreshRule normalRefresh = new LycheeRuleSet.TaskRefreshRule();
+        normalRefresh.setRound(1);
+        normalRefresh.setCount(5);
+        normalRefresh.setExpireRound(60);
+        ruleSet.getTasks().getRefreshes().add(normalRefresh);
+        LycheeRuleSet.TaskRefreshRule rushRefresh = new LycheeRuleSet.TaskRefreshRule();
+        rushRefresh.setRound(390);
+        rushRefresh.setCount(1);
+        rushRefresh.setExpireRound(0);
+        rushRefresh.setRush(true);
+        ruleSet.getTasks().getRefreshes().add(rushRefresh);
+        ruleSet.getTasks().getTemplates().clear();
+        addDefaultTaskScheduleTemplates(ruleSet);
+        context.putBean(ruleSet);
+        keeper.init(context);
+
+        appendWait(context, 1, 1001);
+        appendWait(context, 1, 2002);
+        playRound(context);
+        nextRound(context);
+
+        appendWait(context, 2, 1001);
+        appendWait(context, 2, 2002);
+        playRound(context);
+
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getTasks())
+                .filteredOn(task -> "T09".equals(task.getTaskTemplateId()))
+                .singleElement()
+                .satisfies(task -> {
+                    assertThat(task.isRush()).isTrue();
+                    assertThat(task.getExpireRound()).isZero();
+                });
+    }
+
+    @Test
     void rushMaxTacticsPerTeamAllowsConfiguredSecondTactic() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
@@ -1744,6 +1814,48 @@ class LycheePhase3RuleTest {
                             .containsEntry("taskId", task.getTaskId())
                             .containsEntry("scoreAwarded", 20);
                 });
+    }
+
+    @Test
+    void rushRetroCompletionUpdatesDeliveredTeamScoreDetail() {
+        GameContext context = createContext(defaultConfig(), taskScheduleMap());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getRush().getTrigger().setMinRound(2);
+        ruleSet.getRush().getTrigger().setForceRound(2);
+        ruleSet.getRush().getTrigger().setRemainingDeliveryRound(0);
+        ruleSet.getTasks().getRefreshes().clear();
+        LycheeRuleSet.TaskRefreshRule rushRefresh = new LycheeRuleSet.TaskRefreshRule();
+        rushRefresh.setRound(390);
+        rushRefresh.setCount(1);
+        rushRefresh.setExpireRound(0);
+        rushRefresh.setRush(true);
+        ruleSet.getTasks().getRefreshes().add(rushRefresh);
+        ruleSet.getTasks().getTemplates().clear();
+        ruleSet.getTasks().getTemplates().add(taskTemplate("T09", "RUSH_VERIFY_GATE", "S14", 6, 20));
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.setCurrentNodeId("S15");
+        red.setVerified(true);
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.DELIVER)
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+        int totalBeforeRush = red.getTotalScore();
+        assertThat(red.getScoreDetail().getTasks()).isZero();
+        nextRound(context);
+
+        appendWait(context, 2, 1001);
+        appendWait(context, 2, 2002);
+        playRound(context);
+
+        assertThat(red.getTaskScore()).isEqualTo(20);
+        assertThat(red.getScoreDetail().getTasks()).isEqualTo(20);
+        assertThat(red.getTotalScore()).isEqualTo(totalBeforeRush + 20);
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .noneSatisfy(event -> assertThat(event.getType()).isEqualTo("POST_DELIVER_PENALTY"));
     }
 
     @Test
@@ -2743,6 +2855,97 @@ class LycheePhase3RuleTest {
         assertThat(task.isFailed()).isFalse();
         assertThat(red.getCurrentProcessType()).isEqualTo("RESTING");
         assertThat(blue.getCurrentProcessType()).isEqualTo("RESTING");
+    }
+
+    @Test
+    void taskWindowFreezesExpiryAndProtectsWinnerProcessingAfterExpire() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        LycheeRuleSet.TaskTemplateRule template = taskTemplate("T_STATION", "STATION_PROCESS", "S07", 3, 15);
+        ruleSet.getTasks().getTemplates().add(template);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        red.setCurrentNodeId("S07");
+        blue.setCurrentNodeId("S07");
+        LycheeTaskState task = addTask(context, template, "TASK_PROTECTED", "S07", 1, 1);
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.CLAIM_TASK)
+                .taskId(task.getTaskId())
+                .build());
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.CLAIM_TASK)
+                .taskId(task.getTaskId())
+                .build());
+        playRound(context);
+        LycheeContestState contest = context.getRequiredBean(LycheeMatchState.class).getActiveContests().get(0);
+        nextRound(context);
+
+        playRedWinsWindowCards(context, 2, contest);
+
+        assertThat(contest.getWinnerTeamId()).isEqualTo("RED");
+        assertThat(task.isActive()).isTrue();
+        assertThat(task.getProtectionPlayerId()).isEqualTo(1001);
+        assertThat(red.getCurrentProcessType()).isEqualTo("CLAIM_TASK");
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("TASK_PROTECTION_START");
+                    assertThat(event.getPayload()).containsEntry("taskId", task.getTaskId())
+                            .containsEntry("playerId", 1001);
+                });
+        nextRound(context);
+
+        appendWait(context, 5, 1001);
+        appendMain(context, 5, 2002, RoleAction.builder()
+                .action(ActionType.CLAIM_TASK)
+                .taskId(task.getTaskId())
+                .build());
+        playRound(context);
+
+        assertThat(task.isActive()).isTrue();
+        assertThat(blue.getCurrentProcessType()).isNull();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "TASK_PROTECTED"));
+        nextRound(context);
+
+        appendWait(context, 6, 1001);
+        appendWait(context, 6, 2002);
+        playRound(context);
+
+        assertThat(task.isCompleted()).isTrue();
+        assertThat(task.isActive()).isFalse();
+        assertThat(task.getProtectionPlayerId()).isZero();
+        assertThat(red.getTaskScore()).isEqualTo(15);
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> assertThat(event.getType()).isEqualTo("TASK_COMPLETE"));
+    }
+
+    @Test
+    void expiredTaskWindowDrawExpiresImmediatelyAfterContest() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        LycheeRuleSet.TaskTemplateRule template = taskTemplate("T_STATION", "STATION_PROCESS", "S07", 2, 15);
+        ruleSet.getTasks().getTemplates().add(template);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        context.getRequiredBean(LycheeTeamState.class, 1001).setCurrentNodeId("S07");
+        context.getRequiredBean(LycheeTeamState.class, 2002).setCurrentNodeId("S07");
+        LycheeTaskState task = addTask(context, template, "TASK_DRAW_EXPIRED", "S07", 1, 1);
+
+        LycheeContestState contest = playTaskDrawContest(context, 1, task.getTaskId());
+
+        assertThat(contest.getWinnerTeamId()).isEqualTo("DRAW");
+        assertThat(task.isActive()).isFalse();
+        assertThat(task.isFailed()).isTrue();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("TASK_EXPIRE");
+                    assertThat(event.getPayload()).containsEntry("taskId", task.getTaskId())
+                            .containsEntry("reason", "WINDOW_DRAW_AFTER_EXPIRE");
+                });
     }
 
     @Test
@@ -3789,6 +3992,32 @@ class LycheePhase3RuleTest {
         return map;
     }
 
+    private GameStartMap taskScheduleMap() {
+        GameStartMap map = new GameStartMap();
+        map.setMaxX(8);
+        map.setMaxY(1);
+        map.setData("101,102,103,104,107,109,114,115");
+        GameMapNode s01 = node("S01", "start", 0, true, false, "START");
+        GameMapNode s02 = node("S02", "station-02", 1, false, false, "STATION");
+        GameMapNode s03 = node("S03", "station-03", 2, false, false, "STATION");
+        GameMapNode s04 = node("S04", "dock", 3, false, false, "DOCK");
+        GameMapNode s07 = node("S07", "station-07", 4, false, false, "STATION");
+        GameMapNode s09 = node("S09", "station-09", 5, false, false, "STATION");
+        GameMapNode s14 = node("S14", "gate", 6, false, false, "GATE");
+        GameMapNode s15 = node("S15", "palace", 7, false, true, "PALACE");
+        map.setNodes(Arrays.asList(s01, s02, s03, s04, s07, s09, s14, s15));
+        map.setEdges(Arrays.asList(
+                edge("E01", "S01", "S02", 1, "OFFICIAL_ROAD"),
+                edge("E02", "S02", "S03", 1, "OFFICIAL_ROAD"),
+                edge("E03", "S03", "S04", 1, "OFFICIAL_ROAD"),
+                edge("E04", "S04", "S07", 1, "OFFICIAL_ROAD"),
+                edge("E05", "S07", "S09", 1, "OFFICIAL_ROAD"),
+                edge("E06", "S09", "S14", 1, "OFFICIAL_ROAD"),
+                edge("E07", "S14", "S15", 1, "OFFICIAL_ROAD")
+        ));
+        return map;
+    }
+
     private GameMapNode node(String id, String name, int x, boolean start, boolean terminal, String type) {
         GameMapNode node = new GameMapNode();
         node.setNodeId(id);
@@ -3822,6 +4051,15 @@ class LycheePhase3RuleTest {
         template.setProcessRound(processRound);
         template.setScore(score);
         return template;
+    }
+
+    private void addDefaultTaskScheduleTemplates(LycheeRuleSet ruleSet) {
+        ruleSet.getTasks().getTemplates().add(taskTemplate("T01", "PASS_NODE", "S02", 3, 15));
+        ruleSet.getTasks().getTemplates().add(taskTemplate("T02", "STATION_PROCESS", "S03", 4, 15));
+        ruleSet.getTasks().getTemplates().add(taskTemplate("T04", "CLEAR_OBSTACLE", "S04", 8, 15));
+        ruleSet.getTasks().getTemplates().add(taskTemplate("T06", "WIN_HORSE_WINDOW", "S07", 4, 15));
+        ruleSet.getTasks().getTemplates().add(taskTemplate("T08", "WIN_DOCK_WINDOW", "S09", 6, 15));
+        ruleSet.getTasks().getTemplates().add(taskTemplate("T09", "RUSH_VERIFY_GATE", "S14", 6, 20));
     }
 
     private LycheeTaskState addTask(GameContext context, LycheeRuleSet.TaskTemplateRule template, String taskId,
@@ -3888,6 +4126,17 @@ class LycheePhase3RuleTest {
             appendWindow(context, round, 2002, contest.getContestId(), "ABSTAIN");
             playRound(context);
             nextRound(context);
+        }
+    }
+
+    private void playRedWinsWindowCards(GameContext context, int firstCardRound, LycheeContestState contest) {
+        for (int round = firstCardRound; round < firstCardRound + 3; round++) {
+            appendWindow(context, round, 1001, contest.getContestId(), "XIAN_GONG");
+            appendWindow(context, round, 2002, contest.getContestId(), "BING_ZHENG");
+            playRound(context);
+            if (round < firstCardRound + 2) {
+                nextRound(context);
+            }
         }
     }
 

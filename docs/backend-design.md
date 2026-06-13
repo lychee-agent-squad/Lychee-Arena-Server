@@ -355,14 +355,14 @@ MVP Tick：
 - `PASS`
 - `OBSTACLE`
 
-TASK 窗口胜方会启动任务处理，极端平局会将任务标记为失败并让双方休整。DOCK 窗口按配置 `window.dockProcessTypes` 识别 `BOARD`、`WATER_TRANSFER` 等码头处理类型；暴雨可通过天气配置增加这些处理的读条时间。
+TASK 窗口胜方会启动任务处理；若窗口结束时任务已经超过原 `expireRound`，胜方获得一次保护处理机会，保护期内任务不自然过期且对手不能再抢该任务。TASK 窗口平局时，双方休整；若任务已经超过原 `expireRound`，任务立即过期并记录失败原因。DOCK 窗口按配置 `window.dockProcessTypes` 识别 `BOARD`、`WATER_TRANSFER` 等码头处理类型；暴雨可通过天气配置增加这些处理的读条时间。
 
-`BOAT_RIGHT` 通过 `resourceEffects.BOAT_RIGHT.effectType=DOCK_RIGHT` 参与 DOCK 窗口：三拍结束后、胜负判定前，持有方自动消耗 1 个 DOCK_RIGHT 资源并获得 `dockContestPointBonus` 点窗口胜点。该资源不作为主动 `USE_RESOURCE` 生效，避免提前消耗码头权益。
+`BOAT_RIGHT` 通过 `resourceEffects.BOAT_RIGHT.effectType=DOCK_MARKER` 作为水路换运任务资源标记，不提供窗口点数加成，也不作为主动 `USE_RESOURCE` 生效。
 
 任务刷新规则：
 
 - 普通任务按配置 round 刷新，并受 `tasks.maxActive` 的普通任务上限约束。
-- RUSH 任务只在 RUSH 实际触发 Tick 刷新，不受普通任务活跃上限阻挡，但仍受 `tasks.maxInstances` 总实例上限约束。
+- RUSH 任务只在 RUSH 实际触发 Tick 刷新，不受普通任务活跃上限和普通任务实例上限阻挡。
 - 目标点选择会检查双方理论可达、公平距离差和过期前能否完成处理。
 
 ### 5.1.4 主车队 CLEAR
@@ -536,7 +536,7 @@ MVP 验收：
 - `ActionSourceRule`：区分服务端超时自动补的 `WAIT` 和玩家主动提交的 `WAIT`。自动 `WAIT` 在移动中继续滑行，主动 `WAIT` 仍按刹车/等待处理。
 - `ResourceRule`：资源点库存改为公开信息，实时 `inquire.nodes[].resourceStock` 始终投影实际库存，非资源点返回空对象；资源不足统一返回 `RESOURCE_NOT_ENOUGH`。
 - `BuffRule`：马匹类移动资源改为覆盖语义。再次使用马匹资源会替换当前马匹 buff，并刷新持续回合，不再因为已有马匹 buff 直接拒绝。
-- `TaskRushRule`：RUSH 实际触发 Tick 支持对已验关队伍补完成终局验关任务。已满足条件的队伍只补发一次任务分，并记录 `TASK_RETRO_COMPLETE` 事件。
+- `TaskRushRule`：RUSH 实际触发 Tick 支持对已验关或已交付队伍补完成终局验关任务。已满足条件的队伍只补发一次任务分，并记录 `TASK_RETRO_COMPLETE` 事件；已交付队伍只同步任务分和总分，不重算原交付时间分。
 - `ScoreCalculator`：任务分和悬赏分分别封顶。最终 `scoreDetail` 对任务分使用 `taskScoreCap`，对悬赏分使用 `bountyScoreCap`，避免二者共用同一上限。
 - `StateProjector`：`PlayerInquire` 和 Replay 玩家帧新增 `edgeProgressMs`、`edgeTotalMs`、`edgeProgressPermille`，保留旧字段 `moveProgress/currentEdgeCost` 作为过渡兼容字段。
 
@@ -547,9 +547,12 @@ MVP 验收：
 - 自动等待滑行：超时补 `WAIT` 不再让正在移动的队伍立刻停车，玩家主动 `WAIT` 行为保持原语义。
 - 资源公开：实时状态帧公开资源点库存，资源领取失败不会再通过隐藏库存语义返回泛化错误。
 - 马匹覆盖：`FAST_HORSE`、`SHORT_HORSE` 以及同类移动 buff 按新资源覆盖旧资源，刷新持续回合。
-- RUSH 回溯任务：RUSH 启动时，已完成验关状态的队伍可回溯完成终局验关任务并获得封顶内任务分。
+- RUSH 回溯任务：RUSH 启动时，已完成验关或已交付的队伍可回溯完成终局验关任务并获得封顶内任务分，已交付队伍的 `scoreDetail.tasks/total` 会同步刷新。
 - 独立悬赏封顶：悬赏得分在领取和最终结算时均按 `bountyScoreCap` 约束。
 - 皇榜任务模板收敛：默认配置仅保留 T01、T02、T04、T06、T08、T09；T03/T10 分别并入鲜度评分和交付评分。
+- 皇榜任务刷新拆分：普通刷新只使用非 `RUSH_VERIFY_GATE` 模板，普通任务实例上限为 6；RUSH 触发当帧只刷新 1 个 T09，T09 不占普通任务实例上限且默认不过期。
+- 窗口过期保护：任务窗口争夺期间冻结自然过期；胜方在原过期后获得一次保护读条机会，平局且已过期则立即失败过期。
+- T04 候选收敛：默认清障任务候选只保留 `S06/S08`，`S11` 仍可作为地图障碍点，但不再作为默认 T04 清障任务目标。
 - T04 目标丢失：清障任务目标被非任务动作清除时，任务进入失败，不补刷、不加分。
 - 破关令收敛：`BREAK_ORDER` 只允许绑定 `BREAK_GUARD`、`VERIFY_GATE`，不再影响 `WINDOW_CARD`。
 - 协议投影补齐：`inquire` 与 Replay 均输出新增移动进度字段，便于前端显示定稿版行进条。
@@ -558,7 +561,7 @@ MVP 验收：
 
 - `LycheeGameRoleKeeperTest` 覆盖 V4.8.3 静态配置、移动进度毫秒字段和千分比。
 - `DirectorInquireProjectionTest` 覆盖资源库存公开投影，以及 `PlayerInquire` 新移动字段投影。
-- `LycheePhase3RuleTest` 覆盖马匹资源覆盖刷新、资源不足错误、RUSH 回溯任务完成、T04 目标丢失、破关令绑定限制、任务分和悬赏分独立封顶。
+- `LycheePhase3RuleTest` 覆盖马匹资源覆盖刷新、资源不足错误、RUSH 回溯任务完成、T04 目标丢失、窗口过期保护、破关令绑定限制、任务分和悬赏分独立封顶。
 
 ### 12.4 后续优化点
 

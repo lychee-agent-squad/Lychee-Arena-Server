@@ -379,8 +379,8 @@ public class LycheeRuleSet {
     @Getter
     @Setter
     public static class TaskRules {
-        /** 最大实例数。 */
-        private int maxInstances = 8;
+        /** 普通皇榜任务最大实例数，不包含宫宴冲刺T09。 */
+        private int maxInstances = 6;
 
         /** 最大激活数量。 */
         private int maxActive = 3;

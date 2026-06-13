@@ -92,6 +92,23 @@ class LycheeScoringService {
     }
 
     /**
+     * 已交付队伍后续获得任务分时，只刷新任务分和总分。
+     *
+     * 不重新调用 calculateScore，避免用当前回合覆盖原始交付时间分。
+     */
+    void applyTaskScoreToScoreDetail(GameContext gameContext, LycheeTeamState state) {
+        LycheeScoreDetail scoreDetail = state.getScoreDetail();
+        if (scoreDetail == null) {
+            return;
+        }
+        scoreDetail.setTasks(cappedTaskScore(gameContext, state));
+        scoreDetail.setTotal(Math.max(0, scoreDetail.getDelivery() + scoreDetail.getGoodFruit()
+                + scoreDetail.getFreshness() + scoreDetail.getTime() + scoreDetail.getTasks()
+                + scoreDetail.getBounty() - scoreDetail.getPenalty()));
+        state.setTotalScore(scoreDetail.getTotal());
+    }
+
+    /**
      * 处理通用非法动作罚分。
      *
      * 先累计非法次数，再根据免罚次数过滤后按每次罚分叠加，并同步到统一罚分。
