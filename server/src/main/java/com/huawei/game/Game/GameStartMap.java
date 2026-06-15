@@ -1,8 +1,10 @@
 package com.huawei.game.Game;
+import com.huawei.game.config.LycheeRuleSet;
 import lombok.Getter;
 import lombok.Setter;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 /**
@@ -57,4 +59,50 @@ public class GameStartMap {
      * Unity 地图格式中的渲染折线路径；服务端逻辑不直接寻路使用，但 Reply 必须原样带给前端。
      */
     private List<Object> routePaths = new ArrayList<>();
+
+    /**
+     * 可选玩法绑定。存在时，地图相关点位从 map_config.json 派生；不存在时兼容旧 rule-set 配置。
+     */
+    private GameplayConfig gameplay;
+
+    @Getter
+    @Setter
+    public static class GameplayConfig {
+        /** 地图语义角色点位。 */
+        private GameplayRoles roles = new GameplayRoles();
+
+        /** 资源库存点位。 */
+        private List<LycheeRuleSet.ResourceStock> resources = new ArrayList<>();
+
+        /** 可处理站点点位。 */
+        private List<LycheeRuleSet.ProcessNodeRule> processNodes = new ArrayList<>();
+
+        /** 任务模板候选点位，key 为任务模板 ID。 */
+        private Map<String, List<String>> taskCandidates = new LinkedHashMap<>();
+
+        /** 障碍候选点位。 */
+        private List<String> obstacleCandidateNodeIds = new ArrayList<>();
+    }
+
+    @Getter
+    @Setter
+    public static class GameplayRoles {
+        /** 起点站点 ID。 */
+        private String startNodeId;
+
+        /** 终点站点 ID 列表。 */
+        private List<String> terminalNodeIds = new ArrayList<>();
+
+        /** 宫门站点 ID。 */
+        private String gateNodeId;
+
+        /** 安全区站点 ID 列表。 */
+        private List<String> safeZoneNodeIds = new ArrayList<>();
+
+        /** 重新验核站点 ID。 */
+        private String reverifyNodeId;
+
+        /** 宫宴冲刺提前触发排除点位。 */
+        private List<String> rushExcludedNodeIds = new ArrayList<>();
+    }
 }

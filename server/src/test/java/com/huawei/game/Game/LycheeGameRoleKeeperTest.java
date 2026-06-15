@@ -210,6 +210,50 @@ class LycheeGameRoleKeeperTest {
     }
 
     @Test
+    void initAppliesMapGameplayBindingsWhenPresent() {
+        GameStartMap map = gameplayMap();
+        LycheeRuleSet ruleSet = ruleSetWithLegacyMapBindings();
+        GameContext context = createContext(defaultConfig(), map);
+        context.putBean(ruleSet);
+
+        keeper.init(context);
+
+        LycheeMatchState matchState = context.getRequiredBean(LycheeMatchState.class);
+        assertThat(matchState.getNodes().get("N02").getResourceStock()).containsEntry("ICE_BOX", 2);
+        assertThat(matchState.getNodes().get("N03").getProcessType()).isEqualTo("VERIFY");
+        assertThat(matchState.getNodes().get("N05").isHasObstacle()).isTrue();
+        assertThat(ruleSet.getRush().getTrigger().getGateNodeId()).isEqualTo("N03");
+        assertThat(ruleSet.getRush().getTrigger().getExcludedTriggerNodeIds()).containsExactly("N05");
+        assertThat(ruleSet.getSafety().getSafeZoneNodeIds()).containsExactly("N04");
+        assertThat(ruleSet.getSafety().getReverifyNodeId()).isEqualTo("N03");
+        assertThat(ruleSet.getTasks().getTemplates()).anySatisfy(template -> {
+            assertThat(template.getTaskTemplateId()).isEqualTo("T01");
+            assertThat(template.getCandidateNodeIds()).containsExactly("N02");
+        });
+        assertThat(ruleSet.getTasks().getTemplates()).anySatisfy(template -> {
+            assertThat(template.getTaskTemplateId()).isEqualTo("T09");
+            assertThat(template.getCandidateNodeIds()).containsExactly("N03");
+        });
+    }
+
+    @Test
+    void initKeepsRuleSetBindingsWhenMapGameplayAbsent() {
+        GameContext context = createContext(defaultConfig(), simpleMap(1));
+        LycheeRuleSet ruleSet = new LycheeRuleSet();
+        LycheeRuleSet.ResourceStock resource = new LycheeRuleSet.ResourceStock();
+        resource.setNodeId("S02");
+        resource.setResourceType("ICE_BOX");
+        resource.setCount(1);
+        ruleSet.getResources().add(resource);
+        context.putBean(ruleSet);
+
+        keeper.init(context);
+
+        LycheeMatchState matchState = context.getRequiredBean(LycheeMatchState.class);
+        assertThat(matchState.getNodes().get("S02").getResourceStock()).containsEntry("ICE_BOX", 1);
+    }
+
+    @Test
     void initUsesInitialValuesFromRuleSet() {
         GameContext context = createContext(defaultConfig(), simpleMap(2));
         LycheeRuleSet ruleSet = new LycheeRuleSet();
@@ -628,6 +672,112 @@ class LycheeGameRoleKeeperTest {
         edge.setBidirectional(true);
         map.setEdges(Collections.singletonList(edge));
         return map;
+    }
+
+    private GameStartMap gameplayMap() {
+        GameStartMap map = new GameStartMap();
+        map.setMaxX(5);
+        map.setMaxY(1);
+        map.setData("5,0,0,6,0");
+
+        GameMapNode start = gameplayNode("N01", 0, false);
+        start.setStart(true);
+        GameMapNode resource = gameplayNode("N02", 1, false);
+        GameMapNode gate = gameplayNode("N03", 2, false);
+        gate.setNodeType("GATE");
+        GameMapNode terminal = gameplayNode("N04", 3, true);
+        GameMapNode obstacle = gameplayNode("N05", 4, false);
+        map.setNodes(Arrays.asList(start, resource, gate, terminal, obstacle));
+
+        map.setEdges(Arrays.asList(
+                gameplayEdge("GE01", "N01", "N02"),
+                gameplayEdge("GE02", "N02", "N03"),
+                gameplayEdge("GE03", "N03", "N04"),
+                gameplayEdge("GE04", "N02", "N05")));
+
+        GameStartMap.GameplayConfig gameplay = new GameStartMap.GameplayConfig();
+        GameStartMap.GameplayRoles roles = new GameStartMap.GameplayRoles();
+        roles.setStartNodeId("N01");
+        roles.setTerminalNodeIds(Collections.singletonList("N04"));
+        roles.setGateNodeId("N03");
+        roles.setSafeZoneNodeIds(Collections.singletonList("N04"));
+        roles.setReverifyNodeId("N03");
+        roles.setRushExcludedNodeIds(Collections.singletonList("N05"));
+        gameplay.setRoles(roles);
+
+        LycheeRuleSet.ResourceStock resourceStock = new LycheeRuleSet.ResourceStock();
+        resourceStock.setNodeId("N02");
+        resourceStock.setResourceType("ICE_BOX");
+        resourceStock.setCount(2);
+        resourceStock.setClaimRound(4);
+        gameplay.getResources().add(resourceStock);
+
+        LycheeRuleSet.ProcessNodeRule processNode = new LycheeRuleSet.ProcessNodeRule();
+        processNode.setNodeId("N03");
+        processNode.setProcessType("VERIFY");
+        processNode.setProcessRound(5);
+        processNode.setCanWindow(true);
+        gameplay.getProcessNodes().add(processNode);
+
+        gameplay.getTaskCandidates().put("T01", Collections.singletonList("N02"));
+        gameplay.getTaskCandidates().put("T09", Collections.singletonList("N03"));
+        gameplay.setObstacleCandidateNodeIds(Collections.singletonList("N05"));
+        map.setGameplay(gameplay);
+        return map;
+    }
+
+    private GameMapNode gameplayNode(String nodeId, int x, boolean terminal) {
+        GameMapNode node = new GameMapNode();
+        node.setNodeId(nodeId);
+        node.setName(nodeId);
+        node.setX(x);
+        node.setY(0);
+        node.setTerminal(terminal);
+        return node;
+    }
+
+    private GameMapEdge gameplayEdge(String edgeId, String fromNode, String toNode) {
+        GameMapEdge edge = new GameMapEdge();
+        edge.setEdgeId(edgeId);
+        edge.setFromNode(fromNode);
+        edge.setToNode(toNode);
+        edge.setRouteType("ROAD");
+        edge.setDistance(1);
+        edge.setBidirectional(true);
+        return edge;
+    }
+
+    private LycheeRuleSet ruleSetWithLegacyMapBindings() {
+        LycheeRuleSet ruleSet = new LycheeRuleSet();
+        LycheeRuleSet.ResourceStock resource = new LycheeRuleSet.ResourceStock();
+        resource.setNodeId("S99");
+        resource.setResourceType("ICE_BOX");
+        resource.setCount(1);
+        ruleSet.getResources().add(resource);
+
+        LycheeRuleSet.ProcessNodeRule processNode = new LycheeRuleSet.ProcessNodeRule();
+        processNode.setNodeId("S98");
+        processNode.setProcessType("VERIFY");
+        processNode.setProcessRound(6);
+        ruleSet.getProcessNodes().add(processNode);
+
+        LycheeRuleSet.TaskTemplateRule normalTask = new LycheeRuleSet.TaskTemplateRule();
+        normalTask.setTaskTemplateId("T01");
+        normalTask.setCandidateNodeIds(Collections.singletonList("S97"));
+        ruleSet.getTasks().getTemplates().add(normalTask);
+
+        LycheeRuleSet.TaskTemplateRule rushTask = new LycheeRuleSet.TaskTemplateRule();
+        rushTask.setTaskTemplateId("T09");
+        rushTask.setCandidateNodeIds(Collections.singletonList("S96"));
+        ruleSet.getTasks().getTemplates().add(rushTask);
+
+        ruleSet.getObstacles().getTypes().add("ROCKFALL");
+        ruleSet.getObstacles().setCandidateNodeIds(Collections.singletonList("S95"));
+        ruleSet.getSafety().setSafeZoneNodeIds(Collections.singletonList("S94"));
+        ruleSet.getSafety().setReverifyNodeId("S93");
+        ruleSet.getRush().getTrigger().setGateNodeId("S92");
+        ruleSet.getRush().getTrigger().setExcludedTriggerNodeIds(Collections.singletonList("S91"));
+        return ruleSet;
     }
 
     private LycheeScoreDetail deliverAtTerminalWithScore(int taskScore, int bountyScore, LycheeRuleSet ruleSet) {

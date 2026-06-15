@@ -25,6 +25,7 @@ import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -150,6 +151,7 @@ public final class GameMapLoader {
         map.setNodes(readUnityNodes(root.getJSONArray("nodes")));
         map.setEdges(readUnityEdges(root.getJSONArray("edges")));
         map.setRoutePaths(rawList(root.getJSONArray("routePaths")));
+        map.setGameplay(root.getObject("gameplay", GameStartMap.GameplayConfig.class));
         return map;
     }
 
@@ -226,6 +228,11 @@ public final class GameMapLoader {
         if (map == null) {
             throw new GameException("Map json can't be empty.");
         }
+        GameStartMap.GameplayRoles roles = gameplayRoles(map);
+        String roleStartNodeId = roles == null ? null : roles.getStartNodeId();
+        Set<String> roleTerminalNodeIds = roles == null || roles.getTerminalNodeIds() == null
+                ? Collections.emptySet()
+                : new HashSet<>(roles.getTerminalNodeIds());
         if (map.getNodes() != null) {
             for (GameMapNode node : map.getNodes()) {
                 if (StringUtils.isBlank(node.getNodeType())) {
@@ -241,6 +248,12 @@ public final class GameMapLoader {
                         || "TERMINAL".equalsIgnoreCase(type)
                         || "FINISH".equalsIgnoreCase(type))) {
                     node.setTerminal(true);
+                }
+                if (StringUtils.isNotBlank(roleStartNodeId)) {
+                    node.setStart(roleStartNodeId.equals(node.getNodeId()));
+                }
+                if (!roleTerminalNodeIds.isEmpty()) {
+                    node.setTerminal(roleTerminalNodeIds.contains(node.getNodeId()));
                 }
             }
         }
@@ -258,6 +271,13 @@ public final class GameMapLoader {
                 }
             }
         }
+    }
+
+    private static GameStartMap.GameplayRoles gameplayRoles(GameStartMap map) {
+        if (map.getGameplay() == null || map.getGameplay().getRoles() == null) {
+            return null;
+        }
+        return map.getGameplay().getRoles();
     }
 
     /** 提取配置文件名。 */

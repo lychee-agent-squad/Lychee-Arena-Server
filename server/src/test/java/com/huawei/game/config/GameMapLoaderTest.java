@@ -137,6 +137,49 @@ class GameMapLoaderTest {
     }
 
     @Test
+    void loadJsonAppliesGameplayRolesToStartAndTerminalNodes(@TempDir Path tempDir) throws Exception {
+        Path resourcePath = tempDir.resolve("src/main/resources/maps/gameplay_roles_map.json");
+        Files.createDirectories(resourcePath.getParent());
+        Files.write(resourcePath, ("{"
+                + "\"mapId\":\"gameplay-roles\","
+                + "\"mapName\":\"gameplay roles map\","
+                + "\"maxX\":2,"
+                + "\"maxY\":1,"
+                + "\"data\":\"101,115\","
+                + "\"nodes\":["
+                + "{\"nodeId\":\"N01\",\"code\":101,\"name\":\"start\",\"x\":0,\"y\":0,\"type\":\"STATION\"},"
+                + "{\"nodeId\":\"N02\",\"code\":115,\"name\":\"finish\",\"x\":1,\"y\":0,\"type\":\"STATION\"}"
+                + "],"
+                + "\"edges\":[{\"edgeId\":\"E01\",\"fromNode\":\"N01\",\"toNode\":\"N02\",\"routeType\":\"ROAD\","
+                + "\"distance\":1,\"bidirectional\":true}],"
+                + "\"gameplay\":{\"roles\":{\"startNodeId\":\"N01\",\"terminalNodeIds\":[\"N02\"],"
+                + "\"gateNodeId\":\"N01\",\"safeZoneNodeIds\":[\"N02\"],\"reverifyNodeId\":\"N01\"}}"
+                + "}").getBytes(StandardCharsets.UTF_8));
+
+        String previousUserDir = System.getProperty("user.dir");
+        try {
+            System.setProperty("user.dir", tempDir.toString());
+
+            GameStartMap map = GameMapLoader.load("classpath:maps/gameplay_roles_map.json");
+
+            assertThat(map.getGameplay()).isNotNull();
+            assertThat(map.getGameplay().getRoles().getGateNodeId()).isEqualTo("N01");
+            assertThat(map.getNodes()).anySatisfy(node -> {
+                assertThat(node.getNodeId()).isEqualTo("N01");
+                assertThat(node.isStart()).isTrue();
+                assertThat(node.isTerminal()).isFalse();
+            });
+            assertThat(map.getNodes()).anySatisfy(node -> {
+                assertThat(node.getNodeId()).isEqualTo("N02");
+                assertThat(node.isStart()).isFalse();
+                assertThat(node.isTerminal()).isTrue();
+            });
+        } finally {
+            System.setProperty("user.dir", previousUserDir);
+        }
+    }
+
+    @Test
     void loadJsonRejectsUnknownEdgeEndpoint(@TempDir Path tempDir) throws Exception {
         Path resourcePath = tempDir.resolve("src/main/resources/maps/bad_edge_map.json");
         Files.createDirectories(resourcePath.getParent());

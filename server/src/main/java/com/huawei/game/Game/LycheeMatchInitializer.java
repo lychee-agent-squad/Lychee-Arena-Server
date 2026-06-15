@@ -79,6 +79,12 @@ class LycheeMatchInitializer {
         if (!ruleSet.getSafety().getSafeZoneNodeIds().isEmpty()) {
             validateNodeReference(nodeIds, ruleSet.getSafety().getReverifyNodeId(), "rule safety reverify node");
         }
+        if (map.getGameplay() != null) {
+            validateNodeReference(nodeIds, ruleSet.getRush().getTrigger().getGateNodeId(), "rule rush gate node");
+            for (String excludedNodeId : ruleSet.getRush().getTrigger().getExcludedTriggerNodeIds()) {
+                validateNodeReference(nodeIds, excludedNodeId, "rule rush excluded node");
+            }
+        }
     }
 
     /**

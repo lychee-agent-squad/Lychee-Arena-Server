@@ -76,6 +76,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
     public void init(GameContext gameContext) {
         LycheeRuleSet ruleSet = ruleSet(gameContext);
         GameStartMap map = getStartMap(gameContext);
+        LycheeMapGameplayApplier.apply(map, ruleSet);
         GameMapNode startNode = findStartNode(map);
         gameContext.putBean(matchInitializer.initMatchState(gameContext, map));
         GameBattlefield battlefield = gameContext.getRequiredBean(GameBattlefield.class);

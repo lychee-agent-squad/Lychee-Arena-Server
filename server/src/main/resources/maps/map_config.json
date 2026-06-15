@@ -389,6 +389,50 @@
       "pathId": "P_E21"
     }
   ],
+  "gameplay": {
+    "roles": {
+      "startNodeId": "S01",
+      "terminalNodeIds": ["S15"],
+      "gateNodeId": "S14",
+      "safeZoneNodeIds": ["S15"],
+      "reverifyNodeId": "S14",
+      "rushExcludedNodeIds": ["S11", "S12", "S13"]
+    },
+    "resources": [
+      {"nodeId": "S03", "resourceType": "ICE_BOX", "count": 1, "claimRound": 2},
+      {"nodeId": "S03", "resourceType": "PASS_TOKEN", "count": 1, "claimRound": 2},
+      {"nodeId": "S03", "resourceType": "INTEL", "count": 1, "claimRound": 2},
+      {"nodeId": "S04", "resourceType": "SHORT_HORSE", "count": 1, "claimRound": 2},
+      {"nodeId": "S04", "resourceType": "BOAT_RIGHT", "count": 1, "claimRound": 2},
+      {"nodeId": "S04", "resourceType": "INTEL", "count": 1, "claimRound": 2},
+      {"nodeId": "S07", "resourceType": "ICE_BOX", "count": 1, "claimRound": 2},
+      {"nodeId": "S07", "resourceType": "FAST_HORSE", "count": 1, "claimRound": 2},
+      {"nodeId": "S07", "resourceType": "INTEL", "count": 1, "claimRound": 2},
+      {"nodeId": "S09", "resourceType": "FAST_HORSE", "count": 1, "claimRound": 2},
+      {"nodeId": "S09", "resourceType": "OFFICIAL_PERMIT", "count": 1, "claimRound": 2},
+      {"nodeId": "S09", "resourceType": "INTEL", "count": 1, "claimRound": 2},
+      {"nodeId": "S13", "resourceType": "PASS_TOKEN", "count": 1, "claimRound": 2},
+      {"nodeId": "S13", "resourceType": "OFFICIAL_PERMIT", "count": 1, "claimRound": 2},
+      {"nodeId": "S13", "resourceType": "INTEL", "count": 1, "claimRound": 2}
+    ],
+    "processNodes": [
+      {"nodeId": "S02", "processType": "TRANSFER", "processRound": 4, "canWindow": true},
+      {"nodeId": "S04", "processType": "BOARD", "processRound": 7, "canWindow": true},
+      {"nodeId": "S05", "processType": "WATER_TRANSFER", "processRound": 6, "canWindow": true},
+      {"nodeId": "S11", "processType": "PASS_TRANSFER", "processRound": 5, "canWindow": true},
+      {"nodeId": "S13", "processType": "PALACE_TRANSFER", "processRound": 5, "canWindow": true},
+      {"nodeId": "S14", "processType": "VERIFY", "processRound": 6, "canWindow": true}
+    ],
+    "taskCandidates": {
+      "T01": ["S03", "S10", "S11"],
+      "T02": ["S02", "S07", "S09", "S13"],
+      "T04": ["S06", "S08"],
+      "T06": ["S04", "S07", "S09"],
+      "T08": ["S04", "S05"],
+      "T09": ["S14"]
+    },
+    "obstacleCandidateNodeIds": ["S06", "S08", "S11"]
+  },
   "routePaths": [
     {
       "pathId": "P_E01",
