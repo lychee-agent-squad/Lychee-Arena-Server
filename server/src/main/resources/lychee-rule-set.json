@@ -32,7 +32,7 @@
     "ROAD": 1.35,
     "OFFICIAL_ROAD": 1.35,
     "WATER": 1.2,
-    "MOUNTAIN": 1.95,
+    "MOUNTAIN": 1.87,
     "BRANCH": 1.6,
     "PALACE_ROAD": 1.35
   },
@@ -73,7 +73,7 @@
   "weatherEvents": [
     {"weatherId": "W_01", "type": "HOT", "startRound": 80, "durationRound": 60, "freshnessMultiplier": 1.5},
     {"weatherId": "W_02", "type": "HEAVY_RAIN", "startRound": 200, "durationRound": 60, "freshnessMultiplier": 1.3, "routeCostMultiplier": {"WATER": 1.35}, "processRoundAdd": {"BOARD": 4, "WATER_TRANSFER": 4}},
-    {"weatherId": "W_03", "type": "MOUNTAIN_FOG", "startRound": 320, "durationRound": 60, "freshnessMultiplier": 1.3, "routeCostMultiplier": {"MOUNTAIN": 1.3}},
+    {"weatherId": "W_03", "type": "MOUNTAIN_FOG", "startRound": 320, "durationRound": 60, "freshnessMultiplier": 1.0, "routeCostMultiplier": {"MOUNTAIN": 1.15}},
     {"weatherId": "W_04", "type": "HOT", "startRound": 440, "durationRound": 60, "freshnessMultiplier": 1.5}
   ],
   "weatherPolicy": {
@@ -148,7 +148,7 @@
     "delayMinRound": 3,
     "delayDivisor": 3,
     "delayMaxRound": 15,
-    "mountainFogScoutExtraRound": 4,
+    "mountainFogScoutExtraRound": 2,
     "scoutMarkerTtlRound": 45,
     "scoutMarkerTriggerCount": 1,
     "scoutMarkerProcessReduceRound": 3,

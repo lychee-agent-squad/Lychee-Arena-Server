@@ -124,7 +124,7 @@ class LycheeGameRoleKeeperTest {
                         "S13:PASS_TOKEN:1", "S13:OFFICIAL_PERMIT:1", "S13:INTEL:1");
         assertThat(ruleSet.getRouteCost()).containsEntry("OFFICIAL_ROAD", 1.35D)
                 .containsEntry("WATER", 1.2D)
-                .containsEntry("MOUNTAIN", 1.95D)
+                .containsEntry("MOUNTAIN", 1.87D)
                 .containsEntry("BRANCH", 1.6D);
         assertThat(ruleSet.getRouteFreshnessLoss()).containsEntry("OFFICIAL_ROAD", 0.055D)
                 .containsEntry("WATER", 0.04D)

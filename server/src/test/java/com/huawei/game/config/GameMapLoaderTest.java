@@ -44,9 +44,9 @@ class GameMapLoaderTest {
         assertThat(map.getEdges()).hasSize(21);
         assertThat(map.getRoutePaths()).hasSize(21);
         assertThat(map.getEdges()).filteredOn(edge -> "ROAD".equals(edge.getRouteType())).hasSize(11);
-        assertThat(map.getEdges()).filteredOn(edge -> "WATER".equals(edge.getRouteType())).hasSize(3);
+        assertThat(map.getEdges()).filteredOn(edge -> "WATER".equals(edge.getRouteType())).hasSize(2);
         assertThat(map.getEdges()).filteredOn(edge -> "MOUNTAIN".equals(edge.getRouteType())).hasSize(3);
-        assertThat(map.getEdges()).filteredOn(edge -> "BRANCH".equals(edge.getRouteType())).hasSize(4);
+        assertThat(map.getEdges()).filteredOn(edge -> "BRANCH".equals(edge.getRouteType())).hasSize(5);
         assertThat(map.getNodes().get(0).getCode()).isEqualTo(101);
         assertThat(map.getNodes().get(0).getType()).isEqualTo("START");
         assertThat(map.getNodes().get(0).getIcon()).isEqualTo("node_start");
@@ -55,6 +55,7 @@ class GameMapLoaderTest {
         assertThat(map.getEdges().get(0).getPathId()).isEqualTo("P_E01");
         assertEdge(map, "E14", "S09", "S11", "BRANCH", 72);
         assertEdge(map, "E18", "S03", "S06", "BRANCH", 38);
+        assertEdge(map, "E13", "S05", "S07", "BRANCH", 46);
         assertEdge(map, "E19", "S05", "S09", "WATER", 48);
         assertEdge(map, "E20", "S07", "S08", "MOUNTAIN", 42);
         assertEdge(map, "E21", "S04", "S07", "BRANCH", 54);
@@ -367,9 +368,9 @@ class GameMapLoaderTest {
         assertThat(map.getEdges())
                 .filteredOn(edge -> "ROAD".equals(edge.getRouteType()) || "OFFICIAL_ROAD".equals(edge.getRouteType()))
                 .hasSize(11);
-        assertThat(map.getEdges()).filteredOn(edge -> "WATER".equals(edge.getRouteType())).hasSize(3);
+        assertThat(map.getEdges()).filteredOn(edge -> "WATER".equals(edge.getRouteType())).hasSize(2);
         assertThat(map.getEdges()).filteredOn(edge -> "MOUNTAIN".equals(edge.getRouteType())).hasSize(3);
-        assertThat(map.getEdges()).filteredOn(edge -> "BRANCH".equals(edge.getRouteType())).hasSize(4);
+        assertThat(map.getEdges()).filteredOn(edge -> "BRANCH".equals(edge.getRouteType())).hasSize(5);
         new GenericGameMap().loadMap(map);
     }
 

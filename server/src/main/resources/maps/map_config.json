@@ -311,7 +311,7 @@
       "edgeId": "E13",
       "fromNodeId": "S05",
       "toNodeId": "S07",
-      "routeType": "WATER",
+      "routeType": "BRANCH",
       "distance": 46,
       "bidirectional": true,
       "pathId": "P_E13"
