@@ -1,5 +1,6 @@
 package com.huawei.game.Game;
 
+import com.alibaba.fastjson.annotation.JSONField;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -64,6 +65,29 @@ public class LycheeNodeState {
 
     /** 障碍类型。 */
     private String obstacleType;
+
+    /** 清障残留通行税视图，提供给客户端判断后续通过成本。 */
+    private Map<String, Object> obstacleResidue;
+
+    /** 清障残留通行税归属玩家，仅服务端结算使用。 */
+    @JSONField(serialize = false)
+    private int residualPassTaxOwnerPlayerId;
+
+    /** 清障残留通行税归属队伍，仅服务端结算使用。 */
+    @JSONField(serialize = false)
+    private String residualPassTaxOwnerTeamId;
+
+    /** 清障发生回合，仅服务端结算使用。 */
+    @JSONField(serialize = false)
+    private int residualPassTaxClearRound;
+
+    /** 清障残留通行税截止回合，仅服务端结算使用。 */
+    @JSONField(serialize = false)
+    private int residualPassTaxUntilRound;
+
+    /** 非清障方额外通行税回合数，仅服务端结算使用。 */
+    @JSONField(serialize = false)
+    private int residualPassTaxRound;
 
     /** 是否允许窗口争夺。 */
     private boolean canWindow = true;

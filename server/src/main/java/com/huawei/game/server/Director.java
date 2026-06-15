@@ -537,7 +537,7 @@ public class Director {
             replayRound.setMessages(events);
             replayRound.setPlayers(LycheeGameRoleKeeper.toReplayPlayers(gameContext));
             gameContext.getBean(LycheeMatchState.class).ifPresent(matchState -> {
-                replayRound.setNodes(new ArrayList<>(matchState.getNodes().values()));
+                replayRound.setNodes(generateNodeView(matchState, null, round));
                 replayRound.setWeather(generateWeather(round));
                 replayRound.setTasks(new ArrayList<>(matchState.getTasks()));
                 replayRound.setBounties(new ArrayList<>(matchState.getBounties()));
@@ -668,7 +668,7 @@ public class Director {
         gameInquire.setTick(Math.max(0, round - 1));
         gameInquire.setPhase(phase(round));
         gameInquire.setPlayers(generateInquirePlayers());
-        gameInquire.setNodes(generateNodeView(matchState, viewerPlayerId));
+        gameInquire.setNodes(generateNodeView(matchState, viewerPlayerId, round));
         gameInquire.setEdges(map.getEdges());
         gameInquire.setWeather(generateWeather(round));
         gameInquire.setTasks(matchState.getTasks());
@@ -686,17 +686,17 @@ public class Director {
     }
 
     /** 生成玩家可见的站点视图。 */
-    private List<LycheeNodeState> generateNodeView(LycheeMatchState matchState, Integer viewerPlayerId) {
+    private List<LycheeNodeState> generateNodeView(LycheeMatchState matchState, Integer viewerPlayerId, int round) {
         LycheeTeamState viewer = viewerPlayerId == null ? null
                 : gameContext.getBean(LycheeTeamState.class, viewerPlayerId).orElse(null);
         return matchState.getNodes().values()
                 .stream()
-                .map(node -> toNodeView(node, viewer))
+                .map(node -> toNodeView(node, viewer, round))
                 .collect(Collectors.toList());
     }
 
     /** 转换站点视图。 */
-    private LycheeNodeState toNodeView(LycheeNodeState node, LycheeTeamState viewer) {
+    private LycheeNodeState toNodeView(LycheeNodeState node, LycheeTeamState viewer, int round) {
         LycheeNodeState view = new LycheeNodeState();
         view.setNodeId(node.getNodeId());
         view.setName(node.getName());
@@ -714,6 +714,7 @@ public class Director {
         view.setKeyPassCombatCount(node.getKeyPassCombatCount());
         view.setHasObstacle(node.isHasObstacle());
         view.setObstacleType(node.getObstacleType());
+        view.setObstacleResidue(LycheeGameRoleKeeper.obstacleResidueView(node, round));
         view.setCanWindow(node.isCanWindow());
         view.setResourceVisible(true);
         view.setResourceStock(new LinkedHashMap<>(node.getResourceStock()));

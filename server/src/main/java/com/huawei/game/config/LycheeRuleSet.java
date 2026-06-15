@@ -593,6 +593,12 @@ public class LycheeRuleSet {
 
         /** 主车队清障好果消耗。 */
         private int mainClearGoodFruitCost = 1;
+
+        /** 清障后非清障方通过该节点时额外支付的回合数。 */
+        private int residualPassTaxRound;
+
+        /** 清障残留通行税持续回合数，超过后所有玩家正常通过。 */
+        private int residualPassTaxDurationRound;
     }
 
     @Getter

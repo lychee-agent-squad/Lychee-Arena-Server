@@ -478,14 +478,25 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         }
         if (!Objects.equals(state.getNextNodeId(), targetNodeId)) {
             // 改道或新出发时，未完成移动进度清零。
+            int residualTaxRound = residualPassTaxRound(targetNodeState, state, round);
+            int edgeTotalMs = travelCostMs(gameContext, edge, round) + residualTaxRound * 1000;
             state.setNextNodeId(targetNodeId);
             state.setRouteEdgeId(edge.getEdgeId());
             state.setRouteType(edge.getRouteType());
-            state.setEdgeTotalMs(travelCostMs(gameContext, edge, round));
+            state.setEdgeTotalMs(edgeTotalMs);
             state.setCurrentEdgeCost(Math.max(1, (int) Math.ceil(state.getEdgeTotalMs() / 1000.0D)));
             state.setMoveProgressRound(0);
             state.setEdgeProgressMs(0);
             state.setEdgeProgressPermille(0);
+            if (residualTaxRound > 0) {
+                addEvent(roundEvents, round, "OBSTACLE_RESIDUAL_TAX")
+                        .put("playerId", state.getPlayerId())
+                        .put("targetNodeId", targetNodeId)
+                        .put("clearedByPlayerId", targetNodeState.getResidualPassTaxOwnerPlayerId())
+                        .put("clearedByTeamId", targetNodeState.getResidualPassTaxOwnerTeamId())
+                        .put("extraRound", residualTaxRound)
+                        .put("untilRound", targetNodeState.getResidualPassTaxUntilRound());
+            }
             log.info("队伍开始移动，playerId={}, from={}, to={}, cost={}",
                     state.getPlayerId(), state.getCurrentNodeId(), targetNodeId, state.getCurrentEdgeCost());
         }
@@ -537,6 +548,73 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         double routeCostSeconds = LycheeWeatherFreshnessService.routeCostMultiplier(gameContext, edge.getRouteType());
         double weatherMultiplier = weatherFreshnessService.weatherMoveMultiplier(gameContext, edge.getRouteType(), round);
         return Math.max(1, (int) Math.ceil(edge.getDistance() * routeCostSeconds * 1000.0D * weatherMultiplier));
+    }
+
+    /**
+     * 记录清障残留收益归属。
+     * 清障方在持续期内免税，非清障方通过该节点时会额外支付配置的通行回合数。
+     */
+    void markObstacleResidue(GameContext gameContext, LycheeNodeState nodeState, LycheeTeamState clearer, int round) {
+        if (nodeState == null || clearer == null) {
+            return;
+        }
+        LycheeRuleSet.ObstacleRules obstacles = ruleSet(gameContext).getObstacles();
+        int taxRound = Math.max(0, obstacles.getResidualPassTaxRound());
+        int durationRound = Math.max(0, obstacles.getResidualPassTaxDurationRound());
+        if (taxRound <= 0 || durationRound <= 0) {
+            clearObstacleResidue(nodeState);
+            return;
+        }
+        nodeState.setResidualPassTaxOwnerPlayerId(clearer.getPlayerId());
+        nodeState.setResidualPassTaxOwnerTeamId(clearer.getCamp() == null ? null : clearer.getCamp().name());
+        nodeState.setResidualPassTaxClearRound(round);
+        nodeState.setResidualPassTaxUntilRound(round + durationRound);
+        nodeState.setResidualPassTaxRound(taxRound);
+        nodeState.setObstacleResidue(obstacleResidueView(nodeState, round));
+    }
+
+    /** 清理节点残留税状态，通常用于配置关闭残留税时兜底。 */
+    private void clearObstacleResidue(LycheeNodeState nodeState) {
+        nodeState.setResidualPassTaxOwnerPlayerId(0);
+        nodeState.setResidualPassTaxOwnerTeamId(null);
+        nodeState.setResidualPassTaxClearRound(0);
+        nodeState.setResidualPassTaxUntilRound(0);
+        nodeState.setResidualPassTaxRound(0);
+        nodeState.setObstacleResidue(null);
+    }
+
+    /** 计算当前玩家通过目标节点时是否需要支付清障残留通行税。 */
+    private int residualPassTaxRound(LycheeNodeState nodeState, LycheeTeamState state, int round) {
+        if (nodeState == null || state == null || nodeState.getResidualPassTaxRound() <= 0) {
+            return 0;
+        }
+        if (round > nodeState.getResidualPassTaxUntilRound()) {
+            return 0;
+        }
+        if (nodeState.getResidualPassTaxOwnerPlayerId() == state.getPlayerId()) {
+            return 0;
+        }
+        String campName = state.getCamp() == null ? null : state.getCamp().name();
+        if (Objects.equals(nodeState.getResidualPassTaxOwnerTeamId(), campName)) {
+            return 0;
+        }
+        return nodeState.getResidualPassTaxRound();
+    }
+
+    /** 生成清障残留视图，客户端据此判断近期通过成本。 */
+    public static Map<String, Object> obstacleResidueView(LycheeNodeState nodeState, int round) {
+        if (nodeState == null || nodeState.getResidualPassTaxRound() <= 0
+                || round > nodeState.getResidualPassTaxUntilRound()) {
+            return null;
+        }
+        Map<String, Object> residue = new LinkedHashMap<>();
+        residue.put("clearedByPlayerId", nodeState.getResidualPassTaxOwnerPlayerId());
+        residue.put("clearedByTeamId", nodeState.getResidualPassTaxOwnerTeamId());
+        residue.put("clearRound", nodeState.getResidualPassTaxClearRound());
+        residue.put("untilRound", nodeState.getResidualPassTaxUntilRound());
+        residue.put("remainRound", Math.max(0, nodeState.getResidualPassTaxUntilRound() - round));
+        residue.put("taxRound", nodeState.getResidualPassTaxRound());
+        return residue;
     }
 
     /** 计算当前 Tick 推进毫秒数。 */
@@ -1030,6 +1108,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             if (target.isHasObstacle()) {
                 target.setHasObstacle(false);
                 target.setObstacleType(null);
+                markObstacleResidue(gameContext, target, state, round);
                 taskService.failClearObstacleTasksForLostTarget(gameContext, target.getNodeId(), round, roundEvents);
                 addEvent(roundEvents, round, "SQUAD_CLEAR")
                         .put("orderId", order.getOrderId())
@@ -1363,6 +1442,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         state.setGoodFruit(Math.max(0, state.getGoodFruit() - cost));
         nodeState.setHasObstacle(false);
         nodeState.setObstacleType(null);
+        markObstacleResidue(gameContext, nodeState, state, round);
         taskService.failClearObstacleTasksForLostTarget(gameContext, nodeState.getNodeId(), round, roundEvents);
         state.setState("IDLE");
         consumeAppliedScoutMarker(gameContext, state, round, roundEvents);

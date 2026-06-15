@@ -102,16 +102,17 @@ class LycheeGameRoleKeeperTest {
         assertThat(ruleSet.getScoring().getGoodFruitScore()).isEqualTo(180);
         assertThat(ruleSet.getScoring().getFreshnessScore()).isEqualTo(180);
         assertThat(ruleSet.getScoring().getTimeScore()).isEqualTo(70);
-        assertThat(ruleSet.getScoring().getTaskScoreCap()).isEqualTo(220);
+        assertThat(ruleSet.getScoring().getTaskScoreCap()).isEqualTo(180);
         assertThat(ruleSet.getScoring().getBountyScoreCap()).isEqualTo(80);
         assertThat(ruleSet.getScoring().getUnfinishedTaskScoreCap()).isEqualTo(80);
         assertThat(ruleSet.getScoring().getUnfinishedBountyScoreCap()).isEqualTo(25);
-        assertThat(ruleSet.getScoring().getDeliveryScoreFullTaskScore()).isEqualTo(60);
+        assertThat(ruleSet.getScoring().getDeliveryScoreFullTaskScore()).isEqualTo(180);
         assertThat(ruleSet.getScoring().getDeliveryScoreMinFactor()).isEqualTo(0.5D);
-        assertThat(ruleSet.getScoring().getTimeScoreFullTaskScore()).isEqualTo(60);
+        assertThat(ruleSet.getScoring().getTimeScoreFullTaskScore()).isEqualTo(90);
         assertThat(ruleSet.getScoring().getTaskMilestoneBonuses())
-                .containsEntry("60", 30)
-                .containsEntry("120", 40);
+                .containsEntry("60", 15)
+                .containsEntry("90", 20)
+                .containsEntry("110", 15);
         assertThat(ruleSet.getScoring().getBountyCompletionBonus()).isEqualTo(20);
         assertThat(ruleSet.getResources())
                 .extracting(resource -> resource.getNodeId() + ":" + resource.getResourceType() + ":" + resource.getCount())
@@ -121,10 +122,13 @@ class LycheeGameRoleKeeperTest {
                         "S07:ICE_BOX:1", "S07:FAST_HORSE:1", "S07:INTEL:1",
                         "S09:FAST_HORSE:1", "S09:OFFICIAL_PERMIT:1", "S09:INTEL:1",
                         "S13:PASS_TOKEN:1", "S13:OFFICIAL_PERMIT:1", "S13:INTEL:1");
-        assertThat(ruleSet.getRouteCost()).containsEntry("OFFICIAL_ROAD", 1.4D)
+        assertThat(ruleSet.getRouteCost()).containsEntry("OFFICIAL_ROAD", 1.35D)
                 .containsEntry("WATER", 1.2D)
-                .containsEntry("MOUNTAIN", 1.8D)
+                .containsEntry("MOUNTAIN", 1.95D)
                 .containsEntry("BRANCH", 1.6D);
+        assertThat(ruleSet.getRouteFreshnessLoss()).containsEntry("OFFICIAL_ROAD", 0.055D)
+                .containsEntry("WATER", 0.04D)
+                .containsEntry("MOUNTAIN", 0.08D);
         assertThat(ruleSet.getSquad().getMaxActionsPerRound()).isEqualTo(1);
         assertThat(ruleSet.getSquad().getTactics().keySet())
                 .containsExactlyInAnyOrder("SQUAD_SCOUT", "SQUAD_CLEAR", "SQUAD_REINFORCE", "SQUAD_WEAKEN");
@@ -134,8 +138,9 @@ class LycheeGameRoleKeeperTest {
         assertThat(ruleSet.getWindow().getDockProcessTypes()).contains("BOARD", "WATER_TRANSFER");
         assertThat(ruleSet.getWeatherEvents()).anySatisfy(weather -> {
             assertThat(weather.getType()).isEqualTo("HEAVY_RAIN");
-            assertThat(weather.getProcessRoundAdd()).containsEntry("BOARD", 3)
-                    .containsEntry("WATER_TRANSFER", 3);
+            assertThat(weather.getRouteCostMultiplier()).containsEntry("WATER", 1.35D);
+            assertThat(weather.getProcessRoundAdd()).containsEntry("BOARD", 4)
+                    .containsEntry("WATER_TRANSFER", 4);
         });
         assertThat(ruleSet.getResourceEffects().get("BOAT_RIGHT").getEffectType()).isEqualTo("DOCK_MARKER");
         assertThat(ruleSet.getWindow().getExtremeTie()).isEmpty();
@@ -157,6 +162,10 @@ class LycheeGameRoleKeeperTest {
         assertThat(ruleSet.getObstacles().getTypes())
                 .contains("ROCKFALL", "FLOOD", "MUD", "DOCK_BLOCK", "PASS_CROWD", "BROKEN_BRIDGE", "LANDSLIDE");
         assertThat(ruleSet.getObstacles().getCandidateNodeIds()).containsExactly("S06", "S08", "S11");
+        assertThat(ruleSet.getObstacles().getClearActions()).containsExactly("CLEAR", "SQUAD_CLEAR");
+        assertThat(ruleSet.getObstacles().getMainClearRound()).isEqualTo(6);
+        assertThat(ruleSet.getObstacles().getResidualPassTaxRound()).isEqualTo(6);
+        assertThat(ruleSet.getObstacles().getResidualPassTaxDurationRound()).isEqualTo(30);
         assertThat(ruleSet.getTasks().getTemplates()).anySatisfy(template -> {
             assertThat(template.getTaskTemplateId()).isEqualTo("T04");
             assertThat(template.getCandidateNodeIds()).containsExactly("S06", "S08");
@@ -438,11 +447,12 @@ class LycheeGameRoleKeeperTest {
         ruleSet.getScoring().setFreshnessScore(0);
         ruleSet.getScoring().setTimeScore(60);
         ruleSet.getScoring().setTaskScoreCap(220);
-        ruleSet.getScoring().setTimeScoreFullTaskScore(60);
+        ruleSet.getScoring().setTimeScoreFullTaskScore(90);
 
         assertThat(deliverAtTerminalWithScore(0, 0, ruleSet).getTime()).isZero();
-        assertThat(deliverAtTerminalWithScore(30, 0, ruleSet).getTime()).isEqualTo(29);
-        assertThat(deliverAtTerminalWithScore(60, 0, ruleSet).getTime()).isEqualTo(59);
+        assertThat(deliverAtTerminalWithScore(30, 0, ruleSet).getTime()).isEqualTo(19);
+        assertThat(deliverAtTerminalWithScore(60, 0, ruleSet).getTime()).isEqualTo(39);
+        assertThat(deliverAtTerminalWithScore(90, 0, ruleSet).getTime()).isEqualTo(59);
     }
 
     @Test
@@ -453,13 +463,13 @@ class LycheeGameRoleKeeperTest {
         ruleSet.getScoring().setFreshnessScore(0);
         ruleSet.getScoring().setTimeScore(0);
         ruleSet.getScoring().setTaskScoreCap(220);
-        ruleSet.getScoring().setDeliveryScoreFullTaskScore(60);
+        ruleSet.getScoring().setDeliveryScoreFullTaskScore(180);
         ruleSet.getScoring().setDeliveryScoreMinFactor(0.5D);
 
         assertThat(deliverAtTerminalWithScore(0, 0, ruleSet).getDelivery()).isEqualTo(120);
-        assertThat(deliverAtTerminalWithScore(20, 0, ruleSet).getDelivery()).isEqualTo(120);
-        assertThat(deliverAtTerminalWithScore(40, 0, ruleSet).getDelivery()).isEqualTo(160);
-        assertThat(deliverAtTerminalWithScore(60, 0, ruleSet).getDelivery()).isEqualTo(240);
+        assertThat(deliverAtTerminalWithScore(20, 0, ruleSet).getDelivery()).isEqualTo(146);
+        assertThat(deliverAtTerminalWithScore(60, 0, ruleSet).getDelivery()).isEqualTo(200);
+        assertThat(deliverAtTerminalWithScore(90, 0, ruleSet).getDelivery()).isEqualTo(240);
     }
 
     @Test
@@ -469,20 +479,21 @@ class LycheeGameRoleKeeperTest {
         ruleSet.getScoring().setGoodFruitScore(0);
         ruleSet.getScoring().setFreshnessScore(0);
         ruleSet.getScoring().setTimeScore(0);
-        ruleSet.getScoring().setTaskScoreCap(220);
+        ruleSet.getScoring().setTaskScoreCap(180);
         ruleSet.getScoring().setBountyScoreCap(80);
         Map<String, Integer> taskMilestoneBonuses = new LinkedHashMap<>();
-        taskMilestoneBonuses.put("60", 30);
-        taskMilestoneBonuses.put("120", 40);
+        taskMilestoneBonuses.put("60", 15);
+        taskMilestoneBonuses.put("90", 20);
+        taskMilestoneBonuses.put("110", 15);
         ruleSet.getScoring().setTaskMilestoneBonuses(taskMilestoneBonuses);
         ruleSet.getScoring().setBountyCompletionBonus(20);
 
-        LycheeScoreDetail scoreDetail = deliverAtTerminalWithScore(120, 10, ruleSet);
+        LycheeScoreDetail scoreDetail = deliverAtTerminalWithScore(110, 10, ruleSet);
 
-        assertThat(scoreDetail.getTasks()).isEqualTo(190);
+        assertThat(scoreDetail.getTasks()).isEqualTo(160);
         assertThat(scoreDetail.getBounty()).isEqualTo(30);
-        assertThat(scoreDetail.getTotal()).isEqualTo(220);
-        assertThat(deliverAtTerminalWithScore(220, 0, ruleSet).getTasks()).isEqualTo(220);
+        assertThat(scoreDetail.getTotal()).isEqualTo(190);
+        assertThat(deliverAtTerminalWithScore(180, 0, ruleSet).getTasks()).isEqualTo(180);
     }
 
     @Test

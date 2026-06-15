@@ -138,26 +138,55 @@ class LycheeGuardService {
             return;
         }
         LycheeNodeState nodeState = LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(targetNodeId);
-        if (!isBlockedByEnemyGuard(state, nodeState, roundEvents)) {
+        if (nodeState == null) {
             keeper.addInvalidEvent(gameContext, roundEvents, round, state, "TARGET_NOT_FOUND");
             return;
         }
-        int tax = forcedPassTax(gameContext, nodeState);
+        boolean blockedByGuard = isBlockedByEnemyGuard(state, nodeState, roundEvents);
+        boolean blockedByObstacle = !blockedByGuard && nodeState.isHasObstacle();
+        if (blockedByObstacle && !canReachObstacleTarget(gameContext, state, targetNodeId)) {
+            keeper.addInvalidEvent(gameContext, roundEvents, round, state, "TARGET_NOT_REACHABLE");
+            return;
+        }
+        if (!blockedByGuard && !blockedByObstacle) {
+            keeper.addInvalidEvent(gameContext, roundEvents, round, state, "TARGET_NOT_FOUND");
+            return;
+        }
+        int tax = forcedPassTax(gameContext, nodeState, blockedByObstacle);
         keeper.startProcess(gameContext, state, "FORCED_PASS", targetNodeId, tax, round, roundEvents);
         addEvent(roundEvents, round, "FORCED_PASS_START")
                 .put("playerId", state.getPlayerId())
                 .put("targetNodeId", targetNodeId)
-                .put("timeTax", tax);
+                .put("timeTax", tax)
+                .put("blockType", blockedByObstacle ? "OBSTACLE" : "GUARD");
     }
 
     // 强行通过消耗回合：按节点类型+防御计算并受税率上限限制。
     int forcedPassTax(GameContext gameContext, LycheeNodeState nodeState) {
-        String nodeType = Objects.toString(nodeState.getNodeType(), "");
-        int defense = Optional.ofNullable(nodeState.getGuard()).map(LycheeGuardState::getDefense).orElse(0);
+        return forcedPassTax(gameContext, nodeState, false);
+    }
+
+    /** 计算强闯时间税；障碍强闯按 OBSTACLE 税率，不叠加设卡防御值。 */
+    private int forcedPassTax(GameContext gameContext, LycheeNodeState nodeState, boolean obstacleOnly) {
+        String nodeType = obstacleOnly ? "OBSTACLE" : Objects.toString(nodeState.getNodeType(), "");
+        int defense = obstacleOnly ? 0 : Optional.ofNullable(nodeState.getGuard())
+                .map(LycheeGuardState::getDefense).orElse(0);
         LycheeRuleSet.ForcedPassRules rules = LycheeGameRoleKeeper.ruleSet(gameContext).getForcedPass();
         LycheeRuleSet.TaxRule taxRule = rules.getTaxByNodeType()
                 .getOrDefault(nodeType, rules.getTaxByNodeType().get("NORMAL"));
+        if (taxRule == null) {
+            return 1;
+        }
         return Math.min(taxRule.getCap(), taxRule.getBaseTax() + defense * rules.getDefenseTax());
+    }
+
+    /** 判断障碍强闯目标是否为当前位置或相邻可达节点，避免远程强闯障碍。 */
+    private boolean canReachObstacleTarget(GameContext gameContext, LycheeTeamState state, String targetNodeId) {
+        if (Objects.equals(state.getCurrentNodeId(), targetNodeId)) {
+            return true;
+        }
+        return LycheeGameRoleKeeper.findEdge(LycheeGameRoleKeeper.getStartMap(gameContext),
+                state.getCurrentNodeId(), targetNodeId).isPresent();
     }
 
     // 处理 VERIFY_GATE：目标必须为宫门节点并未验收，支持诡计减少读条。

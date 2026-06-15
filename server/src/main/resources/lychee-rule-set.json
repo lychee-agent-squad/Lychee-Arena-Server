@@ -11,37 +11,38 @@
   },
   "scoring": {
     "deliveryScore": 240,
-    "deliveryScoreFullTaskScore": 60,
+    "deliveryScoreFullTaskScore": 180,
     "deliveryScoreMinFactor": 0.5,
     "goodFruitScore": 180,
     "freshnessScore": 180,
     "timeScore": 70,
-    "taskScoreCap": 220,
+    "taskScoreCap": 180,
     "bountyScoreCap": 80,
     "unfinishedTaskScoreCap": 80,
     "unfinishedBountyScoreCap": 25,
-    "timeScoreFullTaskScore": 60,
+    "timeScoreFullTaskScore": 90,
     "taskMilestoneBonuses": {
-      "60": 30,
-      "120": 40
+      "60": 15,
+      "90": 20,
+      "110": 15
     },
     "bountyCompletionBonus": 20
   },
   "routeCost": {
-    "ROAD": 1.4,
-    "OFFICIAL_ROAD": 1.4,
+    "ROAD": 1.35,
+    "OFFICIAL_ROAD": 1.35,
     "WATER": 1.2,
-    "MOUNTAIN": 1.8,
+    "MOUNTAIN": 1.95,
     "BRANCH": 1.6,
-    "PALACE_ROAD": 1.4
+    "PALACE_ROAD": 1.35
   },
   "routeFreshnessLoss": {
-    "ROAD": 0.06,
-    "OFFICIAL_ROAD": 0.06,
+    "ROAD": 0.055,
+    "OFFICIAL_ROAD": 0.055,
     "WATER": 0.04,
     "MOUNTAIN": 0.08,
     "BRANCH": 0.07,
-    "PALACE_ROAD": 0.06,
+    "PALACE_ROAD": 0.055,
     "DEFAULT_MOVE": 0.5,
     "IDLE": 0.05,
     "PROCESSING": 0.05,
@@ -71,8 +72,8 @@
   ],
   "weatherEvents": [
     {"weatherId": "W_01", "type": "HOT", "startRound": 80, "durationRound": 60, "freshnessMultiplier": 1.5},
-    {"weatherId": "W_02", "type": "HEAVY_RAIN", "startRound": 200, "durationRound": 60, "freshnessMultiplier": 1.3, "routeCostMultiplier": {"WATER": 1.3}, "processRoundAdd": {"BOARD": 3, "WATER_TRANSFER": 3}},
-    {"weatherId": "W_03", "type": "MOUNTAIN_FOG", "startRound": 320, "durationRound": 60, "freshnessMultiplier": 1.3, "routeCostMultiplier": {"MOUNTAIN": 1.2}},
+    {"weatherId": "W_02", "type": "HEAVY_RAIN", "startRound": 200, "durationRound": 60, "freshnessMultiplier": 1.3, "routeCostMultiplier": {"WATER": 1.35}, "processRoundAdd": {"BOARD": 4, "WATER_TRANSFER": 4}},
+    {"weatherId": "W_03", "type": "MOUNTAIN_FOG", "startRound": 320, "durationRound": 60, "freshnessMultiplier": 1.3, "routeCostMultiplier": {"MOUNTAIN": 1.3}},
     {"weatherId": "W_04", "type": "HOT", "startRound": 440, "durationRound": 60, "freshnessMultiplier": 1.5}
   ],
   "weatherPolicy": {
@@ -92,8 +93,8 @@
   },
   "processNodes": [
     {"nodeId": "S02", "processType": "TRANSFER", "processRound": 4, "canWindow": true},
-    {"nodeId": "S04", "processType": "BOARD", "processRound": 6, "canWindow": true},
-    {"nodeId": "S05", "processType": "WATER_TRANSFER", "processRound": 5, "canWindow": true},
+    {"nodeId": "S04", "processType": "BOARD", "processRound": 7, "canWindow": true},
+    {"nodeId": "S05", "processType": "WATER_TRANSFER", "processRound": 6, "canWindow": true},
     {"nodeId": "S11", "processType": "PASS_TRANSFER", "processRound": 5, "canWindow": true},
     {"nodeId": "S13", "processType": "PALACE_TRANSFER", "processRound": 5, "canWindow": true},
     {"nodeId": "S14", "processType": "VERIFY", "processRound": 6, "canWindow": true}
@@ -118,13 +119,13 @@
       "NORMAL": {"baseTax": 10, "cap": 40},
       "KEY_PASS": {"baseTax": 15, "cap": 50},
       "GATE": {"baseTax": 12, "cap": 32},
-      "OBSTACLE": {"baseTax": 10, "cap": 35}
+      "OBSTACLE": {"baseTax": 8, "cap": 28}
     }
   },
   "window": {
     "totalRounds": 3,
     "maxDrawRepeatsPerObject": 2,
-    "drawRepeatSuppressRound": 12,
+    "drawRepeatSuppressRound": 18,
     "dockProcessTypes": ["BOARD", "WATER_TRANSFER"],
     "beats": {
       "YAN_DIE": ["QIANG_XING", "XIAN_GONG"],
@@ -147,7 +148,7 @@
     "delayMinRound": 3,
     "delayDivisor": 3,
     "delayMaxRound": 15,
-    "mountainFogScoutExtraRound": 3,
+    "mountainFogScoutExtraRound": 4,
     "scoutMarkerTtlRound": 45,
     "scoutMarkerTriggerCount": 1,
     "scoutMarkerProcessReduceRound": 3,
@@ -156,7 +157,7 @@
     "resolveOrder": ["SQUAD_REINFORCE", "SQUAD_WEAKEN", "SQUAD_CLEAR", "SQUAD_SCOUT"],
     "tactics": {
       "SQUAD_SCOUT": {"manpowerCost": 1, "effectType": "SCOUT"},
-      "SQUAD_CLEAR": {"manpowerCost": 1, "effectType": "CLEAR_OBSTACLE"},
+      "SQUAD_CLEAR": {"manpowerCost": 2, "effectType": "CLEAR_OBSTACLE"},
       "SQUAD_REINFORCE": {"manpowerCost": 2, "effectType": "GUARD_DEFENSE_DELTA", "defenseDelta": 2},
       "SQUAD_WEAKEN": {"manpowerCost": 2, "effectType": "GUARD_DEFENSE_DELTA", "defenseDelta": -2}
     }
@@ -175,7 +176,7 @@
     "templates": [
       {"taskTemplateId": "T01", "name": "限时过关", "candidateNodeIds": ["S03", "S10", "S11"], "processType": "PASS_NODE", "processRound": 3, "score": 20},
       {"taskTemplateId": "T02", "name": "抵驿催运", "candidateNodeIds": ["S02", "S07", "S09", "S13"], "processType": "STATION_PROCESS", "processRound": 4, "score": 20},
-      {"taskTemplateId": "T04", "name": "清障任务", "candidateNodeIds": ["S06", "S08"], "processType": "CLEAR_OBSTACLE", "processRound": 8, "score": 20},
+      {"taskTemplateId": "T04", "name": "清障任务", "candidateNodeIds": ["S06", "S08"], "processType": "CLEAR_OBSTACLE", "processRound": 6, "score": 20},
       {"taskTemplateId": "T06", "name": "争马换乘", "candidateNodeIds": ["S04", "S07", "S09"], "processType": "WIN_HORSE_WINDOW", "processRound": 4, "requiredResourceTypes": ["FAST_HORSE", "SHORT_HORSE"], "score": 20},
       {"taskTemplateId": "T08", "name": "码头争船", "candidateNodeIds": ["S04", "S05"], "processType": "WIN_DOCK_WINDOW", "processRound": 6, "score": 20},
       {"taskTemplateId": "T09", "name": "宫门催运", "candidateNodeIds": ["S14"], "processType": "RUSH_VERIFY_GATE", "processRound": 6, "score": 25}
@@ -189,7 +190,7 @@
     "cooldownRound": 120,
     "rewards": {
       "NORMAL_BOUNTY": {"score": 10},
-      "KEY_BOUNTY": {"score": 15}
+      "KEY_BOUNTY": {"score": 18}
     }
   },
   "rush": {
@@ -210,10 +211,12 @@
   },
   "obstacles": {
     "types": ["ROCKFALL", "FLOOD", "MUD", "DOCK_BLOCK", "PASS_CROWD", "BROKEN_BRIDGE", "LANDSLIDE"],
-    "clearActions": ["CLEAR", "SQUAD_CLEAR", "FORCED_PASS"],
+    "clearActions": ["CLEAR", "SQUAD_CLEAR"],
     "candidateNodeIds": ["S06", "S08", "S11"],
-    "mainClearRound": 3,
-    "mainClearGoodFruitCost": 1
+    "mainClearRound": 6,
+    "mainClearGoodFruitCost": 1,
+    "residualPassTaxRound": 6,
+    "residualPassTaxDurationRound": 30
   },
   "safety": {
     "safeZoneNodeIds": ["S15"],

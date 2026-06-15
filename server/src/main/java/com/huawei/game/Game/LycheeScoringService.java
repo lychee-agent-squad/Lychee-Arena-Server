@@ -173,9 +173,8 @@ class LycheeScoringService {
             return Math.max(0, rawDeliveryScore);
         }
         double minFactor = Math.max(0.0D, Math.min(1.0D, scoring.getDeliveryScoreMinFactor()));
-        double taskFactor = Math.min(1.0D, Math.max(0, taskScore) / (double) fullTaskScore);
-        double factor = Math.max(minFactor, taskFactor);
-        return (int) Math.floor(Math.max(0, rawDeliveryScore) * factor);
+        double factor = Math.min(1.0D, minFactor + Math.max(0, taskScore) / (double) fullTaskScore);
+        return (int) Math.floor(Math.max(0, rawDeliveryScore) * factor + 1.0E-9D);
     }
 
     /**

@@ -299,7 +299,7 @@ class LycheePhase3RuleTest {
         appendWait(rainContext, 1, 2002);
         playRound(rainContext);
         LycheeTeamState rainRed = rainContext.getRequiredBean(LycheeTeamState.class, 1001);
-        assertThat(rainRed.getCurrentEdgeCost()).isEqualTo(16);
+        assertThat(rainRed.getCurrentEdgeCost()).isEqualTo(17);
 
         GameContext hotContext = createContext(defaultConfig(), phase3Map());
         hotContext.putBean(testRuleSet("HOT"));
@@ -365,7 +365,7 @@ class LycheePhase3RuleTest {
         rainTemplate.setWeatherId("RAIN_TEMPLATE");
         rainTemplate.setType("HEAVY_RAIN");
         rainTemplate.setFreshnessMultiplier(1.3D);
-        rainTemplate.getRouteCostMultiplier().put("WATER", 1.3D);
+        rainTemplate.getRouteCostMultiplier().put("WATER", 1.35D);
         ruleSet.getWeatherEvents().add(hotTemplate);
         ruleSet.getWeatherEvents().add(rainTemplate);
         ruleSet.getWeatherPolicy().getPool().clear();
@@ -689,7 +689,7 @@ class LycheePhase3RuleTest {
         playRound(context);
 
         assertThat(bounty.isCompleted()).isTrue();
-        assertThat(blue.getBountyScore()).isEqualTo(15);
+        assertThat(blue.getBountyScore()).isEqualTo(18);
         assertThat(blue.getResources()).isEmpty();
     }
 
@@ -2140,7 +2140,7 @@ class LycheePhase3RuleTest {
         appendWait(context, 2, 2002);
         playRound(context);
         assertThat(target.isHasObstacle()).isTrue();
-        assertThat(red.getSquadAvailable()).isEqualTo(7);
+        assertThat(red.getSquadAvailable()).isEqualTo(6);
         nextRound(context);
 
         for (int round = 3; round <= 4; round++) {
@@ -2368,6 +2368,109 @@ class LycheePhase3RuleTest {
     }
 
     @Test
+    void nonCleanerPaysResidualTaxWhenUsingRecentlyClearedObstacleNode() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getObstacles().getClearActions().add("CLEAR");
+        ruleSet.getObstacles().setMainClearRound(2);
+        ruleSet.getObstacles().setMainClearGoodFruitCost(0);
+        ruleSet.getObstacles().setResidualPassTaxRound(6);
+        ruleSet.getObstacles().setResidualPassTaxDurationRound(30);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        red.setCurrentNodeId("S09");
+        blue.setCurrentNodeId("S09");
+        LycheeNodeState target = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S10");
+        target.setHasObstacle(true);
+        target.setObstacleType("ROCKFALL");
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.CLEAR)
+                .targetNodeId("S10")
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        assertThat(target.isHasObstacle()).isTrue();
+        nextRound(context);
+
+        appendWait(context, 2, 1001);
+        appendWait(context, 2, 2002);
+        playRound(context);
+
+        assertThat(target.isHasObstacle()).isFalse();
+        assertThat(target.getResidualPassTaxOwnerPlayerId()).isEqualTo(1001);
+        assertThat(target.getResidualPassTaxUntilRound()).isEqualTo(32);
+        nextRound(context);
+
+        appendWait(context, 3, 1001);
+        appendMain(context, 3, 2002, RoleAction.builder()
+                .action(ActionType.MOVE)
+                .targetNodeId("S10")
+                .build());
+        playRound(context);
+
+        assertThat(blue.getNextNodeId()).isEqualTo("S10");
+        assertThat(blue.getEdgeTotalMs()).isEqualTo(7000);
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("OBSTACLE_RESIDUAL_TAX");
+                    assertThat(event.getPayload())
+                            .containsEntry("playerId", 2002)
+                            .containsEntry("targetNodeId", "S10")
+                            .containsEntry("clearedByPlayerId", 1001)
+                            .containsEntry("extraRound", 6);
+                });
+    }
+
+    @Test
+    void cleanerDoesNotPayResidualTaxForOwnClearedObstacleNode() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getObstacles().getClearActions().add("CLEAR");
+        ruleSet.getObstacles().setMainClearRound(2);
+        ruleSet.getObstacles().setMainClearGoodFruitCost(0);
+        ruleSet.getObstacles().setResidualPassTaxRound(6);
+        ruleSet.getObstacles().setResidualPassTaxDurationRound(30);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.setCurrentNodeId("S09");
+        LycheeNodeState target = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S10");
+        target.setHasObstacle(true);
+        target.setObstacleType("ROCKFALL");
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.CLEAR)
+                .targetNodeId("S10")
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+        nextRound(context);
+
+        appendWait(context, 2, 1001);
+        appendWait(context, 2, 2002);
+        playRound(context);
+        assertThat(target.isHasObstacle()).isFalse();
+        nextRound(context);
+
+        appendMain(context, 3, 1001, RoleAction.builder()
+                .action(ActionType.MOVE)
+                .targetNodeId("S10")
+                .build());
+        appendWait(context, 3, 2002);
+        playRound(context);
+
+        assertThat(red.getCurrentNodeId()).isEqualTo("S10");
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .noneSatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("playerId", 1001)
+                        .containsEntry("extraRound", 6));
+    }
+
+    @Test
     void forcedPassContestWinnerStartsTaxAndGetsOneMoveThroughGuard() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         context.putBean(testRuleSet("CLEAR"));
@@ -2429,10 +2532,10 @@ class LycheePhase3RuleTest {
     }
 
     @Test
-    void forcedPassDoesNotBypassObstacleWithoutEnemyGuardInCurrentLogic() {
+    void forcedPassAgainstObstaclePaysTaxWithoutClearingObstacle() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
-        ruleSet.getObstacles().getClearActions().add("FORCED_PASS");
+        ruleSet.getForcedPass().getTaxByNodeType().put("OBSTACLE", tax(8, 28));
         context.putBean(ruleSet);
         keeper.init(context);
         LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
@@ -2448,11 +2551,38 @@ class LycheePhase3RuleTest {
         appendWait(context, 1, 2002);
         playRound(context);
 
-        assertThat(red.getCurrentProcessType()).isNull();
-        assertThat(red.getProcessTargetNodeId()).isNull();
+        assertThat(red.getCurrentProcessType()).isEqualTo("FORCED_PASS");
+        assertThat(red.getProcessTargetNodeId()).isEqualTo("S10");
+        assertThat(red.getProcessRemainingRound()).isEqualTo(7);
+        assertThat(target.isHasObstacle()).isTrue();
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
-                .anySatisfy(event -> assertThat(event.getPayload())
-                        .containsEntry("errorCode", "TARGET_NOT_FOUND"));
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("FORCED_PASS_START");
+                    assertThat(event.getPayload())
+                            .containsEntry("playerId", 1001)
+                            .containsEntry("targetNodeId", "S10")
+                            .containsEntry("timeTax", 8);
+                })
+                .noneSatisfy(event -> assertThat(event.getType()).isEqualTo("OBSTACLE_CLEAR"));
+        red.setProcessRemainingRound(1);
+        nextRound(context);
+
+        appendWait(context, 2, 1001);
+        appendWait(context, 2, 2002);
+        playRound(context);
+        assertThat(red.getForcedPassReadyNodeId()).isEqualTo("S10");
+        assertThat(target.isHasObstacle()).isTrue();
+        nextRound(context);
+
+        appendMain(context, 3, 1001, RoleAction.builder()
+                .action(ActionType.MOVE)
+                .targetNodeId("S10")
+                .build());
+        appendWait(context, 3, 2002);
+        playRound(context);
+
+        assertThat(red.getCurrentNodeId()).isEqualTo("S10");
+        assertThat(target.isHasObstacle()).isTrue();
     }
 
     @Test
@@ -3980,7 +4110,7 @@ class LycheePhase3RuleTest {
             weather.setFreshnessMultiplier(1.5D);
         } else if ("HEAVY_RAIN".equals(weatherType)) {
             weather.setFreshnessMultiplier(1.3D);
-            weather.getRouteCostMultiplier().put("WATER", 1.3D);
+            weather.getRouteCostMultiplier().put("WATER", 1.35D);
         }
         ruleSet.getWeatherEvents().add(weather);
         ruleSet.getGuard().getMaxDefenseByNodeType().put("NORMAL", 6);
@@ -4038,7 +4168,7 @@ class LycheePhase3RuleTest {
         weaken.setDefenseDelta(-2);
         ruleSet.getSquad().getTactics().put("SQUAD_WEAKEN", weaken);
         LycheeRuleSet.SquadTacticRule clear = new LycheeRuleSet.SquadTacticRule();
-        clear.setManpowerCost(1);
+        clear.setManpowerCost(2);
         ruleSet.getSquad().getTactics().put("SQUAD_CLEAR", clear);
         LycheeRuleSet.SquadTacticRule scout = new LycheeRuleSet.SquadTacticRule();
         scout.setManpowerCost(1);
@@ -4047,7 +4177,7 @@ class LycheePhase3RuleTest {
         normalBounty.setScore(10);
         ruleSet.getBounty().getRewards().put("NORMAL_BOUNTY", normalBounty);
         LycheeRuleSet.BountyRewardRule keyBounty = new LycheeRuleSet.BountyRewardRule();
-        keyBounty.setScore(15);
+        keyBounty.setScore(18);
         ruleSet.getBounty().getRewards().put("KEY_BOUNTY", keyBounty);
         return ruleSet;
     }

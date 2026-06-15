@@ -460,6 +460,7 @@ class LycheeWindowContestService {
             if (winner != null && nodeState != null && nodeState.isHasObstacle()) {
                 nodeState.setHasObstacle(false);
                 nodeState.setObstacleType(null);
+                keeper.markObstacleResidue(gameContext, nodeState, winner, round);
                 taskService.failClearObstacleTasksForLostTarget(gameContext, nodeState.getNodeId(), round, roundEvents);
                 addEvent(roundEvents, round, "OBSTACLE_CONTEST_WIN")
                         .put("contestId", contest.getContestId())

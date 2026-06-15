@@ -379,8 +379,9 @@
 | `GUARD_SET` | 设卡完成。 | `playerId`、`nodeId`、`defense` |
 | `GUARD_BREAK` | 攻破或削弱设卡。 | `playerId`、`targetNodeId`、`attackValue`、`breakOrderAttackBonus`、`result`、`defense` |
 | `GUARD_WEATHERING` | 设卡因天气/规则衰减。 | `nodeId`、`ownerTeamId`、`before`、`after` |
-| `FORCED_PASS_START` | 开始强行通关。 | `playerId`、`targetNodeId`、`timeTax` |
+| `FORCED_PASS_START` | 开始强行通关。 | `playerId`、`targetNodeId`、`timeTax`、`blockType` |
 | `FORCED_PASS_END` | 强行通关读条结束。 | `playerId`、`targetNodeId` |
+| `OBSTACLE_RESIDUAL_TAX` | 非清障方支付清障残留通行税。 | `playerId`、`targetNodeId`、`clearedByPlayerId`、`clearedByTeamId`、`extraRound`、`untilRound` |
 | `VERIFY_GATE_ALREADY_DONE` | 已验证时重复验证。 | `playerId`、`nodeId` |
 | `BOUNTY_CREATE` | 创建悬赏。 | `bountyId`、`bountyType`、`nodeId`、`triggerReason`、`rewardScore` |
 | `BOUNTY_CLAIM` | 领取/完成悬赏。 | `bountyId`、`playerId`、`nodeId`、`rewardScore`、`scoreGranted`、`bountyScore` |

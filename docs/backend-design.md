@@ -373,13 +373,17 @@ TASK 窗口胜方会启动任务处理；若窗口结束时任务已经超过原
 
 - `obstacles.mainClearRound`：主车队清障读条 Tick 数。
 - `obstacles.mainClearGoodFruitCost`：启动清障时冻结的好果成本。
+- `obstacles.residualPassTaxRound`：非清障方近期通过已清障节点时额外支付的 Tick 数。
+- `obstacles.residualPassTaxDurationRound`：清障残留通行税持续 Tick 数。
 
 执行语义：
 
 - 启动时冻结配置数量的好果，不立即扣除。
 - 读条完成后扣除冻结好果，清除目标节点障碍并产生 `OBSTACLE_CLEAR` 事件。
+- 成功清障会记录清障残留归属；清障方免残留税，非清障方在残留期内通过该节点会额外产生 `OBSTACLE_RESIDUAL_TAX`。
 - 若读条期间鲜度阈值清算导致冻结好果被转坏果，当前清障进程进入 `COST_BANKRUPT`，障碍保留，进度和冻结成本清空。
 - 若同 Tick 双方对同一可开窗口障碍点提交 `CLEAR`，优先进入 `OBSTACLE` 三拍窗口；窗口胜方按窗口结果清障。
+- `FORCED_PASS` 可对相邻障碍节点支付时间税获得本队一次通过资格，但不会清除障碍，也不会创建清障残留。
 
 ### 5.1.5 失联退赛清理
 
@@ -531,7 +535,7 @@ MVP 验收：
 
 ### 12.1 模块设计方案
 
-- `RuleSetConfig`：统一承载定稿版静态规则。`taskScoreCap` 调整为 80，新增 `bountyScoreCap=40`，配置文件 `lychee-rule-set.json` 与 Java 默认值保持一致。
+- `RuleSetConfig`：统一承载定稿版静态规则。当前默认 `taskScoreCap=180`、`bountyScoreCap=80`、`deliveryScoreFullTaskScore=180`、`timeScoreFullTaskScore=90`，配置文件 `lychee-rule-set.json` 与 Java 默认值保持一致。
 - `MovementRule`：以毫秒制边进度作为权威移动进度，路线总耗时由边距离、基础路线耗时和天气倍率决定；马匹和 RUSH 加速只影响每 Tick 推进量，不再缩短边总耗时。
 - `ActionSourceRule`：区分服务端超时自动补的 `WAIT` 和玩家主动提交的 `WAIT`。自动 `WAIT` 在移动中继续滑行，主动 `WAIT` 仍按刹车/等待处理。
 - `ResourceRule`：资源点库存改为公开信息，实时 `inquire.nodes[].resourceStock` 始终投影实际库存，非资源点返回空对象；资源不足统一返回 `RESOURCE_NOT_ENOUGH`。
@@ -542,7 +546,9 @@ MVP 验收：
 
 ### 12.2 已实现变化点
 
-- 定稿版计分上限：任务分默认上限从 120 调整到 80，悬赏分独立上限为 40。
+- 定稿版计分上限：任务分默认上限为 180，悬赏分独立上限为 80；送达分使用 `min(1, 0.5 + taskScoreRaw / 180)`，用时分使用 `min(1, taskScoreRaw / 90)`。
+- 防直冲计分：纯直冲只能获得保底送达分，任务基础分达到 60/90/110 时分别获得 15/20/15 的里程碑奖励。
+- 防白嫖路线收益：主车或小分队清障后记录残留通行税，非清障方 30 Tick 内通过额外支付 6 Tick，强闯障碍只给本队一次通过资格，不清障。
 - 毫秒制移动进度：移动中每 Tick 暴露边进度毫秒值和千分比；抵达节点时清零边进度。
 - 自动等待滑行：超时补 `WAIT` 不再让正在移动的队伍立刻停车，玩家主动 `WAIT` 行为保持原语义。
 - 资源公开：实时状态帧公开资源点库存，资源领取失败不会再通过隐藏库存语义返回泛化错误。
