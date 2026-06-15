@@ -3148,6 +3148,50 @@ class LycheePhase3RuleTest {
     }
 
     @Test
+    void taskClaimWhileOpponentProcessingSameTaskIsRejectedAsObjectBusyWithoutIllegalPenalty() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        LycheeRuleSet.TaskTemplateRule template = taskTemplate("T_BUSY_TASK", "STATION_PROCESS", "S07", 4, 15);
+        ruleSet.getTasks().getTemplates().add(template);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        red.setCurrentNodeId("S07");
+        blue.setCurrentNodeId("S07");
+        LycheeTaskState task = addTask(context, template, "TASK_BUSY", "S07", 1, 20);
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.CLAIM_TASK)
+                .taskId(task.getTaskId())
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+        nextRound(context);
+
+        appendWait(context, 2, 1001);
+        appendMain(context, 2, 2002, RoleAction.builder()
+                .action(ActionType.CLAIM_TASK)
+                .taskId(task.getTaskId())
+                .build());
+        playRound(context);
+
+        assertThat(red.getCurrentProcessType()).isEqualTo("CLAIM_TASK");
+        assertThat(blue.getCurrentProcessType()).isNull();
+        assertThat(blue.getIllegalActionCount()).isZero();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .filteredOn(event -> "ACTION_REJECTED".equals(event.getType()))
+                .hasSize(1)
+                .allSatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "OBJECT_BUSY")
+                        .containsEntry("objectKey", "TASK:" + task.getTaskId())
+                        .containsEntry("ownerPlayerId", 1001));
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .filteredOn(event -> "INVALID_ACTION".equals(event.getType()))
+                .isEmpty();
+    }
+
+    @Test
     void expiredTaskWindowDrawExpiresImmediatelyAfterContest() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
@@ -3300,6 +3344,49 @@ class LycheePhase3RuleTest {
         assertThat(contest.getWinnerTeamId()).isEqualTo("RED");
         assertThat(red.getResources()).containsEntry("FAST_HORSE", 1);
         assertThat(blue.getResources()).doesNotContainEntry("FAST_HORSE", 1);
+    }
+
+    @Test
+    void resourceClaimWhileOpponentProcessingSameResourceIsRejectedAsObjectBusyWithoutIllegalPenalty() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        red.setCurrentNodeId("S07");
+        blue.setCurrentNodeId("S07");
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.CLAIM_RESOURCE)
+                .targetNodeId("S07")
+                .resourceType("FAST_HORSE")
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+        nextRound(context);
+
+        appendWait(context, 2, 1001);
+        appendMain(context, 2, 2002, RoleAction.builder()
+                .action(ActionType.CLAIM_RESOURCE)
+                .targetNodeId("S07")
+                .resourceType("FAST_HORSE")
+                .build());
+        playRound(context);
+
+        assertThat(red.getCurrentProcessType()).isEqualTo("CLAIM_RESOURCE");
+        assertThat(blue.getCurrentProcessType()).isNull();
+        assertThat(blue.getIllegalActionCount()).isZero();
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getNodes().get("S07").getResourceStock())
+                .containsEntry("FAST_HORSE", 1);
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .filteredOn(event -> "ACTION_REJECTED".equals(event.getType()))
+                .hasSize(1)
+                .allSatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "OBJECT_BUSY")
+                        .containsEntry("objectKey", "RESOURCE:S07:FAST_HORSE")
+                        .containsEntry("ownerPlayerId", 1001));
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .filteredOn(event -> "INVALID_ACTION".equals(event.getType()))
+                .isEmpty();
     }
 
     @Test

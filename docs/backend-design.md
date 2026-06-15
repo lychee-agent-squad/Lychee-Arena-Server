@@ -224,6 +224,7 @@ MVP 不必一次性拆文件，但设计上应避免把全部 V3.9 继续堆进�
 - `VERIFY_GATE_COMPLETE`
 - `DELIVER_SUCCESS`
 - `INVALID_ACTION`
+- `ACTION_REJECTED`：业务拒绝事件，不计非法动作罚分；例如同一任务或资源已被对手读条占用时返回 `OBJECT_BUSY`。
 - 后续扩展窗口、资源、小分队、天气、任务事件。
 - 当前已包含 `WINDOW_CONTEST_START`、`WINDOW_CARD_REVEAL`、`WINDOW_CONTEST_END`、`TASK_REFRESH`、`BOUNTY_CREATE`、`BOUNTY_CLAIM`、`RUSH_START`、`BREAK_ORDER_BIND`、`COST_BANKRUPT` 等进阶事件。
 
@@ -286,9 +287,10 @@ MVP Tick：
 4. 过期任务失效，设卡持有触发悬赏，已派出小分队到期落地。
 5. 到期窗口揭牌并结算胜负。
 6. 创建本 Tick 新窗口：RESOURCE、TASK、OBSTACLE、GATE、DOCK、PASS。
-7. 对每队执行主动作或推进已有读条。
-8. 结算鲜度损耗、好果转坏果和冻结成本破产。
-9. 同步投影状态、Replay 和 actionResults。
+7. 刷新本 Tick 公共对象读条锁快照，记录已被占用的任务和资源。
+8. 对每队执行主动作或推进已有读条。
+9. 结算鲜度损耗、好果转坏果和冻结成本破产。
+10. 同步投影状态、Replay 和 actionResults。
 
 关键时序约束：
 
@@ -358,6 +360,8 @@ MVP Tick：
 TASK 窗口胜方会启动任务处理；若窗口结束时任务已经超过原 `expireRound`，胜方获得一次保护处理机会，保护期内任务不自然过期且对手不能再抢该任务。窗口结束当 Tick 只写入读条/休整状态，读条进度从下一 Tick 开始推进。TASK 窗口平局时，双方休整；若任务已经超过原 `expireRound`，任务立即过期并记录失败原因。RESOURCE 当前没有自然过期字段，窗口只冻结该次库存分配。DOCK 窗口按配置 `window.dockProcessTypes` 识别 `BOARD`、`WATER_TRANSFER` 等码头处理类型；暴雨可通过天气配置增加这些处理的读条时间。
 
 `BOAT_RIGHT` 通过 `resourceEffects.BOAT_RIGHT.effectType=DOCK_MARKER` 作为水路换运任务资源标记，不提供窗口点数加成，也不作为主动 `USE_RESOURCE` 生效。
+
+同对象读条锁：若一方已经在对某个任务或资源读条，另一方后续再提交同一对象动作，服务端返回 `ACTION_REJECTED/OBJECT_BUSY`，不启动新读条，也不计入 `INVALID_ACTION`。同 Tick 双方同时抢同一对象时，仍优先进入窗口争夺；该锁只处理窗口之外的后续抢占，避免先完成者消耗对象后，后完成者被动收到 `TASK_NOT_FOUND` 或 `RESOURCE_NOT_ENOUGH`。
 
 任务刷新规则：
 
@@ -642,7 +646,7 @@ MVP 验收：
 
 ### 15.3 机制冻结边界
 
-- 不新增局部鲜度缓冲池、路线回血、新道具、新地形、新怪物或新的服务端锁定机制。
+- 本路线平衡调整不新增局部鲜度缓冲池、路线回血、新道具、新地形、新怪物或新的路线锁定机制。
 - 若平衡验收失败，优先调整路线耗时、边距离、天气覆盖、路线类型、任务/资源投放位置和收益区间。
 - 客户端仍通过现有 `MOVE`、资源、设卡、攻坚、窗口争夺、皇榜任务、小分队和宫宴冲刺动作体系做决策。
 
@@ -651,3 +655,39 @@ MVP 验收：
 - `LycheeRouteBalanceConfigTest` 覆盖山路基础耗时、山雾倍率、小分队山雾延迟、水路暴雨风险和 `E13` 支路转换。
 - `GameMapLoaderTest` 覆盖默认 JSON 地图与表格地图的路线类型计数和 `E13 S05 -> S07` 边定义。
 - 后续完整局回归应继续统计三条路线的胜率、平均交付回合、任务分分布、窗口触发次数和非法动作次数。
+
+## 16. 同对象读条锁与 OBJECT_BUSY
+
+### 16.1 问题来源
+
+回放中曾出现双方先后对同一任务或资源进入读条的情况。先完成的一方会完成任务或扣减资源库存，后完成的一方随后被服务端判为 `TASK_NOT_FOUND` 或 `RESOURCE_NOT_ENOUGH`。这会让客户端看起来像提交了非法动作，但实际原因是同一公共对象缺少读条占用保护。
+
+### 16.2 服务端策略
+
+- 每个 Tick 在窗口争夺创建完成后、普通主动作执行前，服务端刷新一次公共对象读条锁快照。
+- 当前锁定对象包括：
+  - `TASK:{taskId}`：某个皇榜任务。
+  - `RESOURCE:{targetNodeId}:{resourceType}`：某个站点上的某类资源库存。
+- 如果对象已被对手读条占用，后续抢同一对象的一方收到 `ACTION_REJECTED/OBJECT_BUSY`。
+- `OBJECT_BUSY` 不计入非法动作，不增加 `illegalActionCount`，不扣 `penaltyScore`，也不消耗任务启动成本。
+- 同 Tick 双方同时抢同一任务或资源时，仍由窗口争夺优先处理，不会被读条锁提前拦截。
+- 任务窗口胜方保护期仍优先返回 `TASK_PROTECTED`，避免把已明确归属胜方的保护读条误解释为普通忙碌。
+
+### 16.3 事件字段说明
+
+`ACTION_REJECTED` 是服务端业务拒绝事件，字段含义如下：
+
+| 英文字段 | 中文含义 |
+| --- | --- |
+| `type` | 事件类型，固定为 `ACTION_REJECTED`。 |
+| `round` | 事件发生回合。 |
+| `playerId` | 被拒绝动作的玩家 ID。 |
+| `errorCode` | 拒绝原因；同对象读条占用时为 `OBJECT_BUSY`。 |
+| `objectKey` | 被占用的公共对象标识，例如 `TASK:T_001` 或 `RESOURCE:S07:FAST_HORSE`。 |
+| `ownerPlayerId` | 当前正在占用该对象读条的玩家 ID。 |
+| `ownerProcessType` | 占用方当前读条类型，例如 `CLAIM_TASK` 或 `CLAIM_RESOURCE`。 |
+| `targetNodeId` | 该对象所在站点 ID。 |
+| `resourceType` | 资源类型；非资源对象为空。 |
+| `taskId` | 皇榜任务 ID；非任务对象为空。 |
+
+客户端收到 `OBJECT_BUSY` 后，应切换目标、等待错峰、改走窗口争夺时机或执行其他动作，不应继续在每个 Tick 重复提交同一对象动作。

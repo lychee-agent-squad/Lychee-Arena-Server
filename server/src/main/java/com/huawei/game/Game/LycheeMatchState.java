@@ -23,6 +23,9 @@ public class LycheeMatchState {
     /** 平局后重复窗口争夺抑制表，value 为抑制截止回合。 */
     private Map<String, Integer> windowDrawSuppressUntilRound = new LinkedHashMap<>();
 
+    /** 本回合公共对象读条锁快照，key 为任务或资源对象标识。 */
+    private Map<String, LycheeObjectProcessLock> objectProcessLocks = new LinkedHashMap<>();
+
     /** 小分队指令列表。 */
     private List<LycheeSquadOrder> squadOrders = new ArrayList<>();
 

@@ -131,12 +131,19 @@ class LycheeTaskService {
                    LycheeRoundEvents roundEvents) {
         String taskId = action == null ? null : action.getTaskId();
         LycheeTaskState task = findTask(gameContext, taskId).orElse(null);
-        if (task == null || !task.isActive() || task.isCompleted()) {
+        if (task == null) {
             keeper.addInvalidEvent(gameContext, roundEvents, round, state, "TASK_NOT_FOUND");
             return;
         }
         if (isTaskProtectedForOther(task, state)) {
             keeper.addInvalidEvent(gameContext, roundEvents, round, state, "TASK_PROTECTED");
+            return;
+        }
+        if (keeper.rejectIfTaskObjectBusy(gameContext, state, task.getTaskId(), round, roundEvents)) {
+            return;
+        }
+        if (!task.isActive() || task.isCompleted()) {
+            keeper.addInvalidEvent(gameContext, roundEvents, round, state, "TASK_NOT_FOUND");
             return;
         }
         if (task.getExpireRound() > 0 && round > task.getExpireRound()) {

@@ -56,6 +56,9 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
     private final LycheeWindowContestService windowContestService = new LycheeWindowContestService(
             this, taskService, guardService, bountyService, weatherFreshnessService);
 
+    /** 公共对象读条锁服务。 */
+    private final LycheeObjectProcessLockService objectProcessLockService = new LycheeObjectProcessLockService();
+
     static {
         Collections.addAll(MAIN_ACTIONS, ActionType.WAIT, ActionType.MOVE, ActionType.DELIVER,
                 ActionType.VERIFY_GATE, ActionType.SET_GUARD, ActionType.BREAK_GUARD,
@@ -134,6 +137,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         windowHandledPlayers.addAll(windowContestService.createGateContests(gameContext, actionMap, round, roundEvents));
         windowHandledPlayers.addAll(windowContestService.createDockContests(gameContext, actionMap, round, roundEvents));
         windowHandledPlayers.addAll(windowContestService.createPassContests(gameContext, actionMap, round, roundEvents));
+        objectProcessLockService.refreshRoundLocks(gameContext);
         for (LycheeTeamState state : getTeamStates(gameContext)) {
             GameActions playerActions = actionMap.get(state.getPlayerId());
             if (state.isRetired()) {
@@ -653,7 +657,15 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         }
         LycheeNodeState nodeState = matchState(gameContext).getNodes().get(targetNodeId);
         if (nodeState == null || resourceType == null
-                || nodeState.getResourceStock().getOrDefault(resourceType, 0) <= 0) {
+                || resourceType.trim().isEmpty()) {
+            addInvalidEvent(gameContext, roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
+            return;
+        }
+        if (objectProcessLockService.rejectIfResourceObjectBusy(gameContext, state, targetNodeId, resourceType,
+                round, roundEvents, this)) {
+            return;
+        }
+        if (nodeState.getResourceStock().getOrDefault(resourceType, 0) <= 0) {
             addInvalidEvent(gameContext, roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
             return;
         }
@@ -1571,6 +1583,30 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 .put("errorCode", errorCode)
                 .put("illegalActionCount", state.getIllegalActionCount())
                 .put("penaltyScore", state.getPenaltyScore());
+    }
+
+    /**
+     * 写入业务拒绝事件，不计入非法动作罚分。
+     */
+    void addActionRejectedEvent(LycheeRoundEvents roundEvents, int round, LycheeTeamState state,
+                                String errorCode, LycheeObjectProcessLock lock) {
+        addEvent(roundEvents, round, "ACTION_REJECTED")
+                .put("playerId", state.getPlayerId())
+                .put("errorCode", errorCode)
+                .put("objectKey", lock.getObjectKey())
+                .put("ownerPlayerId", lock.getOwnerPlayerId())
+                .put("ownerProcessType", lock.getOwnerProcessType())
+                .put("targetNodeId", lock.getTargetNodeId())
+                .put("resourceType", lock.getResourceType())
+                .put("taskId", lock.getTaskId());
+    }
+
+    /**
+     * 皇榜任务启动读条前检查同对象是否已被对手占用。
+     */
+    boolean rejectIfTaskObjectBusy(GameContext gameContext, LycheeTeamState state, String taskId,
+                                   int round, LycheeRoundEvents roundEvents) {
+        return objectProcessLockService.rejectIfTaskObjectBusy(gameContext, state, taskId, round, roundEvents, this);
     }
 
     /** 处理对战状态逻辑。 */
