@@ -26,7 +26,7 @@ import java.util.Optional;
 @Slf4j
 public class BattleRecorder {
     private static final String CSV_HEADER =
-            "team_id,offline,round,good_fruit_number,freshness,total_scope,score_delivery,score_good_fruit,"
+            "team_id,online,round,good_fruit_number,freshness,total_score,score_delivery,score_good_fruit,"
                     + "score_freshness,score_time,score_tasks,score_bounty,score_penalty,progress,player_name";
 
     /** 输出当前对局的结果文件。 */

@@ -375,7 +375,7 @@ TASK 窗口胜方会启动任务处理；若窗口结束时任务已经超过原
 
 `BOAT_RIGHT` 通过 `resourceEffects.BOAT_RIGHT.effectType=DOCK_MARKER` 作为水路换运任务资源标记，不提供窗口点数加成，也不作为主动 `USE_RESOURCE` 生效。
 
-同对象读条锁：若一方已经在对某个任务或资源读条，另一方后续再提交同一对象动作，服务端返回 `ACTION_REJECTED/OBJECT_BUSY`，不启动新读条，也不计入 `INVALID_ACTION`。同 Tick 双方同时抢同一对象时，仍优先进入窗口争夺；该锁只处理窗口之外的后续抢占，避免先完成者消耗对象后，后完成者被动收到 `TASK_NOT_FOUND` 或 `RESOURCE_NOT_ENOUGH`。
+同对象读条锁：若一方已经在对某个任务或资源读条，另一方后续再提交同一对象动作，服务端返回 `ACTION_REJECTED/OBJECT_BUSY`，不启动新读条，也不计入 `INVALID_ACTION`。同 Tick 双方同时抢同一对象时，可窗口化对象仍优先进入窗口争夺；不可窗口化或未进入窗口的公共对象会同时拒绝双方，避免按 playerId 或阵营处理顺序让一方先占用对象。
 
 任务刷新规则：
 
@@ -526,6 +526,14 @@ MVP 验收：
 - Replay 可被前端逐帧播放。
 - `data.csv` 包含双方最终状态和得分。
 - `mvn -q test` 通过。
+
+`data.csv` 当前表头为：
+
+```csv
+team_id,online,round,good_fruit_number,freshness,total_score,score_delivery,score_good_fruit,score_freshness,score_time,score_tasks,score_bounty,score_penalty,progress,player_name
+```
+
+其中 `online` 表示玩家结束时是否在线，`total_score` 表示总分。旧字段名 `offline` 和 `total_scope` 不再输出，避免与实际布尔值和总分含义相反或拼写歧义。
 
 完整 V3.9 验收：
 
@@ -684,7 +692,8 @@ MVP 验收：
   - `RESOURCE:{targetNodeId}:{resourceType}`：某个站点上的某类资源库存。
 - 如果对象已被对手读条占用，后续抢同一对象的一方收到 `ACTION_REJECTED/OBJECT_BUSY`。
 - `OBJECT_BUSY` 不计入非法动作，不增加 `illegalActionCount`，不扣 `penaltyScore`，也不消耗任务启动成本。
-- 同 Tick 双方同时抢同一任务或资源时，仍由窗口争夺优先处理，不会被读条锁提前拦截。
+- 同 Tick 双方同时抢同一任务或资源时，可窗口化对象仍由窗口争夺优先处理，不会被读条锁提前拦截。
+- 同 Tick 双方同时抢同一不可窗口化任务或资源时，服务端返回双方 `ACTION_REJECTED/OBJECT_BUSY`，事件中 `ownerPlayerId=0`、`ownerProcessType=ROUND_CONFLICT`，表示本回合同步冲突，不偏向任意玩家。
 - 任务窗口胜方保护期仍优先返回 `TASK_PROTECTED`，避免把已明确归属胜方的保护读条误解释为普通忙碌。
 
 ### 16.3 事件字段说明
@@ -698,8 +707,8 @@ MVP 验收：
 | `playerId` | 被拒绝动作的玩家 ID。 |
 | `errorCode` | 拒绝原因；同对象读条占用时为 `OBJECT_BUSY`。 |
 | `objectKey` | 被占用的公共对象标识，例如 `TASK:T_001` 或 `RESOURCE:S07:FAST_HORSE`。 |
-| `ownerPlayerId` | 当前正在占用该对象读条的玩家 ID。 |
-| `ownerProcessType` | 占用方当前读条类型，例如 `CLAIM_TASK` 或 `CLAIM_RESOURCE`。 |
+| `ownerPlayerId` | 当前正在占用该对象读条的玩家 ID；为 `0` 时表示本回合同步冲突。 |
+| `ownerProcessType` | 占用方当前读条类型，例如 `CLAIM_TASK` 或 `CLAIM_RESOURCE`；为 `ROUND_CONFLICT` 时表示双方同 Tick 抢同一非窗口公共对象。 |
 | `targetNodeId` | 该对象所在站点 ID。 |
 | `resourceType` | 资源类型；非资源对象为空。 |
 | `taskId` | 皇榜任务 ID；非任务对象为空。 |

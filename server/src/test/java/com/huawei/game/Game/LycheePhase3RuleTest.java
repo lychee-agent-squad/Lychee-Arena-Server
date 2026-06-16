@@ -24,6 +24,36 @@ class LycheePhase3RuleTest {
     private final LycheeGameRoleKeeper keeper = new LycheeGameRoleKeeper();
 
     @Test
+    void mainActionResolveOrderAlternatesByRoundToAvoidFixedPlayerIdFirstMover() {
+        GameConfig config = defaultConfig();
+        config.setSeed(0L);
+        GameContext context = createContext(config, phase3Map());
+        keeper.init(context);
+
+        appendWait(context, 1, 1001);
+        appendWait(context, 1, 2002);
+        playRound(context);
+        List<Integer> roundOneOrder = context.getRequiredBean(LycheeRoundEvents.class).getEvents()
+                .stream()
+                .filter(event -> "WAIT".equals(event.getType()))
+                .map(event -> ((Number) event.getPayload().get("playerId")).intValue())
+                .collect(Collectors.toList());
+
+        nextRound(context);
+        appendWait(context, 2, 1001);
+        appendWait(context, 2, 2002);
+        playRound(context);
+        List<Integer> roundTwoOrder = context.getRequiredBean(LycheeRoundEvents.class).getEvents()
+                .stream()
+                .filter(event -> "WAIT".equals(event.getType()))
+                .map(event -> ((Number) event.getPayload().get("playerId")).intValue())
+                .collect(Collectors.toList());
+
+        assertThat(roundOneOrder).containsExactly(2002, 1001);
+        assertThat(roundTwoOrder).containsExactly(1001, 2002);
+    }
+
+    @Test
     void claimResourceCompletesAfterReadBarAndIceBoxRestoresFreshness() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         keeper.init(context);
@@ -3186,6 +3216,50 @@ class LycheePhase3RuleTest {
                         .containsEntry("errorCode", "OBJECT_BUSY")
                         .containsEntry("objectKey", "TASK:" + task.getTaskId())
                         .containsEntry("ownerPlayerId", 1001));
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .filteredOn(event -> "INVALID_ACTION".equals(event.getType()))
+                .isEmpty();
+    }
+
+    @Test
+    void simultaneousNonWindowTaskClaimRejectsBothPlayersWithoutFirstMoverBias() {
+        GameConfig config = defaultConfig();
+        config.setSeed(0L);
+        GameContext context = createContext(config, phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        LycheeRuleSet.TaskTemplateRule template = taskTemplate("T_NO_WINDOW", "STATION_PROCESS", "S07", 4, 15);
+        ruleSet.getProcessNodes().add(processNode("S07", "STATION_PROCESS", 4, false));
+        ruleSet.getTasks().getTemplates().add(template);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        red.setCurrentNodeId("S07");
+        blue.setCurrentNodeId("S07");
+        LycheeTaskState task = addTask(context, template, "TASK_NO_WINDOW", "S07", 1, 20);
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.CLAIM_TASK)
+                .taskId(task.getTaskId())
+                .build());
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.CLAIM_TASK)
+                .taskId(task.getTaskId())
+                .build());
+        playRound(context);
+
+        assertThat(red.getCurrentProcessType()).isNull();
+        assertThat(blue.getCurrentProcessType()).isNull();
+        assertThat(red.getIllegalActionCount()).isZero();
+        assertThat(blue.getIllegalActionCount()).isZero();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .filteredOn(event -> "ACTION_REJECTED".equals(event.getType()))
+                .hasSize(2)
+                .allSatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "OBJECT_BUSY")
+                        .containsEntry("objectKey", "TASK:" + task.getTaskId())
+                        .containsEntry("ownerPlayerId", 0)
+                        .containsEntry("ownerProcessType", "ROUND_CONFLICT"));
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
                 .filteredOn(event -> "INVALID_ACTION".equals(event.getType()))
                 .isEmpty();

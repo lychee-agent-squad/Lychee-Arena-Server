@@ -57,7 +57,8 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             this, taskService, guardService, bountyService, weatherFreshnessService);
 
     /** 公共对象读条锁服务。 */
-    private final LycheeObjectProcessLockService objectProcessLockService = new LycheeObjectProcessLockService();
+    private final LycheeObjectProcessLockService objectProcessLockService =
+            new LycheeObjectProcessLockService(taskService);
 
     static {
         Collections.addAll(MAIN_ACTIONS, ActionType.WAIT, ActionType.MOVE, ActionType.DELIVER,
@@ -139,7 +140,9 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         windowHandledPlayers.addAll(windowContestService.createDockContests(gameContext, actionMap, round, roundEvents));
         windowHandledPlayers.addAll(windowContestService.createPassContests(gameContext, actionMap, round, roundEvents));
         objectProcessLockService.refreshRoundLocks(gameContext);
-        for (LycheeTeamState state : getTeamStates(gameContext)) {
+        windowHandledPlayers.addAll(objectProcessLockService.rejectSameRoundObjectConflicts(
+                gameContext, actionMap, windowHandledPlayers, round, roundEvents, this));
+        for (LycheeTeamState state : mainActionResolveOrder(gameContext, round)) {
             GameActions playerActions = actionMap.get(state.getPlayerId());
             if (state.isRetired()) {
                 syncPlayerMetadata(gameContext, state);
@@ -168,6 +171,24 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             weatherFreshnessService.applyFreshnessLoss(gameContext, state, movingThisRound, round, roundEvents);
             syncPlayerMetadata(gameContext, state);
         }
+    }
+
+    /**
+     * 生成主动作结算顺序。
+     *
+     * <p>公共窗口和窗口卡仍按各自规则独立结算；这里仅处理普通主动作的先后。
+     * 使用对局 seed 决定首回合先手，再按回合轮换，避免长期固定低 playerId 或固定阵营先处理。</p>
+     */
+    private List<LycheeTeamState> mainActionResolveOrder(GameContext gameContext, int round) {
+        List<LycheeTeamState> states = getTeamStates(gameContext);
+        if (states.size() <= 1) {
+            return states;
+        }
+        long seed = gameContext.getBean(GameConfig.class).map(GameConfig::getSeed).orElse(0L);
+        if (Math.floorMod(seed + round, 2L) == 1L) {
+            Collections.reverse(states);
+        }
+        return states;
     }
 
     /**
