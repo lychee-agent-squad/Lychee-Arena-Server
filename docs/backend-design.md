@@ -261,6 +261,20 @@ MVP 不必一次性拆文件，但设计上应避免把全部 V3.9 继续堆进�
 - 为 `reply_full_coverage_unity_v2.txt` 建立完整 JSON Schema 测试，覆盖 start/round/over 的所有前端消费字段。
 - 将 `weatherSchedule` 的 `region/endRound/forecastRound` 从兼容默认值升级为强配置字段。
 
+### 4.9 log.txt 服务端审计日志
+
+服务端启动时通过 `LogFileConfigurer` 在项目根目录写入 `log.txt`。该文件面向服务端排障和裁判复盘，不作为实时协议下发给玩家。
+
+当前审计日志统一以 `服务端审计` JSON 记录关键链路：
+
+- 客户端连接建立、断开。
+- 服务端接收的完整上行协议包：`registration/ready/action`，包含消息名、玩家 ID、回合、payload 字节数和脱敏后的 payload。
+- 服务端发送的完整下行协议包：`start/inquire/error/over`，包含 matchId、玩家 ID、回合、payload 字节数和脱敏后的 payload。
+- 玩家动作包的接收、拒绝、服务端超时补 `WAIT`。
+- 每回合结算前的动作快照，以及结算后的事件列表。
+
+脱敏规则：`seed/token/password/secret/credential/authorization` 等敏感字段写入 `***`；`seedHash` 属于公开摘要，保留原值。日志 payload 单行输出，超长内容会截断并标记 `payloadTruncated=true`。公开 `replay.txt` 只保留观战回放所需权威状态；`debug_replay.txt` 保留裁判审计帧；`log.txt` 记录实时收发包与服务端执行轨迹，三者分工不同。
+
 ## 5. Tick 结算顺序
 
 每个 Tick 使用固定回合窗口。服务端下发 `inquire` 后记录该回合开始时间，`roundMaxTimeout` 当前默认 1000ms；窗口到期前只收集 action，不因双方动作提前到齐而立即结算。窗口到期时，服务端为缺失玩家补 `WAIT`，再统一执行规则、写 Replay 并下发下一回合 `inquire`。

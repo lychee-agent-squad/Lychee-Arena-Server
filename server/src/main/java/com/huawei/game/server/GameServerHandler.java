@@ -47,7 +47,7 @@ class GameServerHandler extends SimpleChannelInboundHandler<String> {
     /** 处理客户端连接建立事件。 */
     @Override
     public void channelActive(ChannelHandlerContext ctx) throws Exception {
-        log.info("Connected from client {}", ctx.channel().remoteAddress());
+        ServerAuditLogger.connection("CLIENT_CONNECTED", "客户端连接建立", ctx.channel().remoteAddress(), null);
         super.channelActive(ctx);
     }
 
@@ -55,8 +55,9 @@ class GameServerHandler extends SimpleChannelInboundHandler<String> {
     @Override
     public void channelInactive(ChannelHandlerContext ctx) throws Exception {
         SocketAddress socketAddress = ctx.channel().remoteAddress();
-        log.info("Break down from client {}", socketAddress);
-        Optional.ofNullable(PLAYER_ADDRESSES.get(socketAddress)).ifPresent(Director.INSTANCE::breakDown);
+        Integer playerId = PLAYER_ADDRESSES.get(socketAddress);
+        ServerAuditLogger.connection("CLIENT_DISCONNECTED", "客户端连接断开", socketAddress, playerId);
+        Optional.ofNullable(playerId).ifPresent(Director.INSTANCE::breakDown);
         super.channelInactive(ctx);
     }
 
@@ -69,11 +70,15 @@ class GameServerHandler extends SimpleChannelInboundHandler<String> {
                 return;
             }
             String messageName = messageDecoder.getMessageName();
+            String messageData = messageDecoder.getMessageData();
+            String receivingMessage = messageDecoder.getReceivingMessage();
             SocketAddress remoteAddress = ctx.channel().remoteAddress();
+            Integer auditPlayerId = extractIntField(messageData, "playerId");
+            Integer auditRound = extractIntField(messageData, "round");
+            ServerAuditLogger.received(remoteAddress, messageName, auditPlayerId, auditRound, receivingMessage);
             if (GAME_REGISTRATION.equals(messageName)) {
                 // 游戏开始，记录地图和玩家数据，初始化优秀，然后响应READY
-                GameRegistration gameRegistration = JSON.parseObject(messageDecoder.getMessageData(),
-                        GameRegistration.class);
+                GameRegistration gameRegistration = JSON.parseObject(messageData, GameRegistration.class);
                 int playerId = gameRegistration.getPlayerId();
                 String playerName = gameRegistration.getPlayerName();
                 String version = gameRegistration.getVersion();
@@ -84,44 +89,53 @@ class GameServerHandler extends SimpleChannelInboundHandler<String> {
                     gameRegistration.setVersion(version.substring(0, 8));
                 }
                 PLAYER_ADDRESSES.put(remoteAddress, playerId);
-                log.info("Record player {} with address {}", playerId, remoteAddress);
                 Director.INSTANCE.registerPlayer(gameRegistration, ctx::writeAndFlush);
                 log.info("Registered player {}", gameRegistration);
             } else if (GAME_READY.equals(messageName)) {
                 // 询问动作，先刷新服务端传来的活动对象数据，推算动作，然后响应消息
-                GameReady gameReady = JSON.parseObject(messageDecoder.getMessageData(), GameReady.class);
+                GameReady gameReady = JSON.parseObject(messageData, GameReady.class);
                 int playerId = gameReady.getPlayerId();
                 if (!Objects.equals(PLAYER_ADDRESSES.get(remoteAddress), playerId)) {
-                    log.error("The game ready for player {} must from remote address {}, current is {}!", playerId,
-                            getPlayerAddress(playerId), remoteAddress);
+                    log.error("The game ready for player {} must from registered remote address.", playerId);
+                    ServerAuditLogger.protocolError(remoteAddress, playerId, "PLAYER_ADDRESS_MISMATCH",
+                            receivingMessage);
                     return;
                 }
                 Director.INSTANCE.playerReady(gameReady, ctx::writeAndFlush);
                 log.info("Player  ready with {}", gameReady);
             } else if (GAME_ACTION.equals(messageName)) {
                 // 询问动作，先刷新服务端传来的活动对象数据，推算动作，然后响应消息
-                GameActions gameActions = JSON.parseObject(messageDecoder.getMessageData(), GameActions.class);
+                GameActions gameActions = JSON.parseObject(messageData, GameActions.class);
                 int playerId = gameActions.getPlayerId();
                 if (!Objects.equals(PLAYER_ADDRESSES.get(remoteAddress), playerId)) {
-                    log.error("The game action for player {} must from remote address {}, current is {}!", playerId,
-                            getPlayerAddress(playerId), remoteAddress);
+                    log.error("The game action for player {} must from registered remote address.", playerId);
+                    ServerAuditLogger.protocolError(remoteAddress, playerId, "PLAYER_ADDRESS_MISMATCH",
+                            receivingMessage);
                     return;
                 }
                 log.info("Player {} do action with {}",playerId, JSON.toJSONString(gameActions));
                 Director.INSTANCE.playerAction(gameActions, ctx::writeAndFlush);
             } else {
+                ServerAuditLogger.protocolError(remoteAddress, auditPlayerId, "UNSUPPORTED_MESSAGE_TYPE",
+                        receivingMessage);
                 writeError(ctx, "ACTION_REJECTED", "Unsupported message type.");
             }
         } catch (NumberFormatException ex) {
-            log.warn("Invalid message length prefix: {}", msg);
+            log.warn("Invalid message length prefix.");
+            ServerAuditLogger.protocolError(ctx.channel().remoteAddress(),
+                    PLAYER_ADDRESSES.get(ctx.channel().remoteAddress()), "INVALID_LENGTH_PREFIX", msg);
             messageDecoder.reset();
             writeError(ctx, "INVALID_LENGTH_PREFIX", "Invalid message length prefix.");
         } catch (JSONException ex) {
-            log.warn("Invalid json message: {}", msg);
+            log.warn("Invalid json message.");
+            ServerAuditLogger.protocolError(ctx.channel().remoteAddress(),
+                    PLAYER_ADDRESSES.get(ctx.channel().remoteAddress()), "INVALID_JSON", msg);
             messageDecoder.reset();
             writeError(ctx, "INVALID_JSON", "Invalid message format.");
         } catch (Exception ex) {
             log.error("Failed to play game cause by {}", ExceptionUtils.getStackTrace(ex));
+            ServerAuditLogger.protocolError(ctx.channel().remoteAddress(),
+                    PLAYER_ADDRESSES.get(ctx.channel().remoteAddress()), "ACTION_REJECTED", msg);
             messageDecoder.reset();
             writeError(ctx, "ACTION_REJECTED", "Message rejected.");
         }
@@ -129,17 +143,18 @@ class GameServerHandler extends SimpleChannelInboundHandler<String> {
 
     /** 写回错误消息。 */
     private void writeError(ChannelHandlerContext ctx, String errorCode, String message) {
-        ctx.writeAndFlush(MessageUtils.format(new GameErrorMessage(GameError.of(errorCode, message))));
+        String frame = MessageUtils.format(new GameErrorMessage(GameError.of(errorCode, message)));
+        ServerAuditLogger.sent(null, null, PLAYER_ADDRESSES.get(ctx.channel().remoteAddress()), "error", frame);
+        ctx.writeAndFlush(frame);
     }
 
-    /** 获取玩家连接地址。 */
-    private SocketAddress getPlayerAddress(int playerId) {
-        return PLAYER_ADDRESSES.entrySet()
-                .stream()
-                .filter(entry -> entry.getValue() == playerId)
-                .findFirst()
-                .map(Map.Entry::getKey)
-                .orElse(null);
+    /** 从协议 msg_data 中提取整数审计字段。 */
+    private Integer extractIntField(String messageData, String fieldName) {
+        try {
+            return JSON.parseObject(messageData).getInteger(fieldName);
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     /** 处理 Netty 通道异常。 */

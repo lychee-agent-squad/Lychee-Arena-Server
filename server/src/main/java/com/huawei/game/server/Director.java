@@ -43,6 +43,7 @@ import com.huawei.game.message.GameOverMessage;
 import com.huawei.game.message.GameError;
 import com.huawei.game.message.GameErrorMessage;
 import com.huawei.game.message.GameStartMessage;
+import com.huawei.game.message.Message;
 import com.huawei.game.message.inquire.ActionResult;
 import com.huawei.game.message.inquire.GameInquire;
 import com.huawei.game.message.inquire.PlayerInquire;
@@ -246,8 +247,8 @@ public class Director {
                 gameStart.getPlayers().get(1).getPlayerId(), gameConfig.getOutput().getReplayFilePath(),
                 gameConfig.getOutput().getDebugReplayFilePath(), gameConfig.getOutput().getDataFilePath());
 
-        String startMessage = MessageUtils.format(new GameStartMessage(gameStart));
-        gameMessageConsumers.values().forEach(consumer -> consumer.accept(startMessage));
+        GameStartMessage startMessage = new GameStartMessage(gameStart);
+        gameMessageConsumers.forEach((playerId, consumer) -> sendToPlayer(playerId, consumer, startMessage, 0));
         gameMessageConsumers.clear();
         GameRecorder.INSTANCE.setGameStartTime(System.currentTimeMillis());
         initStartTimer();
@@ -326,7 +327,7 @@ public class Director {
         initTaskTimer();
         log.info("all players ready, match running, matchId={}", gameConfig.getMatchId());
         gameMessageConsumers.forEach((id, consumer) -> {
-            consumer.accept(MessageUtils.format(new GameInquireMessage(inquire(1, id))));
+            sendToPlayer(id, consumer, new GameInquireMessage(inquire(1, id)), 1);
             gameContext.getRequiredBean(GameRoundManager.class).recordTimeStamp(1);
             log.info("下发第 1 回合询问帧，playerId={}", id);
         });
@@ -341,7 +342,7 @@ public class Director {
             return;
         }
         if (battlefield.isGameOver()) {
-            actionResultMessageConsumer.accept(MessageUtils.format(gameOverMessage()));
+            sendToPlayer(playerId, actionResultMessageConsumer, gameOverMessage(), currentRoundOrZero());
             return;
         }
 
@@ -352,8 +353,10 @@ public class Director {
             log.warn("action rejected, matchId={}, playerId={}, round={}, errorCode={}, actionCount={}",
                     gameContext.getRequiredBean(GameConfig.class).getMatchId(), gameActions.getPlayerId(),
                     gameActions.getRound(), validationError, gameActions.getActions().size());
-            actionResultMessageConsumer.accept(MessageUtils.format(new GameErrorMessage(
-                    actionError(gameActions, validationError))));
+            ServerAuditLogger.actionRejected(gameContext.getRequiredBean(GameConfig.class).getMatchId(),
+                    gameActions, validationError);
+            sendToPlayer(playerId, actionResultMessageConsumer,
+                    new GameErrorMessage(actionError(gameActions, validationError)), gameActions.getRound());
             return;
         }
         roundManager.appendActions(gameActions);
@@ -363,6 +366,7 @@ public class Director {
         log.info("action accepted, matchId={}, playerId={}, round={}, actionCount={}",
                 gameContext.getRequiredBean(GameConfig.class).getMatchId(), playerId,
                 gameActions.getRound(), gameActions.getActions().size());
+        ServerAuditLogger.actionAccepted(gameContext.getRequiredBean(GameConfig.class).getMatchId(), gameActions);
     }
 
     /** 校验客户端 action 包头。 */
@@ -416,8 +420,7 @@ public class Director {
                             if (elapsed > gameConfig.getRuntimeSettings().getMaxRegisterTimeout()) {
                                 log.warn("注册超时，比赛结束。registered={}",
                                         gameContext.getBeansOfType(GamePlayerMetadata.class).keySet());
-                                gameMessageConsumers.values()
-                                        .forEach(consumer -> consumer.accept(MessageUtils.format(gameOverMessage())));
+                                broadcastToPlayers(gameOverMessage(), currentRoundOrZero());
                                 gameOver();
                             }
                         });
@@ -441,7 +444,7 @@ public class Director {
                     return;
                 }
                 log.warn("ready 超时，比赛结束。");
-                gameMessageConsumers.values().forEach(consumer -> consumer.accept(MessageUtils.format(gameOverMessage())));
+                broadcastToPlayers(gameOverMessage(), currentRoundOrZero());
                 gameOver();
             }
         }, 1000, 1000);
@@ -481,6 +484,8 @@ public class Director {
             wait.getActions().add(RoleAction.builder().action(ActionType.WAIT).build());
             roundManager.appendActions(wait);
             log.info("玩家本回合未提交动作，按 WAIT 处理。round={}, playerId={}", round, playerId);
+            ServerAuditLogger.missingActionFilled(gameContext.getRequiredBean(GameConfig.class).getMatchId(),
+                    round, playerId, wait);
         }
     }
 
@@ -495,6 +500,8 @@ public class Director {
         log.info("round resolve start, matchId={}, round={}, submittedPlayers={}",
                 gameContext.getRequiredBean(GameConfig.class).getMatchId(), round,
                 roundManager.getCurrentRoundActions().keySet());
+        ServerAuditLogger.roundResolveStart(gameContext.getRequiredBean(GameConfig.class).getMatchId(), round,
+                roundManager.getCurrentRoundActions());
 
         roleKeepers.forEach(roleKeeper -> roleKeeper.beforeAction(gameContext));
         roleKeepers.forEach(roleKeeper -> roleKeeper.action(gameContext));
@@ -502,6 +509,10 @@ public class Director {
         replayRound();
         log.info("round resolve finished, matchId={}, round={}",
                 gameContext.getRequiredBean(GameConfig.class).getMatchId(), round);
+        ServerAuditLogger.roundResolveEnd(gameContext.getRequiredBean(GameConfig.class).getMatchId(), round,
+                gameContext.getBean(LycheeRoundEvents.class)
+                        .map(LycheeRoundEvents::getEvents)
+                        .orElse(Collections.emptyList()));
 
         RuntimeSettings runtimeSettings = gameContext.getRequiredBean(GameConfig.class).getRuntimeSettings();
         GameBattlefield battlefield = gameContext.getRequiredBean(GameBattlefield.class);
@@ -512,13 +523,13 @@ public class Director {
 
         if (battlefield.isGameOver()) {
             GameOverMessage overMessage = gameOverMessage();
-            gameMessageConsumers.values().forEach(consumer -> consumer.accept(MessageUtils.format(overMessage)));
+            broadcastToPlayers(overMessage, round);
             return;
         }
 
         int nextRound = roundManager.nextRound();
         gameMessageConsumers.forEach((id, consumer) -> {
-            consumer.accept(MessageUtils.format(new GameInquireMessage(inquire(nextRound, id))));
+            sendToPlayer(id, consumer, new GameInquireMessage(inquire(nextRound, id)), nextRound);
             roundManager.recordTimeStamp(nextRound);
             log.info("下发询问帧，playerId={}, round={}", id, nextRound);
         });
@@ -1041,7 +1052,7 @@ public class Director {
         gameContext.getBean(GamePlayerMetadata.class, playerId).ifPresent(metadata -> metadata.setOnline(false));
         gameContext.getBean(LycheeTeamState.class, playerId).ifPresent(state -> state.setOnline(false));
         gameOver();
-        gameMessageConsumers.values().forEach(consumer -> consumer.accept(MessageUtils.format(gameOverMessage())));
+        broadcastToPlayers(gameOverMessage(), currentRoundOrZero());
     }
 
     /** 判断当前对战是否已经结束。 */
@@ -1057,6 +1068,32 @@ public class Director {
         GameOverMessage overMessage = gameOverMessage();
         BattleRecorder.outputResultFile(gameContext, overMessage.getMsg_data());
         gameContext.getBean(GameBattlefield.class).ifPresent(battlefield -> battlefield.setStatus(GameStatus.OVER));
+    }
+
+    /** 向单个玩家发送协议消息，并写入服务端审计日志。 */
+    private void sendToPlayer(Integer playerId, Consumer<String> consumer, Message<?> message, int round) {
+        String frame = MessageUtils.format(message);
+        ServerAuditLogger.sent(currentMatchId(), round, playerId, message.getMsg_name(), frame);
+        consumer.accept(frame);
+    }
+
+    /** 向当前已登记连接的玩家广播协议消息，并写入服务端审计日志。 */
+    private void broadcastToPlayers(Message<?> message, int round) {
+        gameMessageConsumers.forEach((playerId, consumer) -> sendToPlayer(playerId, consumer, message, round));
+    }
+
+    /** 获取当前对战 ID；未完成开局前返回空字符串，便于注册/超时日志保持统一格式。 */
+    private String currentMatchId() {
+        return gameContext.getBean(GameConfig.class)
+                .map(GameConfig::getMatchId)
+                .orElse("");
+    }
+
+    /** 获取当前回合；服务端尚未初始化回合管理器时返回 0。 */
+    private int currentRoundOrZero() {
+        return gameContext.getBean(GameRoundManager.class)
+                .map(GameRoundManager::getRound)
+                .orElse(0);
     }
 
     /** 裁剪客户端上报文本长度。 */
