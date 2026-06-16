@@ -665,11 +665,27 @@ public class Director {
                     .ifPresent(player -> gameOver.setWinnerPlayerId(player.getPlayerId()));
             return;
         }
+        int topScore = gameOver.getPlayers()
+                .stream()
+                .mapToInt(GameOverPlayer::getTotalScore)
+                .max()
+                .orElse(0);
+        long topCount = gameOver.getPlayers()
+                .stream()
+                .filter(player -> player.getTotalScore() == topScore)
+                .count();
+        if (topCount > 1) {
+            gameOver.setResultType("DRAW");
+            gameOver.setOverReason("SCORE_TIE");
+            gameOver.setWinnerPlayerId(0);
+            return;
+        }
         gameOver.setResultType("NORMAL");
         gameOver.setOverReason("TIME_LIMIT");
         gameOver.getPlayers()
                 .stream()
-                .max(Comparator.comparingInt(GameOverPlayer::getTotalScore))
+                .filter(player -> player.getTotalScore() == topScore)
+                .findFirst()
                 .ifPresent(player -> gameOver.setWinnerPlayerId(player.getPlayerId()));
     }
 
@@ -695,6 +711,8 @@ public class Director {
         ReplayMachine.INSTANCE.finish(replayFinish -> {
             replayFinish.setMatchId(gameOver.getMatchId());
             replayFinish.setOverRound(gameOver.getOverRound());
+            replayFinish.setResultType(gameOver.getResultType());
+            replayFinish.setOverReason(gameOver.getOverReason());
             replayFinish.setPlayers(gameOver.getPlayers());
             replayFinish.setWinnerPlayerId(gameOver.getWinnerPlayerId());
         }, CampType.NONE);
@@ -909,11 +927,12 @@ public class Director {
             return Collections.emptyList();
         }
 
-        Map<Integer, String> invalidErrors = gameContext.getBean(LycheeRoundEvents.class)
+        Map<Integer, String> rejectedErrors = gameContext.getBean(LycheeRoundEvents.class)
                 .map(LycheeRoundEvents::getEvents)
                 .orElse(Collections.emptyList())
                 .stream()
-                .filter(event -> "INVALID_ACTION".equals(event.getType()))
+                .filter(event -> "INVALID_ACTION".equals(event.getType())
+                        || "ACTION_REJECTED".equals(event.getType()))
                 // actionResults 是“上一 Tick”结算，历史非法动作不能污染当前轮反馈。
                 .filter(event -> event.getRound() == settledRound)
                 .filter(event -> event.getPayload().get("playerId") instanceof Number)
@@ -926,7 +945,7 @@ public class Director {
         return actionsByPlayer.values()
                 .stream()
                 .sorted(Comparator.comparingInt(GameActions::getPlayerId))
-                .map(actions -> toActionResult(settledRound, actions, invalidErrors.get(actions.getPlayerId())))
+                .map(actions -> toActionResult(settledRound, actions, rejectedErrors.get(actions.getPlayerId())))
                 .collect(Collectors.toList());
     }
 

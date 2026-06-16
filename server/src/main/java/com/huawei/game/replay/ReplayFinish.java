@@ -24,6 +24,10 @@ public class ReplayFinish {
     private int overRound;
 
     /** 获胜玩家 ID。 */
+    private String resultType = "NORMAL";
+
+    private String overReason = "TIME_LIMIT";
+
     private int winnerPlayerId;
 
     /** 玩家列表。 */

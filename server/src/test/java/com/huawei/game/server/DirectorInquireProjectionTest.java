@@ -259,6 +259,58 @@ class DirectorInquireProjectionTest {
     }
 
     @Test
+    void actionResultsIncludeBusinessRejectedEventsFromSettledRound() throws Exception {
+        Director director = Director.INSTANCE;
+        GameContext context = director.getGameContext();
+        context.clear();
+
+        GameConfig config = new GameConfig();
+        config.setMatchId("match_action_result_rejected");
+        context.putBean(config);
+        context.putBean(new GameBattlefield());
+        context.putBean(new GameRoundManager());
+        context.getRequiredBean(GameBattlefield.class).getGameMap().loadMap(map());
+
+        GamePlayerMetadata metadata = new GamePlayerMetadata(1001);
+        metadata.setPlayerName("red");
+        metadata.setCamp(CampType.RED);
+        metadata.setOnline(true);
+        context.putBean(metadata.getPlayerId(), metadata);
+        context.getRequiredBean(GameBattlefield.class).setGamePlayers(new HashMap<Integer, GamePlayerMetadata>() {{
+            put(metadata.getPlayerId(), metadata);
+        }});
+        LycheeTeamState state = new LycheeTeamState();
+        state.setPlayerId(1001);
+        state.setCamp(CampType.RED);
+        state.setCurrentNodeId("S14");
+        context.putBean(state.getPlayerId(), state);
+
+        GameActions rejectedRound = new GameActions();
+        rejectedRound.setRound(1);
+        rejectedRound.setPlayerId(1001);
+        rejectedRound.getActions().add(RoleAction.builder()
+                .action(ActionType.MOVE)
+                .targetNodeId("S15")
+                .build());
+        context.getRequiredBean(GameRoundManager.class).appendActions(rejectedRound);
+
+        LycheeRoundEvents events = new LycheeRoundEvents();
+        events.add(LycheeReplayEvent.of(1, "ACTION_REJECTED", 1)
+                .put("playerId", 1001)
+                .put("errorCode", "VERIFY_REQUIRED"));
+        context.putBean(events);
+
+        Method inquireMethod = Director.class.getDeclaredMethod("inquire", int.class);
+        inquireMethod.setAccessible(true);
+        GameInquire inquire = (GameInquire) inquireMethod.invoke(director, 2);
+
+        assertThat(inquire.getActionResults()).hasSize(1);
+        assertThat(inquire.getActionResults().get(0).isAccepted()).isFalse();
+        assertThat(inquire.getActionResults().get(0).getAction()).isEqualTo("MOVE");
+        assertThat(inquire.getActionResults().get(0).getErrorCode()).isEqualTo("VERIFY_REQUIRED");
+    }
+
+    @Test
     void replayStartContainsFullWeatherSchedule(@TempDir Path tempDir) throws Exception {
         Director director = Director.INSTANCE;
         GameContext context = director.getGameContext();
@@ -854,6 +906,56 @@ class DirectorInquireProjectionTest {
     }
 
     @Test
+    void gameOverMarksEqualScoresAsDrawWithoutWinner() {
+        Director director = Director.INSTANCE;
+        GameContext context = director.getGameContext();
+        context.clear();
+
+        GameConfig config = new GameConfig();
+        config.setMatchId("match_score_draw");
+        context.putBean(config);
+        context.putBean(new GameRoundManager());
+        context.putBean(new LycheeRuleSet());
+
+        GameBattlefield battlefield = new GameBattlefield();
+        GamePlayerMetadata red = new GamePlayerMetadata(1001);
+        red.setPlayerName("red");
+        red.setCamp(CampType.RED);
+        GamePlayerMetadata blue = new GamePlayerMetadata(2002);
+        blue.setPlayerName("blue");
+        blue.setCamp(CampType.BLUE);
+        battlefield.setGamePlayers(new HashMap<Integer, GamePlayerMetadata>() {{
+            put(red.getPlayerId(), red);
+            put(blue.getPlayerId(), blue);
+        }});
+        context.putBean(battlefield);
+
+        LycheeTeamState redState = new LycheeTeamState();
+        redState.setPlayerId(red.getPlayerId());
+        redState.setPlayerName("red");
+        redState.setCamp(CampType.RED);
+        redState.setDelivered(true);
+        redState.setTotalScore(88);
+        redState.setScoreDetail(new LycheeScoreDetail());
+        context.putBean(redState.getPlayerId(), redState);
+
+        LycheeTeamState blueState = new LycheeTeamState();
+        blueState.setPlayerId(blue.getPlayerId());
+        blueState.setPlayerName("blue");
+        blueState.setCamp(CampType.BLUE);
+        blueState.setDelivered(true);
+        blueState.setTotalScore(88);
+        blueState.setScoreDetail(new LycheeScoreDetail());
+        context.putBean(blueState.getPlayerId(), blueState);
+
+        GameOverMessage message = director.gameOverMessage();
+
+        assertThat(message.getMsg_data().getResultType()).isEqualTo("DRAW");
+        assertThat(message.getMsg_data().getOverReason()).isEqualTo("SCORE_TIE");
+        assertThat(message.getMsg_data().getWinnerPlayerId()).isZero();
+    }
+
+    @Test
     void replayOverContainsWinnerPlayersAndScoreDetail(@TempDir Path tempDir) throws Exception {
         Director director = Director.INSTANCE;
         GameContext context = director.getGameContext();
@@ -910,6 +1012,8 @@ class DirectorInquireProjectionTest {
         JSONObject overFrame = JSON.parseObject(readUtf8(replayPath));
         assertThat(overFrame.getString("type")).isEqualTo("over");
         assertThat(overFrame.getString("matchId")).isEqualTo("match_replay_over");
+        assertThat(overFrame.getString("resultType")).isEqualTo("NORMAL");
+        assertThat(overFrame.getString("overReason")).isEqualTo("TIME_LIMIT");
         assertThat(overFrame.getIntValue("winnerPlayerId")).isEqualTo(1001);
         assertThat(overFrame.getJSONArray("players")).hasSize(2);
         JSONObject redFrame = overFrame.getJSONArray("players")

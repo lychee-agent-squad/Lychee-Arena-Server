@@ -2898,7 +2898,7 @@ class LycheePhase3RuleTest {
     }
 
     @Test
-    void processNodeDoesNotBlockLeavingInCurrentLogic() {
+    void processNodeRequiresProcessBeforeLeaving() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
         ruleSet.getProcessNodes().add(processNode("S02", "TRANSFER", 2, true));
@@ -2914,11 +2914,17 @@ class LycheePhase3RuleTest {
         appendWait(context, 1, 2002);
         playRound(context);
 
-        assertThat(red.getCurrentNodeId()).isEqualTo("S03");
+        assertThat(red.getCurrentNodeId()).isEqualTo("S02");
         assertThat(red.getNextNodeId()).isNull();
+        assertThat(red.getIllegalActionCount()).isZero();
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
-                .noneSatisfy(event -> assertThat(event.getPayload())
-                        .containsEntry("errorCode", "PROCESS_REQUIRED"));
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("ACTION_REJECTED");
+                    assertThat(event.getPayload()).containsEntry("errorCode", "PROCESS_REQUIRED");
+                });
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .filteredOn(event -> "INVALID_ACTION".equals(event.getType()))
+                .isEmpty();
     }
 
     @Test
@@ -3384,10 +3390,12 @@ class LycheePhase3RuleTest {
                         .containsEntry("contestType", "TASK")
                         .containsEntry("taskId", task.getTaskId()));
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
-                .filteredOn(event -> "INVALID_ACTION".equals(event.getType()))
+                .filteredOn(event -> "ACTION_REJECTED".equals(event.getType()))
                 .hasSize(2)
                 .allSatisfy(event -> assertThat(event.getPayload())
                         .containsEntry("errorCode", "WINDOW_DRAW_RETRY_LIMIT"));
+        assertThat(red.getIllegalActionCount()).isZero();
+        assertThat(blue.getIllegalActionCount()).isZero();
     }
 
     @Test
@@ -3430,10 +3438,12 @@ class LycheePhase3RuleTest {
         assertThat(red.getCurrentProcessType()).isNull();
         assertThat(blue.getCurrentProcessType()).isNull();
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
-                .filteredOn(event -> "INVALID_ACTION".equals(event.getType()))
+                .filteredOn(event -> "ACTION_REJECTED".equals(event.getType()))
                 .hasSize(2)
                 .allSatisfy(event -> assertThat(event.getPayload())
                         .containsEntry("errorCode", "WINDOW_DRAW_RETRY_LIMIT"));
+        assertThat(red.getIllegalActionCount()).isZero();
+        assertThat(blue.getIllegalActionCount()).isZero();
     }
 
     @Test
@@ -3602,10 +3612,12 @@ class LycheePhase3RuleTest {
         assertThat(red.getCurrentProcessType()).isNull();
         assertThat(blue.getCurrentProcessType()).isNull();
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
-                .filteredOn(event -> "INVALID_ACTION".equals(event.getType()))
+                .filteredOn(event -> "ACTION_REJECTED".equals(event.getType()))
                 .hasSize(2)
                 .allSatisfy(event -> assertThat(event.getPayload())
                         .containsEntry("errorCode", "WINDOW_DRAW_RETRY_LIMIT"));
+        assertThat(red.getIllegalActionCount()).isZero();
+        assertThat(blue.getIllegalActionCount()).isZero();
     }
 
     @Test
@@ -3648,10 +3660,12 @@ class LycheePhase3RuleTest {
                         .containsEntry("targetNodeId", "S07")
                         .containsEntry("resourceType", "FAST_HORSE"));
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
-                .filteredOn(event -> "INVALID_ACTION".equals(event.getType()))
+                .filteredOn(event -> "ACTION_REJECTED".equals(event.getType()))
                 .hasSize(2)
                 .allSatisfy(event -> assertThat(event.getPayload())
                         .containsEntry("errorCode", "WINDOW_DRAW_RETRY_LIMIT"));
+        assertThat(red.getIllegalActionCount()).isZero();
+        assertThat(blue.getIllegalActionCount()).isZero();
 
         nextRound(context);
         playWaitRounds(context, 9, 16);

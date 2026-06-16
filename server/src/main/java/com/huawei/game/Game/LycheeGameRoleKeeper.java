@@ -483,6 +483,9 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             addInvalidEvent(gameContext, roundEvents, round, state, "MOVE_MISSING_TARGET");
             return false;
         }
+        if (rejectIfCurrentProcessRequired(gameContext, state, round, roundEvents)) {
+            return false;
+        }
         if (isSafeZoneMoveTargetForbidden(gameContext, state, targetNodeId)) {
             addInvalidEvent(gameContext, roundEvents, round, state, "SAFE_ZONE_FORBIDDEN");
             return false;
@@ -496,6 +499,10 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         }
         GameMapEdge edge = edgeOpt.get();
         LycheeNodeState targetNodeState = matchState(gameContext).getNodes().get(targetNodeId);
+        if (requiresGateVerificationBeforeEntering(gameContext, state, targetNodeState)) {
+            addActionRejectedEvent(roundEvents, round, state, "VERIFY_REQUIRED");
+            return false;
+        }
         if (targetNodeState != null && targetNodeState.isHasObstacle()
                 && !Objects.equals(state.getForcedPassReadyNodeId(), targetNodeId)) {
             addInvalidEvent(gameContext, roundEvents, round, state, "TARGET_NOT_REACHABLE");
@@ -550,6 +557,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 .put("edgeTotalMs", state.getEdgeTotalMs());
         if (state.getEdgeProgressMs() >= state.getEdgeTotalMs()) {
             state.setCurrentNodeId(targetNodeId);
+            state.getProcessedNodeIds().remove(targetNodeId);
             state.setNextNodeId(null);
             state.setRouteEdgeId(null);
             state.setRouteType(null);
@@ -575,6 +583,36 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
      * 计算移动耗时（毫秒）：
      * 基础路径距离乘路线倍率和天气倍率得到本回合边耗时。
      */
+    private boolean rejectIfCurrentProcessRequired(GameContext gameContext, LycheeTeamState state, int round,
+                                                   LycheeRoundEvents roundEvents) {
+        LycheeNodeState currentNode = matchState(gameContext).getNodes().get(state.getCurrentNodeId());
+        if (currentNode == null || currentNode.getProcessType() == null
+                || currentNode.getProcessType().trim().isEmpty()
+                || "VERIFY".equals(currentNode.getProcessType())) {
+            return false;
+        }
+        if (state.getProcessedNodeIds().contains(state.getCurrentNodeId())) {
+            return false;
+        }
+        addActionRejectedEvent(roundEvents, round, state, "PROCESS_REQUIRED");
+        return true;
+    }
+
+    private boolean requiresGateVerificationBeforeEntering(GameContext gameContext, LycheeTeamState state,
+                                                           LycheeNodeState targetNodeState) {
+        if (state == null || state.isVerified() || targetNodeState == null || !targetNodeState.isTerminal()) {
+            return false;
+        }
+        LycheeNodeState currentNode = matchState(gameContext).getNodes().get(state.getCurrentNodeId());
+        if (currentNode == null) {
+            return false;
+        }
+        String nodeType = Objects.toString(currentNode.getNodeType(), "");
+        String processType = Objects.toString(currentNode.getProcessType(), "");
+        return "GATE".equalsIgnoreCase(nodeType) || "VERIFY".equalsIgnoreCase(processType)
+                || "S14".equals(state.getCurrentNodeId());
+    }
+
     private int travelCostMs(GameContext gameContext, GameMapEdge edge, int round) {
         double routeCostSeconds = LycheeWeatherFreshnessService.routeCostMultiplier(gameContext, edge.getRouteType());
         double weatherMultiplier = weatherFreshnessService.weatherMoveMultiplier(gameContext, edge.getRouteType(), round);
@@ -1408,6 +1446,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         } else {
             // 配置化站点处理只负责消耗时间；业务奖励由任务/窗口等上层规则触发。
             state.setState("IDLE");
+            state.getProcessedNodeIds().add(state.getProcessTargetNodeId());
             consumeAppliedScoutMarker(gameContext, state, round, roundEvents);
             addEvent(roundEvents, round, "PROCESS_COMPLETE")
                     .put("playerId", state.getPlayerId())
@@ -1497,15 +1536,27 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
      */
     private void deliver(GameContext gameContext, LycheeTeamState state, int round, LycheeRoundEvents roundEvents) {
         GameMapNode node = findNode(getStartMap(gameContext), state.getCurrentNodeId()).orElse(null);
+        if (state.isDelivered()) {
+            addActionRejectedEvent(roundEvents, round, state, "ALREADY_DELIVERED");
+            return;
+        }
         if (node == null || !node.isTerminal()) {
-            addInvalidEvent(gameContext, roundEvents, round, state, "DELIVER_NOT_AT_TERMINAL");
+            addActionRejectedEvent(roundEvents, round, state, "DELIVER_NOT_AT_TERMINAL");
             log.warn("交付失败：playerId={} currentNode={}", state.getPlayerId(), state.getCurrentNodeId());
             return;
         }
         if (!state.isVerified()) {
-            addInvalidEvent(gameContext, roundEvents, round, state, "DELIVER_NOT_VERIFIED");
+            addActionRejectedEvent(roundEvents, round, state, "DELIVER_NOT_VERIFIED");
             log.warn("交付失败，未完成宫门验核：playerId={} currentNode={}",
                     state.getPlayerId(), state.getCurrentNodeId());
+            return;
+        }
+        if (state.getGoodFruit() <= 0) {
+            addActionRejectedEvent(roundEvents, round, state, "DELIVER_NO_GOOD_FRUIT");
+            return;
+        }
+        if (state.getFreshness() <= 0.0D) {
+            addActionRejectedEvent(roundEvents, round, state, "DELIVER_NO_FRESHNESS");
             return;
         }
         state.setDelivered(true);
@@ -1626,6 +1677,13 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 .put("targetNodeId", lock.getTargetNodeId())
                 .put("resourceType", lock.getResourceType())
                 .put("taskId", lock.getTaskId());
+    }
+
+    void addActionRejectedEvent(LycheeRoundEvents roundEvents, int round, LycheeTeamState state,
+                                String errorCode) {
+        addEvent(roundEvents, round, "ACTION_REJECTED")
+                .put("playerId", state.getPlayerId())
+                .put("errorCode", errorCode);
     }
 
     /**

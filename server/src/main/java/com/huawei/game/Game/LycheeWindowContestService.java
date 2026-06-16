@@ -688,7 +688,7 @@ class LycheeWindowContestService {
             }
             handledPlayers.add(actions.getPlayerId());
             gameContext.getBean(LycheeTeamState.class, actions.getPlayerId())
-                    .ifPresent(state -> keeper.addInvalidEvent(gameContext, roundEvents, round,
+                    .ifPresent(state -> keeper.addActionRejectedEvent(roundEvents, round,
                             state, WINDOW_DRAW_RETRY_LIMIT));
         }
         addEvent(roundEvents, round, "WINDOW_CONTEST_REPEAT_SUPPRESSED")
@@ -717,7 +717,7 @@ class LycheeWindowContestService {
             }
             handledPlayers.add(playerId);
             gameContext.getBean(LycheeTeamState.class, playerId)
-                    .ifPresent(state -> keeper.addInvalidEvent(gameContext, roundEvents, round,
+                    .ifPresent(state -> keeper.addActionRejectedEvent(roundEvents, round,
                             state, WINDOW_DRAW_RETRY_LIMIT));
         }
         addEvent(roundEvents, round, "WINDOW_CONTEST_REPEAT_SUPPRESSED")
@@ -815,7 +815,7 @@ class LycheeWindowContestService {
             }
             handledPlayers.add(actions.getPlayerId());
             gameContext.getBean(LycheeTeamState.class, actions.getPlayerId())
-                    .ifPresent(state -> keeper.addInvalidEvent(gameContext, roundEvents, round,
+                    .ifPresent(state -> keeper.addActionRejectedEvent(roundEvents, round,
                             state, WINDOW_DRAW_RETRY_LIMIT));
         }
         return true;

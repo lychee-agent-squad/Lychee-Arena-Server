@@ -484,6 +484,51 @@ class LycheeGameRoleKeeperTest {
     }
 
     @Test
+    void deliverRequiresPositiveGoodFruitAndFreshness() {
+        GameContext noGoodFruitContext = createContext(defaultConfig(), simpleMap(1));
+        noGoodFruitContext.putBean(new LycheeRuleSet());
+        keeper.init(noGoodFruitContext);
+        LycheeTeamState noGoodFruit = noGoodFruitContext.getRequiredBean(LycheeTeamState.class, 1001);
+        noGoodFruit.setCurrentNodeId("S02");
+        noGoodFruit.setVerified(true);
+        noGoodFruit.setGoodFruit(0);
+
+        appendDeliver(noGoodFruitContext, 1, 1001);
+        appendWait(noGoodFruitContext, 1, 2002);
+        keeper.beforeAction(noGoodFruitContext);
+        keeper.action(noGoodFruitContext);
+
+        assertThat(noGoodFruit.isDelivered()).isFalse();
+        assertThat(noGoodFruit.getIllegalActionCount()).isZero();
+        assertThat(noGoodFruitContext.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("ACTION_REJECTED");
+                    assertThat(event.getPayload()).containsEntry("errorCode", "DELIVER_NO_GOOD_FRUIT");
+                });
+
+        GameContext noFreshnessContext = createContext(defaultConfig(), simpleMap(1));
+        noFreshnessContext.putBean(new LycheeRuleSet());
+        keeper.init(noFreshnessContext);
+        LycheeTeamState noFreshness = noFreshnessContext.getRequiredBean(LycheeTeamState.class, 1001);
+        noFreshness.setCurrentNodeId("S02");
+        noFreshness.setVerified(true);
+        noFreshness.setFreshness(0.0D);
+
+        appendDeliver(noFreshnessContext, 1, 1001);
+        appendWait(noFreshnessContext, 1, 2002);
+        keeper.beforeAction(noFreshnessContext);
+        keeper.action(noFreshnessContext);
+
+        assertThat(noFreshness.isDelivered()).isFalse();
+        assertThat(noFreshness.getIllegalActionCount()).isZero();
+        assertThat(noFreshnessContext.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("ACTION_REJECTED");
+                    assertThat(event.getPayload()).containsEntry("errorCode", "DELIVER_NO_FRESHNESS");
+                });
+    }
+
+    @Test
     void deliveryTimeScoreIsDiscountedByTaskParticipation() {
         LycheeRuleSet ruleSet = new LycheeRuleSet();
         ruleSet.getScoring().setDeliveryScore(0);
@@ -554,55 +599,45 @@ class LycheeGameRoleKeeperTest {
         context.getRequiredBean(GameRoundManager.class).nextRound();
 
         appendMove(context, 2, 1001, "S15");
-        appendMove(context, 2, 2002, "S15");
-        keeper.beforeAction(context);
-        keeper.action(context);
-        context.getRequiredBean(GameRoundManager.class).nextRound();
-
-        appendDeliver(context, 3, 1001);
-        appendDeliver(context, 3, 2002);
+        appendWait(context, 2, 2002);
         keeper.beforeAction(context);
         keeper.action(context);
 
         LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        assertThat(red.getCurrentNodeId()).isEqualTo("S14");
         assertThat(red.isDelivered()).isFalse();
+        assertThat(red.getIllegalActionCount()).isZero();
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
                 .anySatisfy(event -> {
-                    assertThat(event.getType()).isEqualTo("INVALID_ACTION");
-                    assertThat(event.getPayload()).containsEntry("errorCode", "DELIVER_NOT_VERIFIED");
+                    assertThat(event.getType()).isEqualTo("ACTION_REJECTED");
+                    assertThat(event.getPayload()).containsEntry("errorCode", "VERIFY_REQUIRED");
                 });
         context.getRequiredBean(GameRoundManager.class).nextRound();
 
-        appendMove(context, 4, 1001, "S14");
-        appendMove(context, 4, 2002, "S14");
-        keeper.beforeAction(context);
-        keeper.action(context);
-        context.getRequiredBean(GameRoundManager.class).nextRound();
-
-        appendVerifyGate(context, 5, 1001);
-        appendWait(context, 5, 2002);
+        appendVerifyGate(context, 3, 1001);
+        appendWait(context, 3, 2002);
         keeper.beforeAction(context);
         keeper.action(context);
         assertThat(red.isVerified()).isFalse();
         assertThat(red.getState()).isEqualTo("VERIFYING");
         context.getRequiredBean(GameRoundManager.class).nextRound();
 
-        appendWait(context, 6, 1001);
-        appendWait(context, 6, 2002);
+        appendWait(context, 4, 1001);
+        appendWait(context, 4, 2002);
         keeper.beforeAction(context);
         keeper.action(context);
         assertThat(red.isVerified()).isTrue();
         assertThat(red.getState()).isEqualTo("IDLE");
         context.getRequiredBean(GameRoundManager.class).nextRound();
 
-        appendMove(context, 7, 1001, "S15");
-        appendMove(context, 7, 2002, "S15");
+        appendMove(context, 5, 1001, "S15");
+        appendWait(context, 5, 2002);
         keeper.beforeAction(context);
         keeper.action(context);
         context.getRequiredBean(GameRoundManager.class).nextRound();
 
-        appendDeliver(context, 8, 1001);
-        appendDeliver(context, 8, 2002);
+        appendDeliver(context, 6, 1001);
+        appendWait(context, 6, 2002);
         keeper.beforeAction(context);
         keeper.action(context);
 
