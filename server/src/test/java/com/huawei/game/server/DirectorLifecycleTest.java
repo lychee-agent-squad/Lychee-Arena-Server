@@ -15,6 +15,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -69,13 +70,16 @@ class DirectorLifecycleTest {
         assertThat(start.getString("msg_name")).isEqualTo("start");
         assertThat(start.getJSONObject("msg_data").getJSONArray("players")).hasSize(2);
         assertThat(start.getJSONObject("msg_data").getJSONObject("map").getIntValue("maxX")).isEqualTo(80);
+        assertThat(start.getJSONObject("msg_data").getJSONArray("resources")).isNotEmpty();
+        assertThat(start.getJSONObject("msg_data").getJSONArray("taskTemplates")).isNotEmpty();
+        String matchId = start.getJSONObject("msg_data").getString("matchId");
 
         List<String> redInquire = new ArrayList<>();
         List<String> blueInquire = new ArrayList<>();
-        director.playerReady(ready(1001), redInquire::add);
+        director.playerReady(ready(1001, matchId, 1), redInquire::add);
         assertThat(redInquire).isEmpty();
 
-        director.playerReady(ready(2002), blueInquire::add);
+        director.playerReady(ready(2002, matchId, 1), blueInquire::add);
         assertThat(redInquire).hasSize(1);
         assertThat(blueInquire).hasSize(1);
         JSONObject inquire = frame(redInquire.get(0));
@@ -179,16 +183,21 @@ class DirectorLifecycleTest {
         List<String> blueMessages = new ArrayList<>();
         director.registerPlayer(registration(1001, "red"), redMessages::add);
         director.registerPlayer(registration(2002, "blue"), blueMessages::add);
-        director.playerReady(ready(1001), redMessages::add);
-        director.playerReady(ready(2002), blueMessages::add);
+        String matchId = frame(redMessages.get(0)).getJSONObject("msg_data").getString("matchId");
+        director.playerReady(ready(1001, matchId, 1), redMessages::add);
+        director.playerReady(ready(2002, matchId, 1), blueMessages::add);
 
         assertThat(redMessages).extracting(message -> frame(message).getString("msg_name"))
                 .containsExactly("start", "inquire");
         assertThat(blueMessages).extracting(message -> frame(message).getString("msg_name"))
                 .containsExactly("start", "inquire");
 
-        director.playerAction(waitAction(1001, 1), redMessages::add);
-        director.playerAction(waitAction(2002, 1), blueMessages::add);
+        GameActions redWait = waitAction(1001, 1);
+        redWait.setMatchId(matchId);
+        GameActions blueWait = waitAction(2002, 1);
+        blueWait.setMatchId(matchId);
+        director.playerAction(redWait, redMessages::add);
+        director.playerAction(blueWait, blueMessages::add);
 
         assertThat(director.getGameContext().getRequiredBean(GameRoundManager.class).getRound()).isEqualTo(1);
         assertThat(redMessages).extracting(message -> frame(message).getString("msg_name"))
@@ -207,8 +216,9 @@ class DirectorLifecycleTest {
         List<String> blueMessages = new ArrayList<>();
         director.registerPlayer(registration(1001, "red"), redMessages::add);
         director.registerPlayer(registration(2002, "blue"), blueMessages::add);
-        director.playerReady(ready(1001), redMessages::add);
-        director.playerReady(ready(2002), blueMessages::add);
+        String matchId = frame(redMessages.get(0)).getJSONObject("msg_data").getString("matchId");
+        director.playerReady(ready(1001, matchId, 1), redMessages::add);
+        director.playerReady(ready(2002, matchId, 1), blueMessages::add);
 
         director.breakDown(1001);
 
@@ -242,6 +252,39 @@ class DirectorLifecycleTest {
     }
 
     @Test
+    void bothRetiredAndScoreTieUseNullWinnerPlayerId(@TempDir Path tempDir) {
+        System.setProperty("game.output.directory", tempDir.toString());
+
+        Director director = Director.INSTANCE;
+        director.reset();
+        director.registerPlayer(registration(1001, "red"), ignored -> {
+        });
+        director.registerPlayer(registration(2002, "blue"), ignored -> {
+        });
+        director.getGameContext().getRequiredBean(com.huawei.game.Game.LycheeTeamState.class, 1001)
+                .setRetired(true);
+        director.getGameContext().getRequiredBean(com.huawei.game.Game.LycheeTeamState.class, 2002)
+                .setRetired(true);
+
+        JSONObject invalid = (JSONObject) JSON.toJSON(director.gameOverMessage().getMsg_data());
+
+        assertThat(invalid.getString("resultType")).isEqualTo("INVALID");
+        assertThat(invalid.getString("overReason")).isEqualTo("BOTH_RETIRED");
+        assertThat(invalid.get("winnerPlayerId")).isNull();
+
+        director.reset();
+        director.registerPlayer(registration(1001, "red"), ignored -> {
+        });
+        director.registerPlayer(registration(2002, "blue"), ignored -> {
+        });
+
+        JSONObject draw = (JSONObject) JSON.toJSON(director.gameOverMessage().getMsg_data());
+
+        assertThat(draw.getString("resultType")).isEqualTo("DRAW");
+        assertThat(draw.get("winnerPlayerId")).isNull();
+    }
+
+    @Test
     void playerActionRejectsWrongMatchWrongRoundAndDuplicateSubmissions(@TempDir Path tempDir) {
         System.setProperty("game.output.directory", tempDir.toString());
 
@@ -251,12 +294,16 @@ class DirectorLifecycleTest {
         List<String> blueMessages = new ArrayList<>();
         director.registerPlayer(registration(1001, "red"), redMessages::add);
         director.registerPlayer(registration(2002, "blue"), blueMessages::add);
-        director.playerReady(ready(1001), redMessages::add);
-        director.playerReady(ready(2002), blueMessages::add);
+        String matchId = frame(redMessages.get(0)).getJSONObject("msg_data").getString("matchId");
+        director.playerReady(ready(1001, matchId, 1), redMessages::add);
+        director.playerReady(ready(2002, matchId, 1), blueMessages::add);
         redMessages.clear();
         String currentMatchId = director.getGameContext()
                 .getRequiredBean(com.huawei.game.config.GameConfig.class)
                 .getMatchId();
+
+        GameActions missingMatch = waitAction(1001, 1);
+        director.playerAction(missingMatch, redMessages::add);
 
         GameActions wrongMatch = waitAction(1001, 1);
         wrongMatch.setMatchId("wrong_match");
@@ -275,15 +322,88 @@ class DirectorLifecycleTest {
         director.playerAction(duplicate, redMessages::add);
 
         assertThat(redMessages).extracting(message -> frame(message).getString("msg_name"))
+                .containsExactly("error", "error", "error", "error");
+        assertThat(frame(redMessages.get(0)).getJSONObject("msg_data").getString("errorCode"))
+                .isEqualTo("MATCH_ID_MISMATCH");
+        assertThat(frame(redMessages.get(1)).getJSONObject("msg_data").getString("errorCode"))
+                .isEqualTo("MATCH_ID_MISMATCH");
+        assertThat(frame(redMessages.get(2)).getJSONObject("msg_data").getString("errorCode"))
+                .isEqualTo("ACTION_TOO_LATE");
+        assertThat(frame(redMessages.get(3)).getJSONObject("msg_data").getString("errorCode"))
+                .isEqualTo("DUPLICATE_ACTION");
+        assertThat(director.getGameContext().getRequiredBean(GameRoundManager.class)
+                .getCurrentRoundActions().get(1001).getActions()).hasSize(1);
+    }
+
+    @Test
+    void playerReadyRejectsMissingWrongMatchAndWrongRound(@TempDir Path tempDir) {
+        System.setProperty("game.output.directory", tempDir.toString());
+
+        Director director = Director.INSTANCE;
+        director.reset();
+        List<String> redMessages = new ArrayList<>();
+        List<String> blueMessages = new ArrayList<>();
+        director.registerPlayer(registration(1001, "red"), redMessages::add);
+        director.registerPlayer(registration(2002, "blue"), blueMessages::add);
+        String matchId = frame(redMessages.get(0)).getJSONObject("msg_data").getString("matchId");
+        redMessages.clear();
+
+        director.playerReady(ready(1001), redMessages::add);
+        director.playerReady(ready(1001, "wrong_match", 1), redMessages::add);
+        director.playerReady(ready(1001, matchId, 2), redMessages::add);
+
+        assertThat(redMessages).extracting(message -> frame(message).getString("msg_name"))
                 .containsExactly("error", "error", "error");
         assertThat(frame(redMessages.get(0)).getJSONObject("msg_data").getString("errorCode"))
                 .isEqualTo("MATCH_ID_MISMATCH");
         assertThat(frame(redMessages.get(1)).getJSONObject("msg_data").getString("errorCode"))
-                .isEqualTo("ACTION_TOO_LATE");
+                .isEqualTo("MATCH_ID_MISMATCH");
         assertThat(frame(redMessages.get(2)).getJSONObject("msg_data").getString("errorCode"))
-                .isEqualTo("DUPLICATE_ACTION");
+                .isEqualTo("ACTION_TOO_LATE");
+    }
+
+    @Test
+    void emptyActionPackageIsHeartbeatAndKeepsMovingTeamGliding(@TempDir Path tempDir) throws Exception {
+        System.setProperty("game.output.directory", tempDir.toString());
+
+        Director director = Director.INSTANCE;
+        director.reset();
+        List<String> redMessages = new ArrayList<>();
+        List<String> blueMessages = new ArrayList<>();
+        director.registerPlayer(registration(1001, "red"), redMessages::add);
+        director.registerPlayer(registration(2002, "blue"), blueMessages::add);
+        String matchId = frame(redMessages.get(0)).getJSONObject("msg_data").getString("matchId");
+        director.playerReady(ready(1001, matchId, 1), redMessages::add);
+        director.playerReady(ready(2002, matchId, 1), blueMessages::add);
+
+        GameActions move = waitAction(1001, 1);
+        move.setMatchId(matchId);
+        move.getActions().clear();
+        move.getActions().add(RoleAction.builder().action(ActionType.MOVE).targetNodeId("S02").build());
+        director.playerAction(move, redMessages::add);
+        GameActions blueWait = waitAction(2002, 1);
+        blueWait.setMatchId(matchId);
+        director.playerAction(blueWait, blueMessages::add);
+        directPlay(director);
+        int beforeProgress = director.getGameContext()
+                .getRequiredBean(com.huawei.game.Game.LycheeTeamState.class, 1001)
+                .getEdgeProgressMs();
+
+        GameActions heartbeat = new GameActions();
+        heartbeat.setMatchId(matchId);
+        heartbeat.setPlayerId(1001);
+        heartbeat.setRound(2);
+        director.playerAction(heartbeat, redMessages::add);
+        GameActions blueWaitRound2 = waitAction(2002, 2);
+        blueWaitRound2.setMatchId(matchId);
+        director.playerAction(blueWaitRound2, blueMessages::add);
+        directPlay(director);
+
+        assertThat(director.getGameContext()
+                .getRequiredBean(com.huawei.game.Game.LycheeTeamState.class, 1001)
+                .getEdgeProgressMs()).isGreaterThan(beforeProgress);
         assertThat(director.getGameContext().getRequiredBean(GameRoundManager.class)
-                .getCurrentRoundActions().get(1001).getActions()).hasSize(1);
+                .getPlayerGameActions().get(2).get(1001).getActions()).isEmpty();
     }
 
     @Test
@@ -328,6 +448,13 @@ class DirectorLifecycleTest {
         return ready;
     }
 
+    private GameReady ready(int playerId, String matchId, int round) {
+        GameReady ready = ready(playerId);
+        ready.setMatchId(matchId);
+        ready.setRound(round);
+        return ready;
+    }
+
     private GameActions waitAction(int playerId, int round) {
         GameActions actions = new GameActions();
         actions.setPlayerId(playerId);
@@ -338,5 +465,11 @@ class DirectorLifecycleTest {
 
     private JSONObject frame(String message) {
         return JSON.parseObject(message.substring(5));
+    }
+
+    private void directPlay(Director director) throws Exception {
+        Method method = Director.class.getDeclaredMethod("directPlay");
+        method.setAccessible(true);
+        method.invoke(director);
     }
 }

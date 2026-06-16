@@ -4,6 +4,7 @@ import com.alibaba.fastjson.serializer.SerializerFeature;
 
 import org.apache.commons.lang3.StringUtils;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 /**
  * @FileName MessageUtils
@@ -22,8 +23,7 @@ public abstract class MessageUtils {
      */
     public static String format(Object data) {
         String msg = JSON.toJSONString(data, SerializerFeature.DisableCircularReferenceDetect);
-        String uniMsg = string2Unicode(msg);
-        return String.format(Locale.ENGLISH, "%05d%s", uniMsg.length(), uniMsg);
+        return String.format(Locale.ENGLISH, "%05d%s", msg.getBytes(StandardCharsets.UTF_8).length, msg);
     }
 
     /**

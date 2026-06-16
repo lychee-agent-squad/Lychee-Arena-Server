@@ -503,7 +503,7 @@ class LycheeGameRoleKeeperTest {
         assertThat(noGoodFruitContext.getRequiredBean(LycheeRoundEvents.class).getEvents())
                 .anySatisfy(event -> {
                     assertThat(event.getType()).isEqualTo("ACTION_REJECTED");
-                    assertThat(event.getPayload()).containsEntry("errorCode", "DELIVER_NO_GOOD_FRUIT");
+                    assertThat(event.getPayload()).containsEntry("errorCode", "DELIVER_REQUIREMENT_NOT_MET");
                 });
 
         GameContext noFreshnessContext = createContext(defaultConfig(), simpleMap(1));
@@ -524,7 +524,7 @@ class LycheeGameRoleKeeperTest {
         assertThat(noFreshnessContext.getRequiredBean(LycheeRoundEvents.class).getEvents())
                 .anySatisfy(event -> {
                     assertThat(event.getType()).isEqualTo("ACTION_REJECTED");
-                    assertThat(event.getPayload()).containsEntry("errorCode", "DELIVER_NO_FRESHNESS");
+                    assertThat(event.getPayload()).containsEntry("errorCode", "DELIVER_REQUIREMENT_NOT_MET");
                 });
     }
 

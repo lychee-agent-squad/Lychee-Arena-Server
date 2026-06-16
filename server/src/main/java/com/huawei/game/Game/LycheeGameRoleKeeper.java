@@ -124,12 +124,13 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         // Tick 顺序很重要：先结算跨 Tick 状态，再创建新争夺，最后执行本 Tick 主动作。
         weatherFreshnessService.tickBuffs(gameContext);
         pruneExpiredScoutMarkers(gameContext, round, roundEvents);
+        Map<String, Integer> preWeatherGuardDefense = bountyService.preWeatherGuardDefenseSnapshot(gameContext);
         weatherFreshnessService.weatherGuards(gameContext, round, roundEvents);
         updateRushPhase(gameContext, round, roundEvents);
         taskService.refreshTasks(gameContext, round, roundEvents);
         taskService.completeRushRetroTasks(gameContext, round, roundEvents);
         taskService.expireTasks(gameContext, round, roundEvents);
-        bountyService.triggerGuardHoldBounties(gameContext, round, roundEvents);
+        bountyService.triggerGuardHoldBounties(gameContext, round, roundEvents, preWeatherGuardDefense);
         resolveSquadOrders(gameContext, round, roundEvents);
         Set<Integer> windowHandledPlayers = new HashSet<>(
                 windowContestService.resolveWindowCards(gameContext, actionMap, round, roundEvents));
@@ -263,6 +264,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         state.setProcessTargetNodeId(null);
         state.setProcessRemainingRound(0);
         state.setProcessTotalRound(0);
+        state.setProcessStartedRound(0);
         state.setProcessResourceType(null);
         state.setProcessTaskId(null);
         state.setProcessDefense(0);
@@ -340,18 +342,28 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
      */
     private boolean executeAction(GameContext gameContext, LycheeTeamState state, RoleAction action,
                                   GameActions gameActions, int round, LycheeRoundEvents roundEvents) {
+        ActionType actionType = action == null || action.getAction() == null ? ActionType.WAIT : action.getAction();
         if (state.getProcessRemainingRound() > 0) {
+            if ("RESTING".equals(state.getCurrentProcessType()) && !isPassiveWait(gameActions, action)) {
+                addActionRejectedEvent(roundEvents, round, state, "RESTING_ACTION_FORBIDDEN");
+            }
             advanceProcess(gameContext, state, round, roundEvents);
             return false;
         }
-        ActionType actionType = action == null || action.getAction() == null ? ActionType.WAIT : action.getAction();
+        if ("COST_BANKRUPT".equals(state.getState())) {
+            if (!isPassiveWait(gameActions, action)) {
+                addActionRejectedEvent(roundEvents, round, state, "COST_BANKRUPT_ACTION_FORBIDDEN");
+            }
+            state.setState("IDLE");
+            return false;
+        }
         if (objectProcessLockService.rejectIfActionObjectBusy(gameContext, state, action, round, roundEvents, this)) {
             state.setState("WAITING");
             return false;
         }
         if (isSafeZoneForbidden(gameContext, state, actionType)) {
             state.setState("WAITING");
-            addInvalidEvent(gameContext, roundEvents, round, state, "SAFE_ZONE_FORBIDDEN");
+            addActionRejectedEvent(roundEvents, round, state, "SAFE_ZONE_FORBIDDEN");
             return false;
         }
         if (actionType == ActionType.DELIVER) {
@@ -419,8 +431,21 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
      * 判断当前是否为服务端补动作场景下的等待请求。
      */
     private boolean isSystemWait(GameActions gameActions, RoleAction action) {
-        if (gameActions == null || !gameActions.isServerGeneratedMissingAction()) {
-            return false;
+        if (gameActions == null) {
+            return true;
+        }
+        if (gameActions.isServerGeneratedMissingAction()) {
+            return action == null || action.getAction() == null || action.getAction() == ActionType.WAIT;
+        }
+        return gameActions.getActions() != null
+                && (gameActions.getActions().isEmpty()
+                || gameActions.getActions().stream().allMatch(item -> item.getAction() == ActionType.WINDOW_CARD));
+    }
+
+    /** 判断当前输入是否只是等待或空心跳，不应打断 RESTING/COST_BANKRUPT 的倒计时。 */
+    private boolean isPassiveWait(GameActions gameActions, RoleAction action) {
+        if (gameActions != null && gameActions.getActions() != null && gameActions.getActions().isEmpty()) {
+            return true;
         }
         return action == null || action.getAction() == null || action.getAction() == ActionType.WAIT;
     }
@@ -473,6 +498,13 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 && !Objects.equals(reverifyNodeId, targetNodeId);
     }
 
+    /** 安全区回 S14 复验点时，不受 S14 现有设卡、障碍和强闯窗口阻断。 */
+    private boolean isSafeZoneReturnMove(GameContext gameContext, LycheeTeamState state, String targetNodeId) {
+        LycheeRuleSet.SafetyRules safety = ruleSet(gameContext).getSafety();
+        return safety.getSafeZoneNodeIds().contains(state.getCurrentNodeId())
+                && Objects.equals(safety.getReverifyNodeId(), targetNodeId);
+    }
+
     /**
      * 执行主行动作 MOVE：
      * 校验目标、障碍、守卫阻挡并计算边上速度与进度。
@@ -487,9 +519,10 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             return false;
         }
         if (isSafeZoneMoveTargetForbidden(gameContext, state, targetNodeId)) {
-            addInvalidEvent(gameContext, roundEvents, round, state, "SAFE_ZONE_FORBIDDEN");
+            addActionRejectedEvent(roundEvents, round, state, "SAFE_ZONE_FORBIDDEN");
             return false;
         }
+        boolean safeZoneReturnMove = isSafeZoneReturnMove(gameContext, state, targetNodeId);
         GameStartMap map = getStartMap(gameContext);
         Optional<GameMapEdge> edgeOpt = findEdge(map, state.getCurrentNodeId(), targetNodeId);
         if (!edgeOpt.isPresent()) {
@@ -503,15 +536,14 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             addActionRejectedEvent(roundEvents, round, state, "VERIFY_REQUIRED");
             return false;
         }
-        if (targetNodeState != null && targetNodeState.isHasObstacle()
+        if (!safeZoneReturnMove && targetNodeState != null && targetNodeState.isHasObstacle()
                 && !Objects.equals(state.getForcedPassReadyNodeId(), targetNodeId)) {
-            addInvalidEvent(gameContext, roundEvents, round, state, "TARGET_NOT_REACHABLE");
+            addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_REACHABLE");
             return false;
         }
-        if (guardService.isBlockedByEnemyGuard(state, targetNodeState, roundEvents)
+        if (!safeZoneReturnMove && guardService.isBlockedByEnemyGuard(state, targetNodeState, roundEvents)
                 && !Objects.equals(state.getForcedPassReadyNodeId(), targetNodeId)) {
-            bountyService.recordGuardBlock(gameContext, targetNodeState, round, roundEvents);
-            addInvalidEvent(gameContext, roundEvents, round, state, "MOVE_BLOCKED_BY_GUARD");
+            addActionRejectedEvent(roundEvents, round, state, "MOVE_BLOCKED_BY_GUARD");
             return false;
         }
         if (!Objects.equals(state.getNextNodeId(), targetNodeId)) {
@@ -717,13 +749,13 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         String targetNodeId = action == null ? null : action.getTargetNodeId();
         String resourceType = action == null ? null : action.getResourceType();
         if (!Objects.equals(targetNodeId, state.getCurrentNodeId())) {
-            addInvalidEvent(gameContext, roundEvents, round, state, "NOT_AT_TARGET_NODE");
+            addActionRejectedEvent(roundEvents, round, state, "NOT_AT_TARGET_NODE");
             return;
         }
         LycheeNodeState nodeState = matchState(gameContext).getNodes().get(targetNodeId);
         if (nodeState == null || resourceType == null
                 || resourceType.trim().isEmpty()) {
-            addInvalidEvent(gameContext, roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
+            addActionRejectedEvent(roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
             return;
         }
         if (objectProcessLockService.rejectIfResourceObjectBusy(gameContext, state, targetNodeId, resourceType,
@@ -731,7 +763,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             return;
         }
         if (nodeState.getResourceStock().getOrDefault(resourceType, 0) <= 0) {
-            addInvalidEvent(gameContext, roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
+            addActionRejectedEvent(roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
             return;
         }
         state.setProcessResourceType(resourceType);
@@ -760,11 +792,15 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                              LycheeRoundEvents roundEvents) {
         String resourceType = action == null ? null : action.getResourceType();
         if (resourceType == null || state.getResources().getOrDefault(resourceType, 0) <= 0) {
-            addInvalidEvent(gameContext, roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
+            addActionRejectedEvent(roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
             return;
         }
         LycheeRuleSet.ResourceEffect effect = ruleSet(gameContext).getResourceEffects().get(resourceType);
         if (effect != null && "FRESHNESS_ADD".equals(effect.getEffectType())) {
+            if (state.getFreshness() <= 0.0D) {
+                addActionRejectedEvent(roundEvents, round, state, "RESOURCE_NOT_USABLE");
+                return;
+            }
             LycheeResourceService.decrementResource(state.getResources(), resourceType, 1);
             double before = state.getFreshness();
             state.setFreshness(Math.min(100.0D, state.getFreshness() + effect.getFreshnessAdd()));
@@ -796,7 +832,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         if (effect != null && "REVEAL_NODE".equals(effect.getEffectType())) {
             String targetNodeId = action == null ? null : action.getTargetNodeId();
             if (targetNodeId == null || !matchState(gameContext).getNodes().containsKey(targetNodeId)) {
-                addInvalidEvent(gameContext, roundEvents, round, state, "TARGET_NOT_FOUND");
+                addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_FOUND");
                 return;
             }
             LycheeResourceService.decrementResource(state.getResources(), resourceType, 1);
@@ -809,7 +845,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             return;
         }
         if (effect != null && "DOCK_MARKER".equals(effect.getEffectType())) {
-            addInvalidEvent(gameContext, roundEvents, round, state, "INVALID_ACTION_TYPE");
+            addActionRejectedEvent(roundEvents, round, state, "RESOURCE_NOT_USABLE");
             return;
         }
         if (effect != null && "NO_OP".equals(effect.getEffectType())) {
@@ -855,21 +891,21 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         }
         LycheeNodeState target = matchState(gameContext).getNodes().get(targetNodeId);
         if (target == null) {
-            addInvalidEvent(gameContext, roundEvents, round, state, "TARGET_NOT_FOUND");
+            addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_FOUND");
             return;
         }
         if (!Objects.equals(state.getCurrentNodeId(), targetNodeId)
                 && !findEdge(getStartMap(gameContext), state.getCurrentNodeId(), targetNodeId).isPresent()) {
-            addInvalidEvent(gameContext, roundEvents, round, state, "TARGET_NOT_REACHABLE");
+            addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_REACHABLE");
             return;
         }
         if (!target.isHasObstacle()) {
-            addInvalidEvent(gameContext, roundEvents, round, state, "OBSTACLE_NOT_FOUND");
+            addActionRejectedEvent(roundEvents, round, state, "OBSTACLE_NOT_FOUND");
             return;
         }
         int cost = Math.max(0, ruleSet(gameContext).getObstacles().getMainClearGoodFruitCost());
         if (state.getGoodFruit() < cost) {
-            addInvalidEvent(gameContext, roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
+            addActionRejectedEvent(roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
             return;
         }
         // 成本先冻结，读条完成再真正扣除；若鲜度清算吃掉冻结成本，会触发 COST_BANKRUPT。
@@ -885,21 +921,21 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                              LycheeRoundEvents roundEvents) {
         String targetNodeId = processTargetNodeId(gameContext, state, action);
         if (targetNodeId == null) {
-            addInvalidEvent(gameContext, roundEvents, round, state, "NOT_AT_TARGET_NODE");
+            addActionRejectedEvent(roundEvents, round, state, "NOT_AT_TARGET_NODE");
             return;
         }
         LycheeNodeState nodeState = matchState(gameContext).getNodes().get(targetNodeId);
         if (nodeState == null) {
-            addInvalidEvent(gameContext, roundEvents, round, state, "TARGET_NOT_FOUND");
+            addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_FOUND");
             return;
         }
         String processType = nodeState.getProcessType();
         if (processType == null || processType.trim().isEmpty()) {
-            addInvalidEvent(gameContext, roundEvents, round, state, "PROCESS_NOT_AVAILABLE");
+            addActionRejectedEvent(roundEvents, round, state, "PROCESS_NOT_AVAILABLE");
             return;
         }
         if (action != null && action.getAction() == ActionType.dock && !"BOARD".equals(processType)) {
-            addInvalidEvent(gameContext, roundEvents, round, state, "PROCESS_NOT_AVAILABLE");
+            addActionRejectedEvent(roundEvents, round, state, "PROCESS_NOT_AVAILABLE");
             return;
         }
         // 宫门验核有已验核状态和急令减时，必须走 VERIFY_GATE 专用动作。
@@ -953,11 +989,11 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             return;
         }
         if (tactic.getMoveMultiplier() < 1.0D && weatherFreshnessService.hasHorseBuff(state)) {
-            addInvalidEvent(gameContext, roundEvents, round, state, "HORSE_BUFF_CONFLICT");
+            addActionRejectedEvent(roundEvents, round, state, "HORSE_BUFF_CONFLICT");
             return;
         }
         if (state.getGoodFruit() < tactic.getGoodFruitCost()) {
-            addInvalidEvent(gameContext, roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
+            addActionRejectedEvent(roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
             return;
         }
         state.setGoodFruit(state.getGoodFruit() - tactic.getGoodFruitCost());
@@ -1044,7 +1080,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             state.setBadFruit(state.getBadFruit() - badFruitFallbackCost);
             return "BAD_FRUIT";
         }
-        addInvalidEvent(gameContext, roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
+        addActionRejectedEvent(roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
         return null;
     }
 
@@ -1065,13 +1101,17 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             if (squadActions.isEmpty()) {
                 continue;
             }
+            if ("RESTING".equals(state.getCurrentProcessType()) && state.getProcessRemainingRound() > 0) {
+                addActionRejectedEvent(roundEvents, round, state, "RESTING_ACTION_FORBIDDEN");
+                continue;
+            }
             if (squadActions.size() > ruleSet(gameContext).getSquad().getMaxActionsPerRound()) {
                 addInvalidEvent(gameContext, roundEvents, round, state, "INVALID_ACTION_CONFLICT");
                 continue;
             }
             RoleAction action = squadActions.get(0);
             if (isSafeZoneForbidden(gameContext, state, action.getAction())) {
-                addInvalidEvent(gameContext, roundEvents, round, state, "SAFE_ZONE_FORBIDDEN");
+                addActionRejectedEvent(roundEvents, round, state, "SAFE_ZONE_FORBIDDEN");
                 continue;
             }
             // 小分队只在 RUSH 真正触发后禁用；minRound 只是进入触发检测的门槛。
@@ -1087,11 +1127,11 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             }
             LycheeNodeState target = matchState(gameContext).getNodes().get(action.getTargetNodeId());
             if (target == null) {
-                addInvalidEvent(gameContext, roundEvents, round, state, "TARGET_NOT_FOUND");
+                addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_FOUND");
                 continue;
             }
             if (state.getSquadAvailable() < tactic.getManpowerCost()) {
-                addInvalidEvent(gameContext, roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
+                addActionRejectedEvent(roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
                 continue;
             }
             LycheeSquadOrder order = new LycheeSquadOrder();
@@ -1457,6 +1497,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         state.setCurrentProcessType(null);
         state.setProcessTargetNodeId(null);
         state.setProcessTotalRound(0);
+        state.setProcessStartedRound(0);
         state.setProcessResourceType(null);
         state.setProcessTaskId(null);
         state.setProcessDefense(0);
@@ -1484,7 +1525,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         String resourceType = state.getProcessResourceType();
         if (nodeState == null || resourceType == null
                 || nodeState.getResourceStock().getOrDefault(resourceType, 0) <= 0) {
-            addInvalidEvent(gameContext, roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
+            addActionRejectedEvent(roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
             state.setState("IDLE");
             clearAppliedScoutMarker(state);
             return;
@@ -1504,13 +1545,13 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                                        LycheeRoundEvents roundEvents) {
         LycheeNodeState nodeState = matchState(gameContext).getNodes().get(state.getProcessTargetNodeId());
         if (nodeState == null) {
-            addInvalidEvent(gameContext, roundEvents, round, state, "TARGET_NOT_FOUND");
+            addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_FOUND");
             state.setState("IDLE");
             clearAppliedScoutMarker(state);
             return;
         }
         if (!nodeState.isHasObstacle()) {
-            addInvalidEvent(gameContext, roundEvents, round, state, "OBSTACLE_NOT_FOUND");
+            addActionRejectedEvent(roundEvents, round, state, "OBSTACLE_NOT_FOUND");
             state.setState("IDLE");
             clearAppliedScoutMarker(state);
             return;
@@ -1552,11 +1593,11 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             return;
         }
         if (state.getGoodFruit() <= 0) {
-            addActionRejectedEvent(roundEvents, round, state, "DELIVER_NO_GOOD_FRUIT");
+            addActionRejectedEvent(roundEvents, round, state, "DELIVER_REQUIREMENT_NOT_MET");
             return;
         }
         if (state.getFreshness() <= 0.0D) {
-            addActionRejectedEvent(roundEvents, round, state, "DELIVER_NO_FRESHNESS");
+            addActionRejectedEvent(roundEvents, round, state, "DELIVER_REQUIREMENT_NOT_MET");
             return;
         }
         state.setDelivered(true);
@@ -1577,8 +1618,16 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
     private boolean isContesting(GameContext gameContext, LycheeTeamState state) {
         return matchState(gameContext).getActiveContests().stream()
                 .filter(contest -> !contest.isResolved())
-                .anyMatch(contest -> contest.getRedPlayerId() == state.getPlayerId()
-                        || contest.getBluePlayerId() == state.getPlayerId());
+                .anyMatch(contest -> isActiveMainContestForPlayer(contest, state.getPlayerId()));
+    }
+
+    /** PASS 守方是旁路参与者，不打断主车队状态；其他窗口仍会占用主流程。 */
+    private boolean isActiveMainContestForPlayer(LycheeContestState contest, int playerId) {
+        boolean participant = contest.getRedPlayerId() == playerId || contest.getBluePlayerId() == playerId;
+        if (!participant) {
+            return false;
+        }
+        return !"PASS".equals(contest.getContestType()) || contest.getInitiatorPlayerId() == playerId;
     }
 
     /**
@@ -1611,6 +1660,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         state.setProcessTargetNodeId(targetNodeId);
         state.setProcessTotalRound(safeTotalRound);
         state.setProcessRemainingRound(safeTotalRound);
+        state.setProcessStartedRound(round);
         advanceProcess(gameContext, state, round, roundEvents);
     }
 
@@ -1618,11 +1668,18 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
      * 仅将读条参数写入状态，不立即执行进度扣减。
      */
     void queueProcess(LycheeTeamState state, String processType, String targetNodeId, int totalRound) {
+        queueProcess(state, processType, targetNodeId, totalRound, 0);
+    }
+
+    /** 将读条写入状态，并记录读条来源回合。 */
+    void queueProcess(LycheeTeamState state, String processType, String targetNodeId, int totalRound,
+                      int startedRound) {
         int safeTotalRound = Math.max(1, totalRound);
         state.setCurrentProcessType(processType);
         state.setProcessTargetNodeId(targetNodeId);
         state.setProcessTotalRound(safeTotalRound);
         state.setProcessRemainingRound(safeTotalRound);
+        state.setProcessStartedRound(startedRound);
         state.setState(processStateName(processType));
     }
 

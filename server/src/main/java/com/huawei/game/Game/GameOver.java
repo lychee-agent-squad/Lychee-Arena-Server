@@ -26,7 +26,7 @@ public class GameOver {
     private String overReason = "TIME_LIMIT";
 
     /** 获胜玩家 ID。 */
-    private int winnerPlayerId;
+    private Integer winnerPlayerId;
 
     /** 玩家列表。 */
     private List<GameOverPlayer> players = new ArrayList<>();

@@ -132,6 +132,9 @@ public class LycheeTeamState {
     /** 处理总回合。 */
     private int processTotalRound;
 
+    /** 当前读条启动回合，用于下发 currentProcess.startedRound。 */
+    private int processStartedRound;
+
     /** 处理中的资源类型。 */
     private String processResourceType;
 

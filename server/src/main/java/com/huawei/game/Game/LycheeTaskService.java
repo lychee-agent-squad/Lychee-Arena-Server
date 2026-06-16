@@ -132,37 +132,37 @@ class LycheeTaskService {
         String taskId = action == null ? null : action.getTaskId();
         LycheeTaskState task = findTask(gameContext, taskId).orElse(null);
         if (task == null) {
-            keeper.addInvalidEvent(gameContext, roundEvents, round, state, "TASK_NOT_FOUND");
+            keeper.addActionRejectedEvent(roundEvents, round, state, "TASK_NOT_FOUND");
             return;
         }
         if (isTaskProtectedForOther(task, state)) {
-            keeper.addInvalidEvent(gameContext, roundEvents, round, state, "TASK_PROTECTED");
+            keeper.addActionRejectedEvent(roundEvents, round, state, "TASK_PROTECTED");
             return;
         }
         if (keeper.rejectIfTaskObjectBusy(gameContext, state, task.getTaskId(), round, roundEvents)) {
             return;
         }
         if (!task.isActive() || task.isCompleted()) {
-            keeper.addInvalidEvent(gameContext, roundEvents, round, state, "TASK_NOT_FOUND");
+            keeper.addActionRejectedEvent(roundEvents, round, state, "TASK_NOT_FOUND");
             return;
         }
         if (task.getExpireRound() > 0 && round > task.getExpireRound()) {
             task.setActive(false);
-            keeper.addInvalidEvent(gameContext, roundEvents, round, state, "TASK_EXPIRED");
+            keeper.addActionRejectedEvent(roundEvents, round, state, "TASK_EXPIRED");
             return;
         }
-        if (!Objects.equals(state.getCurrentNodeId(), task.getNodeId())) {
-            keeper.addInvalidEvent(gameContext, roundEvents, round, state, "NOT_AT_TARGET_NODE");
+        if (!canReachTaskStartNode(gameContext, state, task)) {
+            keeper.addActionRejectedEvent(roundEvents, round, state, "NOT_AT_TARGET_NODE");
             return;
         }
         // 任务附加门槛统一配置在模板中，避免散落在动作分支里。
         LycheeRuleSet.TaskTemplateRule template = taskTemplateRule(gameContext, task).orElse(null);
         if (!canStartTask(gameContext, state, task, template)) {
-            keeper.addInvalidEvent(gameContext, roundEvents, round, state, "TASK_REQUIREMENT_NOT_MET");
+            keeper.addActionRejectedEvent(roundEvents, round, state, "TASK_REQUIREMENT_NOT_MET");
             return;
         }
         if (!consumeTaskStartCost(state, template)) {
-            keeper.addInvalidEvent(gameContext, roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
+            keeper.addActionRejectedEvent(roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
             return;
         }
         state.setProcessTaskId(task.getTaskId());
@@ -241,7 +241,7 @@ class LycheeTaskService {
         if (task.getExpireRound() > 0 && round > task.getExpireRound()) {
             return Optional.empty();
         }
-        if (!Objects.equals(state.getCurrentNodeId(), task.getNodeId())) {
+        if (!canReachTaskStartNode(gameContext, state, task)) {
             return Optional.empty();
         }
         LycheeRuleSet.TaskTemplateRule template = taskTemplateRule(gameContext, task).orElse(null);
@@ -251,18 +251,28 @@ class LycheeTaskService {
         return Optional.of(task);
     }
 
+    /** 清障类任务允许主车在目标节点或相邻节点启动，其他任务仍要求站在目标节点。 */
+    private boolean canReachTaskStartNode(GameContext gameContext, LycheeTeamState state, LycheeTaskState task) {
+        if (Objects.equals(state.getCurrentNodeId(), task.getNodeId())) {
+            return true;
+        }
+        return "CLEAR_OBSTACLE".equals(task.getProcessType())
+                && LycheeGameRoleKeeper.findEdge(LycheeGameRoleKeeper.getStartMap(gameContext),
+                state.getCurrentNodeId(), task.getNodeId()).isPresent();
+    }
+
     // 主/竞逐读条完成后，按任务模板收尾，处理清障类副作用并结算任务完成。
     void completeClaimTask(GameContext gameContext, LycheeTeamState state, int round,
                            LycheeRoundEvents roundEvents) {
         LycheeTaskState task = findTask(gameContext, state.getProcessTaskId()).orElse(null);
         if (task == null || !task.isActive() || task.isCompleted()) {
-            keeper.addInvalidEvent(gameContext, roundEvents, round, state, "TASK_NOT_FOUND");
+            keeper.addActionRejectedEvent(roundEvents, round, state, "TASK_NOT_FOUND");
             state.setState("IDLE");
             keeper.clearAppliedScoutMarker(state);
             return;
         }
         if (isTaskProtectedForOther(task, state)) {
-            keeper.addInvalidEvent(gameContext, roundEvents, round, state, "TASK_PROTECTED");
+            keeper.addActionRejectedEvent(roundEvents, round, state, "TASK_PROTECTED");
             state.setState("IDLE");
             keeper.clearAppliedScoutMarker(state);
             return;

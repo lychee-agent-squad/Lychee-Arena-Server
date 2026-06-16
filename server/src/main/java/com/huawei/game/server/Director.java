@@ -240,6 +240,7 @@ public class Director {
                 .collect(Collectors.toMap(GamePlayerMetadata::getPlayerId, gp -> gp)));
 
         roleKeepers.forEach(roleKeeper -> roleKeeper.init(gameContext));
+        fillStartStaticConfig(gameStart);
         replayStart(gameStart);
         GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
         log.info("match start prepared, matchId={}, redPlayerId={}, bluePlayerId={}, replay={}, debugReplay={}, data={}",
@@ -282,6 +283,15 @@ public class Director {
     }
 
     /** 结算回放地图ID。 */
+    /** 补齐 start 中客户端可提前使用的静态规则数据。 */
+    private void fillStartStaticConfig(GameStart gameStart) {
+        LycheeRuleSet ruleSet = LycheeGameRoleKeeper.ruleSet(gameContext);
+        gameStart.getResources().clear();
+        gameStart.getResources().addAll(ruleSet.getResources());
+        gameStart.getTaskTemplates().clear();
+        gameStart.getTaskTemplates().addAll(ruleSet.getTasks().getTemplates());
+    }
+
     private Object resolveReplayMapId(GameConfig gameConfig, GameStartMap map) {
         if (map != null && map.getMapId() != null && !map.getMapId().trim().isEmpty()) {
             return map.getMapId();
@@ -311,6 +321,15 @@ public class Director {
     public synchronized void playerReady(GameReady gameReady, Consumer<String> inquireMessageConsumer) {
         int playerId = gameReady.getPlayerId();
         log.info("player ready received, playerId={}", playerId);
+        String validationError = validateReadyPackage(gameReady);
+        if (validationError != null) {
+            log.warn("ready rejected, matchId={}, playerId={}, round={}, errorCode={}",
+                    gameContext.getRequiredBean(GameConfig.class).getMatchId(), playerId,
+                    gameReady.getRound(), validationError);
+            sendToPlayer(playerId, inquireMessageConsumer, new GameErrorMessage(readyError(gameReady, validationError)),
+                    gameReady.getRound());
+            return;
+        }
         gameContext.getBean(GamePlayerMetadata.class, playerId).ifPresent(metadata -> metadata.setOnline(true));
         gameContext.getBean(LycheeTeamState.class, playerId).ifPresent(state -> state.setOnline(true));
         gameMessageConsumers.putIfAbsent(playerId, inquireMessageConsumer);
@@ -372,8 +391,8 @@ public class Director {
     /** 校验客户端 action 包头。 */
     private String validateActionPackage(GameActions gameActions, GameRoundManager roundManager) {
         GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
-        if (gameActions.getMatchId() != null && !gameActions.getMatchId().trim().isEmpty()
-                && !Objects.equals(gameActions.getMatchId(), gameConfig.getMatchId())) {
+        if (gameActions.getMatchId() == null || gameActions.getMatchId().trim().isEmpty()
+                || !Objects.equals(gameActions.getMatchId(), gameConfig.getMatchId())) {
             return "MATCH_ID_MISMATCH";
         }
         if (gameActions.getRound() != roundManager.getRound()) {
@@ -397,9 +416,6 @@ public class Director {
     private void clearGameActions(GameActions gameActions) {
         if (gameActions.getActions() == null) {
             gameActions.setActions(new ArrayList<>());
-        }
-        if (gameActions.getActions().isEmpty()) {
-            gameActions.getActions().add(RoleAction.builder().action(ActionType.WAIT).build());
         }
     }
 
@@ -539,6 +555,27 @@ public class Director {
         });
     }
 
+    /** 校验 ready 包头，确保客户端确认的是当前比赛。 */
+    private String validateReadyPackage(GameReady gameReady) {
+        GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
+        if (gameReady.getMatchId() == null || gameReady.getMatchId().trim().isEmpty()
+                || !Objects.equals(gameReady.getMatchId(), gameConfig.getMatchId())) {
+            return "MATCH_ID_MISMATCH";
+        }
+        if (gameReady.getRound() != 1) {
+            return "ACTION_TOO_LATE";
+        }
+        return null;
+    }
+
+    /** 构造 ready 包错误响应。 */
+    private GameError readyError(GameReady gameReady, String errorCode) {
+        GameError error = GameError.of(errorCode, "READY_REJECTED");
+        error.setRound(gameReady.getRound());
+        error.setPlayerId(gameReady.getPlayerId());
+        return error;
+    }
+
     /** 判断本回合是否已有队伍进入退赛状态。 */
     private boolean hasRetiredTeam() {
         return gameContext.getBeansOfType(LycheeTeamState.class)
@@ -652,7 +689,7 @@ public class Director {
         if (retiredCount > 0 && retiredCount == gameOver.getPlayers().size()) {
             gameOver.setResultType("INVALID");
             gameOver.setOverReason("BOTH_RETIRED");
-            gameOver.setWinnerPlayerId(0);
+            gameOver.setWinnerPlayerId(null);
             return;
         }
         if (retiredCount == 1) {
@@ -677,7 +714,7 @@ public class Director {
         if (topCount > 1) {
             gameOver.setResultType("DRAW");
             gameOver.setOverReason("SCORE_TIE");
-            gameOver.setWinnerPlayerId(0);
+            gameOver.setWinnerPlayerId(null);
             return;
         }
         gameOver.setResultType("NORMAL");
@@ -927,7 +964,7 @@ public class Director {
             return Collections.emptyList();
         }
 
-        Map<Integer, String> rejectedErrors = gameContext.getBean(LycheeRoundEvents.class)
+        Map<Integer, LycheeReplayEvent> rejectedEvents = gameContext.getBean(LycheeRoundEvents.class)
                 .map(LycheeRoundEvents::getEvents)
                 .orElse(Collections.emptyList())
                 .stream()
@@ -938,29 +975,31 @@ public class Director {
                 .filter(event -> event.getPayload().get("playerId") instanceof Number)
                 .collect(Collectors.toMap(
                         event -> ((Number) event.getPayload().get("playerId")).intValue(),
-                        event -> Objects.toString(event.getPayload().get("errorCode"), "ACTION_REJECTED"),
+                        event -> event,
                         (left, right) -> left,
                         LinkedHashMap::new));
 
         return actionsByPlayer.values()
                 .stream()
                 .sorted(Comparator.comparingInt(GameActions::getPlayerId))
-                .map(actions -> toActionResult(settledRound, actions, rejectedErrors.get(actions.getPlayerId())))
+                .map(actions -> toActionResult(settledRound, actions, rejectedEvents.get(actions.getPlayerId())))
                 .collect(Collectors.toList());
     }
 
     /** 转换动作结果。 */
-    private ActionResult toActionResult(int round, GameActions actions, String errorCode) {
+    private ActionResult toActionResult(int round, GameActions actions, LycheeReplayEvent rejectedEvent) {
         ActionResult result = new ActionResult();
         result.setRound(round);
         result.setPlayerId(actions.getPlayerId());
         result.setAction(firstActionName(actions));
-        result.setAccepted(errorCode == null);
-        if (errorCode == null) {
+        result.setAccepted(rejectedEvent == null || "ACTION_REJECTED".equals(rejectedEvent.getType()));
+        if (rejectedEvent == null) {
             result.setResult("ACCEPTED");
         } else {
-            result.setErrorCode(errorCode);
-            result.setMessage("ACTION_REJECTED");
+            result.setResult(rejectedEvent.getType());
+            result.setErrorCode(Objects.toString(rejectedEvent.getPayload().get("errorCode"),
+                    rejectedEvent.getType()));
+            result.setMessage(rejectedEvent.getType());
         }
         return result;
     }
@@ -1035,9 +1074,15 @@ public class Director {
             return null;
         }
         ProcessInquire process = new ProcessInquire();
+        process.setAction(state.getCurrentProcessType());
         process.setType(state.getCurrentProcessType());
+        process.setObjectKey(processObjectKey(state));
         process.setTargetNodeId(state.getProcessTargetNodeId());
+        process.setTaskId(state.getProcessTaskId());
+        process.setResourceType(state.getProcessResourceType());
+        process.setStartedRound(state.getProcessStartedRound());
         process.setRemainingRound(state.getProcessRemainingRound());
+        process.setRemainRound(state.getProcessRemainingRound());
         process.setTotalRound(state.getProcessTotalRound());
         if (state.getProcessTotalRound() <= 0) {
             process.setProgress(0.0D);
@@ -1045,6 +1090,33 @@ public class Director {
             process.setProgress(1.0D - state.getProcessRemainingRound() / (double) state.getProcessTotalRound());
         }
         return process;
+    }
+
+    /** 根据当前读条生成协议层公共对象 key。 */
+    private String processObjectKey(LycheeTeamState state) {
+        String processType = state.getCurrentProcessType();
+        if ("CLAIM_TASK".equals(processType)) {
+            return "TASK:" + state.getProcessTaskId();
+        }
+        if ("CLAIM_RESOURCE".equals(processType)) {
+            return "RESOURCE:" + state.getProcessTargetNodeId() + ":" + state.getProcessResourceType();
+        }
+        if ("VERIFY_GATE".equals(processType)) {
+            return "GATE:" + state.getProcessTargetNodeId();
+        }
+        if ("CLEAR_OBSTACLE".equals(processType)) {
+            return "OBSTACLE:" + state.getProcessTargetNodeId();
+        }
+        if ("FORCED_PASS".equals(processType)) {
+            return "PASS:" + state.getProcessTargetNodeId();
+        }
+        if ("SET_GUARD".equals(processType) || "BREAK_GUARD".equals(processType)) {
+            return "GUARD:" + state.getProcessTargetNodeId();
+        }
+        if (state.getProcessTargetNodeId() == null) {
+            return null;
+        }
+        return "PROCESS:" + state.getProcessTargetNodeId() + ":" + processType;
     }
 
     /** 创建本局开局数据。 */

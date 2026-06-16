@@ -16,4 +16,10 @@ import lombok.ToString;
 public class GameReady {
     /** 玩家 ID。 */
     private int playerId;
+
+    /** 本局比赛唯一标识，必须与 start.matchId 一致。 */
+    private String matchId;
+
+    /** ready 所确认的开局回合，当前固定为 1。 */
+    private int round;
 }

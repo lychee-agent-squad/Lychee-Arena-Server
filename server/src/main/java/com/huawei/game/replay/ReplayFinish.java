@@ -28,7 +28,7 @@ public class ReplayFinish {
 
     private String overReason = "TIME_LIMIT";
 
-    private int winnerPlayerId;
+    private Integer winnerPlayerId;
 
     /** 玩家列表。 */
     private List<GameOverPlayer> players = new ArrayList<>();

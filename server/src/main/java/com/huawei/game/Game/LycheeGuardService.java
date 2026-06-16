@@ -54,14 +54,14 @@ class LycheeGuardService {
                   LycheeRoundEvents roundEvents) {
         String targetNodeId = action == null ? null : action.getTargetNodeId();
         if (!Objects.equals(targetNodeId, state.getCurrentNodeId())) {
-            keeper.addInvalidEvent(gameContext, roundEvents, round, state, "NOT_AT_TARGET_NODE");
+            keeper.addActionRejectedEvent(roundEvents, round, state, "NOT_AT_TARGET_NODE");
             return;
         }
         int extra = Math.max(0, Math.min(2, action.getExtraGoodFruit()));
         LycheeRuleSet.GuardRules guardRules = LycheeGameRoleKeeper.ruleSet(gameContext).getGuard();
         int cost = guardRules.getBaseGoodFruitCost() + extra;
         if (state.getGoodFruit() < cost) {
-            keeper.addInvalidEvent(gameContext, roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
+            keeper.addActionRejectedEvent(roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
             return;
         }
         int maxDefense = maxGuardDefense(gameContext, targetNodeId);
@@ -98,7 +98,7 @@ class LycheeGuardService {
         int goodFruit = Math.max(0, Math.min(2, action.getGoodFruit()));
         int badFruit = Math.max(0, Math.min(2, action.getBadFruit()));
         if (state.getGoodFruit() < goodFruit || state.getBadFruit() < badFruit) {
-            keeper.addInvalidEvent(gameContext, roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
+            keeper.addActionRejectedEvent(roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
             return;
         }
         state.setGoodFruit(state.getGoodFruit() - goodFruit);
@@ -134,22 +134,22 @@ class LycheeGuardService {
                     LycheeRoundEvents roundEvents) {
         String targetNodeId = action == null ? null : action.getTargetNodeId();
         if (isForcedPassRepeat(state, targetNodeId)) {
-            keeper.addInvalidEvent(gameContext, roundEvents, round, state, "FORCED_PASS_REPEAT");
+            keeper.addActionRejectedEvent(roundEvents, round, state, "FORCED_PASS_REPEAT");
             return;
         }
         LycheeNodeState nodeState = LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(targetNodeId);
         if (nodeState == null) {
-            keeper.addInvalidEvent(gameContext, roundEvents, round, state, "TARGET_NOT_FOUND");
+            keeper.addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_FOUND");
             return;
         }
         boolean blockedByGuard = isBlockedByEnemyGuard(state, nodeState, roundEvents);
         boolean blockedByObstacle = !blockedByGuard && nodeState.isHasObstacle();
         if (blockedByObstacle && !canReachObstacleTarget(gameContext, state, targetNodeId)) {
-            keeper.addInvalidEvent(gameContext, roundEvents, round, state, "TARGET_NOT_REACHABLE");
+            keeper.addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_REACHABLE");
             return;
         }
         if (!blockedByGuard && !blockedByObstacle) {
-            keeper.addInvalidEvent(gameContext, roundEvents, round, state, "TARGET_NOT_FOUND");
+            keeper.addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_FOUND");
             return;
         }
         int tax = forcedPassTax(gameContext, nodeState, blockedByObstacle);
@@ -198,11 +198,12 @@ class LycheeGuardService {
         boolean targetMatches = targetNodeId == null || targetNodeId.trim().isEmpty()
                 || Objects.equals(targetNodeId, state.getCurrentNodeId());
         if (node == null || !isGateNode(node) || !targetMatches) {
-            keeper.addInvalidEvent(gameContext, roundEvents, round, state, "NOT_AT_TARGET_NODE");
+            keeper.addActionRejectedEvent(roundEvents, round, state, "NOT_AT_TARGET_NODE");
             return;
         }
         if (state.isVerified()) {
             state.setState("IDLE");
+            keeper.addActionRejectedEvent(roundEvents, round, state, "ALREADY_VERIFIED");
             addEvent(roundEvents, round, "VERIFY_GATE_ALREADY_DONE")
                     .put("playerId", state.getPlayerId())
                     .put("nodeId", state.getCurrentNodeId());
@@ -243,7 +244,7 @@ class LycheeGuardService {
         LycheeNodeState nodeState = LycheeGameRoleKeeper.matchState(gameContext).getNodes()
                 .get(state.getProcessTargetNodeId());
         if (nodeState == null) {
-            keeper.addInvalidEvent(gameContext, roundEvents, round, state, "TARGET_NOT_FOUND");
+            keeper.addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_FOUND");
             state.setState("IDLE");
             return;
         }

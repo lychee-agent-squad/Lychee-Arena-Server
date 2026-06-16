@@ -159,6 +159,7 @@ class DirectorInquireProjectionTest {
         state.setCamp(CampType.RED);
         state.setCurrentNodeId("S14");
         state.setCurrentProcessType("VERIFY_GATE");
+        state.setProcessStartedRound(5);
         state.setProcessTargetNodeId("S14");
         state.setProcessRemainingRound(3);
         state.setProcessTotalRound(6);
@@ -197,6 +198,11 @@ class DirectorInquireProjectionTest {
 
         PlayerInquire player = inquire.getPlayers().get(0);
         assertThat(player.getCurrentProcess().getType()).isEqualTo("VERIFY_GATE");
+        assertThat(player.getCurrentProcess().getAction()).isEqualTo("VERIFY_GATE");
+        assertThat(player.getCurrentProcess().getObjectKey()).isEqualTo("GATE:S14");
+        assertThat(player.getCurrentProcess().getTargetNodeId()).isEqualTo("S14");
+        assertThat(player.getCurrentProcess().getStartedRound()).isEqualTo(5);
+        assertThat(player.getCurrentProcess().getRemainRound()).isEqualTo(3);
         assertThat(player.getCurrentProcess().getRemainingRound()).isEqualTo(3);
         assertThat(player.getFrozenGoodFruit()).isEqualTo(5);
         assertThat(player.getSquadAvailable()).isEqualTo(8);
@@ -305,8 +311,9 @@ class DirectorInquireProjectionTest {
         GameInquire inquire = (GameInquire) inquireMethod.invoke(director, 2);
 
         assertThat(inquire.getActionResults()).hasSize(1);
-        assertThat(inquire.getActionResults().get(0).isAccepted()).isFalse();
+        assertThat(inquire.getActionResults().get(0).isAccepted()).isTrue();
         assertThat(inquire.getActionResults().get(0).getAction()).isEqualTo("MOVE");
+        assertThat(inquire.getActionResults().get(0).getResult()).isEqualTo("ACTION_REJECTED");
         assertThat(inquire.getActionResults().get(0).getErrorCode()).isEqualTo("VERIFY_REQUIRED");
     }
 
@@ -952,7 +959,7 @@ class DirectorInquireProjectionTest {
 
         assertThat(message.getMsg_data().getResultType()).isEqualTo("DRAW");
         assertThat(message.getMsg_data().getOverReason()).isEqualTo("SCORE_TIE");
-        assertThat(message.getMsg_data().getWinnerPlayerId()).isZero();
+        assertThat(message.getMsg_data().getWinnerPlayerId()).isNull();
     }
 
     @Test

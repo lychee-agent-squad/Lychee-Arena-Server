@@ -2,6 +2,8 @@ package com.huawei.game.Game;
 
 import com.huawei.game.config.LycheeRuleSet;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -15,16 +17,34 @@ class LycheeBountyService {
      *
      * 优先判断满防御驻守，其次是同队持续占领。
      */
+    Map<String, Integer> preWeatherGuardDefenseSnapshot(GameContext gameContext) {
+        Map<String, Integer> snapshot = new LinkedHashMap<>();
+        for (LycheeNodeState nodeState : LycheeGameRoleKeeper.matchState(gameContext).getNodes().values()) {
+            LycheeGuardState guard = nodeState.getGuard();
+            if (guard != null && guard.isActive()) {
+                snapshot.put(nodeState.getNodeId(), guard.getDefense());
+            }
+        }
+        return snapshot;
+    }
+
     void triggerGuardHoldBounties(GameContext gameContext, int round, LycheeRoundEvents roundEvents) {
+        triggerGuardHoldBounties(gameContext, round, roundEvents, preWeatherGuardDefenseSnapshot(gameContext));
+    }
+
+    void triggerGuardHoldBounties(GameContext gameContext, int round, LycheeRoundEvents roundEvents,
+                                  Map<String, Integer> preWeatherGuardDefense) {
         LycheeRuleSet.BountyRules bountyRules = LycheeGameRoleKeeper.ruleSet(gameContext).getBounty();
         for (LycheeNodeState nodeState : LycheeGameRoleKeeper.matchState(gameContext).getNodes().values()) {
             LycheeGuardState guard = nodeState.getGuard();
             if (guard == null || !guard.isActive()) {
                 continue;
             }
+            int preDefense = preWeatherGuardDefense == null ? guard.getDefense()
+                    : preWeatherGuardDefense.getOrDefault(nodeState.getNodeId(), guard.getDefense());
             int elapsed = round - guard.getCompleteRound();
             if (bountyRules.getFullDefenseHoldRound() > 0
-                    && guard.getDefense() >= guard.getMaxDefense()
+                    && preDefense >= guard.getMaxDefense()
                     && elapsed >= bountyRules.getFullDefenseHoldRound()) {
                 createBounty(gameContext, nodeState, "FULL_DEFENSE_HOLD", round, roundEvents);
             } else if (bountyRules.getSameOwnerHoldRound() > 0

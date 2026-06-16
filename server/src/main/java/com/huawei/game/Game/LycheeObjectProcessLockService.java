@@ -39,7 +39,7 @@ class LycheeObjectProcessLockService {
                 .getObjectProcessLocks();
         locks.clear();
         for (LycheeTeamState state : LycheeGameRoleKeeper.getTeamStates(gameContext)) {
-            activeLock(state).ifPresent(lock -> locks.put(lock.getObjectKey(), lock));
+            activeLock(gameContext, state).ifPresent(lock -> locks.put(lock.getObjectKey(), lock));
         }
     }
 
@@ -168,7 +168,8 @@ class LycheeObjectProcessLockService {
     /** 构造皇榜任务读条锁候选。 */
     private LycheeObjectProcessLock taskClaimLock(LycheeTeamState state, LycheeTaskState task) {
         LycheeObjectProcessLock lock = new LycheeObjectProcessLock();
-        lock.setObjectKey(taskObjectKey(task.getTaskId()));
+        lock.setObjectKey("CLEAR_OBSTACLE".equals(task.getProcessType())
+                ? nodeObjectKey("OBSTACLE", task.getNodeId()) : taskObjectKey(task.getTaskId()));
         lock.setOwnerPlayerId(state.getPlayerId());
         lock.setOwnerProcessType("CLAIM_TASK");
         lock.setTargetNodeId(task.getNodeId());
@@ -328,7 +329,7 @@ class LycheeObjectProcessLockService {
         return LycheeGameRoleKeeper.getTeamStates(gameContext)
                 .stream()
                 .filter(other -> other.getPlayerId() != state.getPlayerId())
-                .map(this::activeLock)
+                .map(other -> activeLock(gameContext, other))
                 .filter(Optional::isPresent)
                 .map(Optional::get)
                 .filter(lock -> Objects.equals(lock.getObjectKey(), objectKey))
@@ -338,13 +339,15 @@ class LycheeObjectProcessLockService {
     /**
      * 从队伍当前读条状态投影出公共对象锁；非公共对象读条不生成锁。
      */
-    private Optional<LycheeObjectProcessLock> activeLock(LycheeTeamState state) {
+    private Optional<LycheeObjectProcessLock> activeLock(GameContext gameContext, LycheeTeamState state) {
         if (state == null || state.getProcessRemainingRound() <= 0) {
             return Optional.empty();
         }
         String objectKey;
         if ("CLAIM_TASK".equals(state.getCurrentProcessType())) {
-            objectKey = taskObjectKey(state.getProcessTaskId());
+            LycheeTaskState task = taskService.findTask(gameContext, state.getProcessTaskId()).orElse(null);
+            objectKey = task != null && "CLEAR_OBSTACLE".equals(task.getProcessType())
+                    ? nodeObjectKey("OBSTACLE", task.getNodeId()) : taskObjectKey(state.getProcessTaskId());
         } else if ("CLAIM_RESOURCE".equals(state.getCurrentProcessType())) {
             objectKey = resourceObjectKey(state.getProcessTargetNodeId(), state.getProcessResourceType());
         } else if ("VERIFY_GATE".equals(state.getCurrentProcessType())) {
