@@ -1171,6 +1171,22 @@ class LycheePhase3RuleTest {
     }
 
     @Test
+    void rushGateRangeUsesRouteDistanceInsteadOfNodeCoordinateDistance() {
+        GameContext context = createContext(defaultConfig(), nearCoordinateLongRouteGateMap());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getRush().getTrigger().setMinRound(10);
+        ruleSet.getRush().getTrigger().setForceRound(50);
+        ruleSet.getRush().getTrigger().setGateNodeId("S14");
+        ruleSet.getRush().getTrigger().setGateChebyshevDistance(1);
+        ruleSet.getRush().getTrigger().setRemainingDeliveryRound(0);
+        ruleSet.getResources().clear();
+        context.putBean(ruleSet);
+        keeper.init(context);
+
+        assertThat(LycheeGameRoleKeeper.isRushPhase(context, 10)).isFalse();
+    }
+
+    @Test
     void rushRemainingDeliveryTriggerStillWaitsForMinRound() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
@@ -2715,7 +2731,7 @@ class LycheePhase3RuleTest {
     }
 
     @Test
-    void processNodesOverrideCanWindowAndVerifyRound() {
+    void processNodesOverrideRejectsSameRoundGateReadBarConflict() {
         GameContext context = createContext(defaultConfig(), gateContestMap());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
         ruleSet.getProcess().setVerifyGateRound(6);
@@ -2739,10 +2755,18 @@ class LycheePhase3RuleTest {
 
         assertThat(context.getRequiredBean(LycheeMatchState.class).getNodes().get("S14").isCanWindow()).isFalse();
         assertThat(context.getRequiredBean(LycheeMatchState.class).getActiveContests()).isEmpty();
-        assertThat(red.getCurrentProcessType()).isEqualTo("VERIFY_GATE");
-        assertThat(red.getProcessTotalRound()).isEqualTo(2);
-        assertThat(blue.getCurrentProcessType()).isEqualTo("VERIFY_GATE");
-        assertThat(blue.getProcessTotalRound()).isEqualTo(2);
+        assertThat(red.getCurrentProcessType()).isNull();
+        assertThat(red.getProcessTotalRound()).isZero();
+        assertThat(blue.getCurrentProcessType()).isNull();
+        assertThat(blue.getProcessTotalRound()).isZero();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .filteredOn(event -> "ACTION_REJECTED".equals(event.getType()))
+                .hasSize(2)
+                .allSatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "OBJECT_BUSY")
+                        .containsEntry("objectKey", "GATE:S14")
+                        .containsEntry("ownerPlayerId", 0)
+                        .containsEntry("ownerProcessType", "ROUND_CONFLICT"));
     }
 
     @Test
@@ -2780,6 +2804,36 @@ class LycheePhase3RuleTest {
         assertThat(blue.isVerified()).isFalse();
         assertThat(red.getCurrentProcessType()).isEqualTo("RESTING");
         assertThat(blue.getCurrentProcessType()).isEqualTo("RESTING");
+    }
+
+    @Test
+    void gateDrawRetrySuppressionUsesShortCooldownAndAllowsRetryAfterSixRounds() {
+        GameContext context = createContext(defaultConfig(), gateContestMap());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getWindow().setDrawRepeatSuppressRound(18);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        red.setCurrentNodeId("S14");
+        blue.setCurrentNodeId("S14");
+
+        appendMain(context, 1, 1001, RoleAction.builder().action(ActionType.VERIFY_GATE).targetNodeId("S14").build());
+        appendMain(context, 1, 2002, RoleAction.builder().action(ActionType.VERIFY_GATE).targetNodeId("S14").build());
+        playRound(context);
+        LycheeContestState firstContest = lastContest(context);
+        nextRound(context);
+        playDrawWindowCards(context, 1, firstContest);
+        playWaitRounds(context, 5, 10);
+
+        appendMain(context, 11, 1001, RoleAction.builder().action(ActionType.VERIFY_GATE).targetNodeId("S14").build());
+        appendMain(context, 11, 2002, RoleAction.builder().action(ActionType.VERIFY_GATE).targetNodeId("S14").build());
+        playRound(context);
+
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getActiveContests())
+                .filteredOn(contest -> !contest.isResolved())
+                .hasSize(1)
+                .allSatisfy(contest -> assertThat(contest.getContestType()).isEqualTo("GATE"));
     }
 
     @Test
@@ -3673,6 +3727,108 @@ class LycheePhase3RuleTest {
     }
 
     @Test
+    void multipleWindowCardsForDifferentContestsConflictAndAbstainAllWindows() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        keeper.init(context);
+        LycheeContestState resourceContest = activeContest("C_RESOURCE", "RESOURCE", "S07");
+        resourceContest.setResourceType("FAST_HORSE");
+        LycheeContestState passContest = activeContest("C_PASS", "PASS", "S10");
+        context.getRequiredBean(LycheeMatchState.class).getActiveContests().add(resourceContest);
+        context.getRequiredBean(LycheeMatchState.class).getActiveContests().add(passContest);
+
+        GameActions redActions = new GameActions();
+        redActions.setRound(1);
+        redActions.setPlayerId(1001);
+        redActions.getActions().add(RoleAction.builder()
+                .action(ActionType.WINDOW_CARD)
+                .contestId(resourceContest.getContestId())
+                .card("BING_ZHENG")
+                .build());
+        redActions.getActions().add(RoleAction.builder()
+                .action(ActionType.WINDOW_CARD)
+                .contestId(passContest.getContestId())
+                .card("XIAN_GONG")
+                .build());
+        context.getRequiredBean(GameRoundManager.class).appendActions(redActions);
+        appendWait(context, 1, 2002);
+
+        playRound(context);
+
+        assertThat(resourceContest.getRedPoint()).isZero();
+        assertThat(passContest.getRedPoint()).isZero();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("INVALID_ACTION");
+                    assertThat(event.getPayload())
+                            .containsEntry("playerId", 1001)
+                            .containsEntry("errorCode", "INVALID_ACTION_CONFLICT");
+                });
+    }
+
+    @Test
+    void verifyGateBusyRejectsOpponentStartingSameGateReadBar() {
+        GameContext context = createContext(defaultConfig(), gateContestMap());
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        red.setCurrentNodeId("S14");
+        red.setCurrentProcessType("VERIFY_GATE");
+        red.setProcessTargetNodeId("S14");
+        red.setProcessRemainingRound(3);
+        red.setProcessTotalRound(6);
+        blue.setCurrentNodeId("S14");
+
+        appendWait(context, 1, 1001);
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.VERIFY_GATE)
+                .targetNodeId("S14")
+                .build());
+        playRound(context);
+
+        assertThat(blue.getCurrentProcessType()).isNull();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("ACTION_REJECTED");
+                    assertThat(event.getPayload())
+                            .containsEntry("playerId", 2002)
+                            .containsEntry("errorCode", "OBJECT_BUSY");
+                });
+    }
+
+    @Test
+    void processNodeBusyRejectsOpponentStartingSameDockReadBar() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getProcessNodes().add(processNode("S04", "BOARD", 3, true));
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        red.setCurrentNodeId("S04");
+        red.setCurrentProcessType("BOARD");
+        red.setProcessTargetNodeId("S04");
+        red.setProcessRemainingRound(3);
+        red.setProcessTotalRound(3);
+        blue.setCurrentNodeId("S04");
+
+        appendWait(context, 1, 1001);
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.dock)
+                .targetNodeId("S04")
+                .build());
+        playRound(context);
+
+        assertThat(blue.getCurrentProcessType()).isNull();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("ACTION_REJECTED");
+                    assertThat(event.getPayload())
+                            .containsEntry("playerId", 2002)
+                            .containsEntry("errorCode", "OBJECT_BUSY");
+                });
+    }
+
+    @Test
     void windowCardCostNotEnoughReportsResourceErrorAndAbstains() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         keeper.init(context);
@@ -4461,6 +4617,22 @@ class LycheePhase3RuleTest {
         return map;
     }
 
+    private GameStartMap nearCoordinateLongRouteGateMap() {
+        GameStartMap map = new GameStartMap();
+        map.setMaxX(3);
+        map.setMaxY(1);
+        map.setData("101,114,115");
+        GameMapNode s01 = node("S01", "start", 0, true, false, "START");
+        GameMapNode s14 = node("S14", "gate", 1, false, false, "GATE");
+        GameMapNode s15 = node("S15", "palace", 2, false, true, "PALACE");
+        map.setNodes(Arrays.asList(s01, s14, s15));
+        map.setEdges(Arrays.asList(
+                edge("E01", "S01", "S14", 100, "OFFICIAL_ROAD"),
+                edge("E02", "S14", "S15", 1, "OFFICIAL_ROAD")
+        ));
+        return map;
+    }
+
     private GameMapNode node(String id, String name, int x, boolean start, boolean terminal, String type) {
         GameMapNode node = new GameMapNode();
         node.setNodeId(id);
@@ -4595,6 +4767,17 @@ class LycheePhase3RuleTest {
     private LycheeContestState lastContest(GameContext context) {
         List<LycheeContestState> contests = context.getRequiredBean(LycheeMatchState.class).getActiveContests();
         return contests.get(contests.size() - 1);
+    }
+
+    private LycheeContestState activeContest(String contestId, String contestType, String targetNodeId) {
+        LycheeContestState contest = new LycheeContestState();
+        contest.setContestId(contestId);
+        contest.setContestType(contestType);
+        contest.setTargetNodeId(targetNodeId);
+        contest.setRedPlayerId(1001);
+        contest.setBluePlayerId(2002);
+        contest.setDeadlineRound(1);
+        return contest;
     }
 
     private void nextRound(GameContext context) {

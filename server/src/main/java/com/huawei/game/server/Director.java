@@ -516,6 +516,10 @@ public class Director {
 
         RuntimeSettings runtimeSettings = gameContext.getRequiredBean(GameConfig.class).getRuntimeSettings();
         GameBattlefield battlefield = gameContext.getRequiredBean(GameBattlefield.class);
+        if (hasRetiredTeam()) {
+            gameOver();
+            log.info("存在退赛队伍，比赛结束。round={}", round);
+        }
         if (runtimeSettings.getMaxGameRound() > 0 && round >= runtimeSettings.getMaxGameRound()) {
             gameOver();
             log.info("达到最大回合，比赛结束。round={}", round);
@@ -533,6 +537,14 @@ public class Director {
             roundManager.recordTimeStamp(nextRound);
             log.info("下发询问帧，playerId={}, round={}", id, nextRound);
         });
+    }
+
+    /** 判断本回合是否已有队伍进入退赛状态。 */
+    private boolean hasRetiredTeam() {
+        return gameContext.getBeansOfType(LycheeTeamState.class)
+                .values()
+                .stream()
+                .anyMatch(LycheeTeamState::isRetired);
     }
 
     /** 写入当前回合回放数据。 */
@@ -620,10 +632,7 @@ public class Director {
                     .scoreDetail(state == null ? null : state.getScoreDetail())
                     .build());
         }
-        gameOver.getPlayers()
-                .stream()
-                .max(Comparator.comparingInt(GameOverPlayer::getTotalScore))
-                .ifPresent(player -> gameOver.setWinnerPlayerId(player.getPlayerId()));
+        applyGameOverResult(gameOver);
         log.info("game over calculated, matchId={}, overRound={}, winnerPlayerId={}, players={}",
                 gameOver.getMatchId(), gameOver.getOverRound(), gameOver.getWinnerPlayerId(),
                 gameOver.getPlayers().stream()
@@ -632,6 +641,36 @@ public class Director {
         BattleRecorder.outputResultFile(gameContext, gameOver);
         replayFinish(gameOver);
         return new GameOverMessage(gameOver);
+    }
+
+    /** 按退赛优先、普通比分其次的顺序确定结束类型和胜方。 */
+    private void applyGameOverResult(GameOver gameOver) {
+        long retiredCount = gameOver.getPlayers()
+                .stream()
+                .filter(GameOverPlayer::isRetired)
+                .count();
+        if (retiredCount > 0 && retiredCount == gameOver.getPlayers().size()) {
+            gameOver.setResultType("INVALID");
+            gameOver.setOverReason("BOTH_RETIRED");
+            gameOver.setWinnerPlayerId(0);
+            return;
+        }
+        if (retiredCount == 1) {
+            gameOver.setResultType("FORFEIT");
+            gameOver.setOverReason("SINGLE_RETIRED");
+            gameOver.getPlayers()
+                    .stream()
+                    .filter(player -> !player.isRetired())
+                    .findFirst()
+                    .ifPresent(player -> gameOver.setWinnerPlayerId(player.getPlayerId()));
+            return;
+        }
+        gameOver.setResultType("NORMAL");
+        gameOver.setOverReason("TIME_LIMIT");
+        gameOver.getPlayers()
+                .stream()
+                .max(Comparator.comparingInt(GameOverPlayer::getTotalScore))
+                .ifPresent(player -> gameOver.setWinnerPlayerId(player.getPlayerId()));
     }
 
     /** 应用未完成分数。 */
@@ -1048,11 +1087,9 @@ public class Director {
 
     /** 处理玩家连接断开后的离线状态。 */
     public synchronized void breakDown(Integer playerId) {
-        log.warn("玩家断线，比赛进入结束流程。playerId={}", playerId);
+        log.warn("玩家断线，标记为离线并等待失联退赛判定。playerId={}", playerId);
         gameContext.getBean(GamePlayerMetadata.class, playerId).ifPresent(metadata -> metadata.setOnline(false));
         gameContext.getBean(LycheeTeamState.class, playerId).ifPresent(state -> state.setOnline(false));
-        gameOver();
-        broadcastToPlayers(gameOverMessage(), currentRoundOrZero());
     }
 
     /** 判断当前对战是否已经结束。 */

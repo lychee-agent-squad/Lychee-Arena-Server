@@ -99,10 +99,22 @@ class LycheeObjectProcessLockService {
      * 拦截正在被对手读条占用的资源库存。
      */
     boolean rejectIfResourceObjectBusy(GameContext gameContext, LycheeTeamState state, String targetNodeId,
-                                       String resourceType, int round, LycheeRoundEvents roundEvents,
-                                       LycheeGameRoleKeeper keeper) {
+                                        String resourceType, int round, LycheeRoundEvents roundEvents,
+                                        LycheeGameRoleKeeper keeper) {
         return rejectIfObjectBusy(gameContext, state, resourceObjectKey(targetNodeId, resourceType),
                 round, roundEvents, keeper);
+    }
+
+    /**
+     * 在主动作进入具体处理前拦截公共对象忙。
+     */
+    boolean rejectIfActionObjectBusy(GameContext gameContext, LycheeTeamState state, RoleAction action,
+                                     int round, LycheeRoundEvents roundEvents, LycheeGameRoleKeeper keeper) {
+        LycheeObjectProcessLock lock = claimLockForAction(gameContext, state, action, round).orElse(null);
+        if (lock == null) {
+            return false;
+        }
+        return rejectIfObjectBusy(gameContext, state, lock.getObjectKey(), round, roundEvents, keeper);
     }
 
     /** 判断玩家当前是否可以启动新的公共对象读条。 */
@@ -134,6 +146,21 @@ class LycheeObjectProcessLockService {
         }
         if (action.getAction() == ActionType.CLAIM_RESOURCE) {
             return resourceClaimLock(gameContext, state, action);
+        }
+        if (action.getAction() == ActionType.VERIFY_GATE) {
+            return gateClaimLock(gameContext, state, action);
+        }
+        if (action.getAction() == ActionType.PROCESS || action.getAction() == ActionType.dock) {
+            return processClaimLock(gameContext, state, action);
+        }
+        if (action.getAction() == ActionType.CLEAR) {
+            return obstacleClaimLock(gameContext, state, action);
+        }
+        if (action.getAction() == ActionType.FORCED_PASS) {
+            return nodeClaimLock(state, "PASS", action.getTargetNodeId(), "FORCED_PASS");
+        }
+        if (action.getAction() == ActionType.SET_GUARD || action.getAction() == ActionType.BREAK_GUARD) {
+            return nodeClaimLock(state, "GUARD", action.getTargetNodeId(), action.getAction().name());
         }
         return Optional.empty();
     }
@@ -172,6 +199,90 @@ class LycheeObjectProcessLockService {
         lock.setOwnerProcessType("CLAIM_RESOURCE");
         lock.setTargetNodeId(targetNodeId);
         lock.setResourceType(resourceType);
+        return Optional.of(lock);
+    }
+
+    /** 构造宫门验核读条锁候选。 */
+    private Optional<LycheeObjectProcessLock> gateClaimLock(GameContext gameContext, LycheeTeamState state,
+                                                            RoleAction action) {
+        if (state.isVerified()) {
+            return Optional.empty();
+        }
+        String targetNodeId = action.getTargetNodeId();
+        if (targetNodeId == null || targetNodeId.trim().isEmpty()) {
+            targetNodeId = state.getCurrentNodeId();
+        }
+        LycheeNodeState nodeState = LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(targetNodeId);
+        if (nodeState == null || !Objects.equals(targetNodeId, state.getCurrentNodeId())) {
+            return Optional.empty();
+        }
+        String nodeType = Objects.toString(nodeState.getNodeType(), "");
+        String processType = Objects.toString(nodeState.getProcessType(), "");
+        if (!"GATE".equalsIgnoreCase(nodeType) && !"VERIFY".equalsIgnoreCase(processType)
+                && !"S14".equals(targetNodeId)) {
+            return Optional.empty();
+        }
+        return nodeClaimLock(state, "GATE", targetNodeId, "VERIFY_GATE");
+    }
+
+    /** 构造通用处理点读条锁候选。 */
+    private Optional<LycheeObjectProcessLock> processClaimLock(GameContext gameContext, LycheeTeamState state,
+                                                               RoleAction action) {
+        String targetNodeId = action.getTargetNodeId();
+        if (targetNodeId == null || targetNodeId.trim().isEmpty()) {
+            targetNodeId = state.getCurrentNodeId();
+        }
+        if (!Objects.equals(targetNodeId, state.getCurrentNodeId())) {
+            return Optional.empty();
+        }
+        LycheeNodeState nodeState = LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(targetNodeId);
+        if (nodeState == null || nodeState.getProcessType() == null || nodeState.getProcessType().trim().isEmpty()) {
+            return Optional.empty();
+        }
+        if ("VERIFY".equals(nodeState.getProcessType())) {
+            return Optional.empty();
+        }
+        if (action.getAction() == ActionType.dock && !"BOARD".equals(nodeState.getProcessType())) {
+            return Optional.empty();
+        }
+        LycheeObjectProcessLock lock = new LycheeObjectProcessLock();
+        lock.setObjectKey(processObjectKey(targetNodeId, nodeState.getProcessType()));
+        lock.setOwnerPlayerId(state.getPlayerId());
+        lock.setOwnerProcessType(nodeState.getProcessType());
+        lock.setTargetNodeId(targetNodeId);
+        return Optional.of(lock);
+    }
+
+    /** 构造障碍清理读条锁候选。 */
+    private Optional<LycheeObjectProcessLock> obstacleClaimLock(GameContext gameContext, LycheeTeamState state,
+                                                                RoleAction action) {
+        String targetNodeId = action.getTargetNodeId();
+        if (targetNodeId == null || targetNodeId.trim().isEmpty()) {
+            targetNodeId = state.getCurrentNodeId();
+        }
+        LycheeNodeState nodeState = LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(targetNodeId);
+        if (nodeState == null || !nodeState.isHasObstacle()) {
+            return Optional.empty();
+        }
+        if (!Objects.equals(state.getCurrentNodeId(), targetNodeId)
+                && !LycheeGameRoleKeeper.findEdge(LycheeGameRoleKeeper.getStartMap(gameContext),
+                state.getCurrentNodeId(), targetNodeId).isPresent()) {
+            return Optional.empty();
+        }
+        return nodeClaimLock(state, "OBSTACLE", targetNodeId, "CLEAR_OBSTACLE");
+    }
+
+    /** 构造按节点独占的公共对象锁候选。 */
+    private Optional<LycheeObjectProcessLock> nodeClaimLock(LycheeTeamState state, String objectType,
+                                                            String targetNodeId, String processType) {
+        if (state == null || targetNodeId == null || targetNodeId.trim().isEmpty()) {
+            return Optional.empty();
+        }
+        LycheeObjectProcessLock lock = new LycheeObjectProcessLock();
+        lock.setObjectKey(nodeObjectKey(objectType, targetNodeId));
+        lock.setOwnerPlayerId(state.getPlayerId());
+        lock.setOwnerProcessType(processType);
+        lock.setTargetNodeId(targetNodeId);
         return Optional.of(lock);
     }
 
@@ -236,8 +347,17 @@ class LycheeObjectProcessLockService {
             objectKey = taskObjectKey(state.getProcessTaskId());
         } else if ("CLAIM_RESOURCE".equals(state.getCurrentProcessType())) {
             objectKey = resourceObjectKey(state.getProcessTargetNodeId(), state.getProcessResourceType());
+        } else if ("VERIFY_GATE".equals(state.getCurrentProcessType())) {
+            objectKey = nodeObjectKey("GATE", state.getProcessTargetNodeId());
+        } else if ("CLEAR_OBSTACLE".equals(state.getCurrentProcessType())) {
+            objectKey = nodeObjectKey("OBSTACLE", state.getProcessTargetNodeId());
+        } else if ("FORCED_PASS".equals(state.getCurrentProcessType())) {
+            objectKey = nodeObjectKey("PASS", state.getProcessTargetNodeId());
+        } else if ("SET_GUARD".equals(state.getCurrentProcessType())
+                || "BREAK_GUARD".equals(state.getCurrentProcessType())) {
+            objectKey = nodeObjectKey("GUARD", state.getProcessTargetNodeId());
         } else {
-            return Optional.empty();
+            objectKey = processObjectKey(state.getProcessTargetNodeId(), state.getCurrentProcessType());
         }
         if (objectKey == null) {
             return Optional.empty();
@@ -281,5 +401,23 @@ class LycheeObjectProcessLockService {
             return null;
         }
         return RESOURCE_KEY_PREFIX + targetNodeId + ":" + resourceType;
+    }
+
+    /** 生成通用处理对象锁 key。 */
+    private String processObjectKey(String targetNodeId, String processType) {
+        if (targetNodeId == null || targetNodeId.trim().isEmpty()
+                || processType == null || processType.trim().isEmpty()) {
+            return null;
+        }
+        return "PROCESS:" + targetNodeId + ":" + processType;
+    }
+
+    /** 生成节点型公共对象锁 key。 */
+    private String nodeObjectKey(String objectType, String targetNodeId) {
+        if (objectType == null || objectType.trim().isEmpty()
+                || targetNodeId == null || targetNodeId.trim().isEmpty()) {
+            return null;
+        }
+        return objectType + ":" + targetNodeId;
     }
 }

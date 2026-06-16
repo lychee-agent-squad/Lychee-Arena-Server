@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -344,6 +345,10 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             return false;
         }
         ActionType actionType = action == null || action.getAction() == null ? ActionType.WAIT : action.getAction();
+        if (objectProcessLockService.rejectIfActionObjectBusy(gameContext, state, action, round, roundEvents, this)) {
+            state.setState("WAITING");
+            return false;
+        }
         if (isSafeZoneForbidden(gameContext, state, actionType)) {
             state.setState("WAITING");
             addInvalidEvent(gameContext, roundEvents, round, state, "SAFE_ZONE_FORBIDDEN");
@@ -1745,8 +1750,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
     private static boolean hasTeamReachedRushGateRange(GameContext gameContext,
                                                        LycheeRuleSet.RushTriggerRules trigger) {
         GameStartMap map = getStartMap(gameContext);
-        GameMapNode gate = findNode(map, trigger.getGateNodeId()).orElse(null);
-        if (gate == null) {
+        if (!findNode(map, trigger.getGateNodeId()).isPresent()) {
             return false;
         }
         Set<String> excluded = new HashSet<>(trigger.getExcludedTriggerNodeIds());
@@ -1754,17 +1758,61 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             if (state.isDelivered() || state.isRetired() || excluded.contains(state.getCurrentNodeId())) {
                 continue;
             }
-            GameMapNode current = findNode(map, state.getCurrentNodeId()).orElse(null);
-            if (current != null && chebyshevDistance(current, gate) <= trigger.getGateChebyshevDistance()) {
+            int routeDistance = shortestRouteDistance(map, state.getCurrentNodeId(), trigger.getGateNodeId());
+            if (routeDistance <= trigger.getGateChebyshevDistance()) {
                 return true;
             }
         }
         return false;
     }
 
-    /** 计算两个站点的切比雪夫距离。 */
-    private static int chebyshevDistance(GameMapNode from, GameMapNode to) {
-        return Math.max(Math.abs(from.getX() - to.getX()), Math.abs(from.getY() - to.getY()));
+    /** 计算两个站点之间的最短路线逻辑距离，仅使用 edge.distance，不使用坐标距离。 */
+    private static int shortestRouteDistance(GameStartMap map, String fromNodeId, String targetNodeId) {
+        if (Objects.equals(fromNodeId, targetNodeId)) {
+            return 0;
+        }
+        if (fromNodeId == null || targetNodeId == null || map == null || map.getEdges() == null) {
+            return Integer.MAX_VALUE;
+        }
+        Map<String, Integer> distance = new LinkedHashMap<>();
+        PriorityQueue<String> queue = new PriorityQueue<>(
+                Comparator.comparingInt(nodeId -> distance.getOrDefault(nodeId, Integer.MAX_VALUE)));
+        distance.put(fromNodeId, 0);
+        queue.add(fromNodeId);
+        while (!queue.isEmpty()) {
+            String current = queue.poll();
+            int currentDistance = distance.getOrDefault(current, Integer.MAX_VALUE);
+            if (Objects.equals(current, targetNodeId)) {
+                return currentDistance;
+            }
+            for (GameMapEdge edge : map.getEdges()) {
+                String next = nextNodeOnRushEdge(edge, current);
+                if (next == null) {
+                    continue;
+                }
+                int candidate = currentDistance + Math.max(0, edge.getDistance());
+                if (candidate < distance.getOrDefault(next, Integer.MAX_VALUE)) {
+                    distance.put(next, candidate);
+                    queue.remove(next);
+                    queue.add(next);
+                }
+            }
+        }
+        return Integer.MAX_VALUE;
+    }
+
+    /** 根据路线边方向找到下一个站点。 */
+    private static String nextNodeOnRushEdge(GameMapEdge edge, String currentNodeId) {
+        if (edge == null || currentNodeId == null) {
+            return null;
+        }
+        if (Objects.equals(edge.getFromNode(), currentNodeId)) {
+            return edge.getToNode();
+        }
+        if (edge.isBidirectional() && Objects.equals(edge.getToNode(), currentNodeId)) {
+            return edge.getFromNode();
+        }
+        return null;
     }
 
     /** 转换玩家状态为回放玩家视图。 */

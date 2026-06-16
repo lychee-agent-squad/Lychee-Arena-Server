@@ -198,6 +198,50 @@ class DirectorLifecycleTest {
     }
 
     @Test
+    void breakdownOnlyMarksPlayerOfflineAndDoesNotEndMatchImmediately(@TempDir Path tempDir) {
+        System.setProperty("game.output.directory", tempDir.toString());
+
+        Director director = Director.INSTANCE;
+        director.reset();
+        List<String> redMessages = new ArrayList<>();
+        List<String> blueMessages = new ArrayList<>();
+        director.registerPlayer(registration(1001, "red"), redMessages::add);
+        director.registerPlayer(registration(2002, "blue"), blueMessages::add);
+        director.playerReady(ready(1001), redMessages::add);
+        director.playerReady(ready(2002), blueMessages::add);
+
+        director.breakDown(1001);
+
+        assertThat(director.isGameOver()).isFalse();
+        assertThat(director.getGameContext().getRequiredBean(GameBattlefield.class).getStatus())
+                .isEqualTo(GameStatus.RUNNING);
+        assertThat(director.getGameContext()
+                .getRequiredBean(com.huawei.game.Game.GamePlayerMetadata.class, 1001).isOnline()).isFalse();
+        assertThat(director.getGameContext()
+                .getRequiredBean(com.huawei.game.Game.LycheeTeamState.class, 1001).isOnline()).isFalse();
+    }
+
+    @Test
+    void singleRetiredPlayerLosesToRemainingPlayerInGameOver(@TempDir Path tempDir) {
+        System.setProperty("game.output.directory", tempDir.toString());
+
+        Director director = Director.INSTANCE;
+        director.reset();
+        director.registerPlayer(registration(1001, "red"), ignored -> {
+        });
+        director.registerPlayer(registration(2002, "blue"), ignored -> {
+        });
+        director.getGameContext().getRequiredBean(com.huawei.game.Game.LycheeTeamState.class, 1001)
+                .setRetired(true);
+
+        JSONObject over = (JSONObject) JSON.toJSON(director.gameOverMessage().getMsg_data());
+
+        assertThat(over.getString("resultType")).isEqualTo("FORFEIT");
+        assertThat(over.getString("overReason")).isEqualTo("SINGLE_RETIRED");
+        assertThat(over.getIntValue("winnerPlayerId")).isEqualTo(2002);
+    }
+
+    @Test
     void playerActionRejectsWrongMatchWrongRoundAndDuplicateSubmissions(@TempDir Path tempDir) {
         System.setProperty("game.output.directory", tempDir.toString());
 

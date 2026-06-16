@@ -322,6 +322,9 @@ public class LycheeRuleSet {
         /** 资源窗口平局后，同一双方/节点/资源重复争夺的抑制回合数，0 表示不抑制。 */
         private int drawRepeatSuppressRound = 12;
 
+        /** 宫门窗口平局后的短抑制回合数，避免必经宫门被长期冻结。 */
+        private int gateDrawRepeatSuppressRound = 6;
+
         /** 克制关系映射表。 */
         private Map<String, List<String>> beats = new LinkedHashMap<>();
 

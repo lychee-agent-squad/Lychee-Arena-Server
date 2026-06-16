@@ -344,8 +344,10 @@ class LycheeWindowContestService {
 
     // 逐轮结算窗口卡：到截止回合公开出牌/放弃，累计分数与加成。
     Set<Integer> resolveWindowCards(GameContext gameContext, Map<Integer, GameActions> actionMap, int round,
-                                    LycheeRoundEvents roundEvents) {
+                                     LycheeRoundEvents roundEvents) {
         Set<Integer> resolvedPlayers = new HashSet<>();
+        Set<Integer> conflictPlayers = windowCardConflictPlayers(actionMap);
+        Set<Integer> reportedConflictPlayers = new HashSet<>();
         // 严格三拍窗口：到 deadline 才揭示本拍，未出牌或成本不足都按 ABSTAIN。
         for (LycheeContestState contest : LycheeGameRoleKeeper.matchState(gameContext).getActiveContests()) {
             if (contest.isResolved() || round < contest.getDeadlineRound()) {
@@ -353,8 +355,10 @@ class LycheeWindowContestService {
             }
             LycheeTeamState red = gameContext.getBean(LycheeTeamState.class, contest.getRedPlayerId()).orElse(null);
             LycheeTeamState blue = gameContext.getBean(LycheeTeamState.class, contest.getBluePlayerId()).orElse(null);
-            String redCard = consumeWindowCard(gameContext, red, actionMap.get(contest.getRedPlayerId()), contest, roundEvents, round);
-            String blueCard = consumeWindowCard(gameContext, blue, actionMap.get(contest.getBluePlayerId()), contest, roundEvents, round);
+            String redCard = consumeWindowCard(gameContext, red, actionMap.get(contest.getRedPlayerId()), contest,
+                    roundEvents, round, conflictPlayers, reportedConflictPlayers);
+            String blueCard = consumeWindowCard(gameContext, blue, actionMap.get(contest.getBluePlayerId()), contest,
+                    roundEvents, round, conflictPlayers, reportedConflictPlayers);
             String winner = cardWinner(gameContext, redCard, blueCard);
             rejectBreakOrderWindowBinding(gameContext, red, actionMap.get(contest.getRedPlayerId()), contest, roundEvents, round);
             rejectBreakOrderWindowBinding(gameContext, blue, actionMap.get(contest.getBluePlayerId()), contest, roundEvents, round);
@@ -380,6 +384,26 @@ class LycheeWindowContestService {
             }
         }
         return resolvedPlayers;
+    }
+
+    private Set<Integer> windowCardConflictPlayers(Map<Integer, GameActions> actionMap) {
+        Set<Integer> conflictPlayers = new HashSet<>();
+        if (actionMap == null || actionMap.isEmpty()) {
+            return conflictPlayers;
+        }
+        for (GameActions actions : actionMap.values()) {
+            if (actions == null || actions.getActions() == null) {
+                continue;
+            }
+            long cardCount = actions.getActions()
+                    .stream()
+                    .filter(action -> action.getAction() == ActionType.WINDOW_CARD)
+                    .count();
+            if (cardCount > 1) {
+                conflictPlayers.add(actions.getPlayerId());
+            }
+        }
+        return conflictPlayers;
     }
 
     // 窗口争夺收尾：先判胜/平，再按类型分发胜负后果与事件。
@@ -721,8 +745,7 @@ class LycheeWindowContestService {
     }
 
     private void registerDrawRepeatSuppression(GameContext gameContext, LycheeContestState contest, int round) {
-        int suppressRound = Math.max(0,
-                LycheeGameRoleKeeper.ruleSet(gameContext).getWindow().getDrawRepeatSuppressRound());
+        int suppressRound = drawRepeatSuppressRound(gameContext, contest);
         if (suppressRound <= 0) {
             return;
         }
@@ -732,6 +755,14 @@ class LycheeWindowContestService {
         }
         LycheeGameRoleKeeper.matchState(gameContext).getWindowDrawSuppressUntilRound()
                 .put(suppressKey, round + suppressRound);
+    }
+
+    private int drawRepeatSuppressRound(GameContext gameContext, LycheeContestState contest) {
+        LycheeRuleSet.WindowRules windowRules = LycheeGameRoleKeeper.ruleSet(gameContext).getWindow();
+        if (contest != null && "GATE".equals(contest.getContestType())) {
+            return Math.max(0, windowRules.getGateDrawRepeatSuppressRound());
+        }
+        return Math.max(0, windowRules.getDrawRepeatSuppressRound());
     }
 
     private String drawRepeatSuppressKey(GameContext gameContext, String contestType, String targetNodeId,
@@ -888,8 +919,15 @@ class LycheeWindowContestService {
 
     // 消费窗口卡资源并计算支出：冲突或非法卡按弃权处理。
     private String consumeWindowCard(GameContext gameContext, LycheeTeamState state, GameActions actions,
-                                     LycheeContestState contest, LycheeRoundEvents roundEvents, int round) {
+                                     LycheeContestState contest, LycheeRoundEvents roundEvents, int round,
+                                     Set<Integer> conflictPlayers, Set<Integer> reportedConflictPlayers) {
         if (state == null) {
+            return "ABSTAIN";
+        }
+        if (conflictPlayers != null && conflictPlayers.contains(state.getPlayerId())) {
+            if (reportedConflictPlayers == null || reportedConflictPlayers.add(state.getPlayerId())) {
+                keeper.addInvalidEvent(gameContext, roundEvents, round, state, "INVALID_ACTION_CONFLICT");
+            }
             return "ABSTAIN";
         }
         List<RoleAction> cards = actions == null || actions.getActions() == null ? Collections.emptyList()

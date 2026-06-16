@@ -126,6 +126,7 @@
     "totalRounds": 3,
     "maxDrawRepeatsPerObject": 2,
     "drawRepeatSuppressRound": 18,
+    "gateDrawRepeatSuppressRound": 6,
     "dockProcessTypes": ["BOARD", "WATER_TRANSFER"],
     "beats": {
       "YAN_DIE": ["QIANG_XING", "XIAN_GONG"],

@@ -19,6 +19,12 @@ public class GameOver {
     /** 结束回合。 */
     private int overRound;
 
+    /** 结束类型。 */
+    private String resultType = "NORMAL";
+
+    /** 结束原因。 */
+    private String overReason = "TIME_LIMIT";
+
     /** 获胜玩家 ID。 */
     private int winnerPlayerId;
 
