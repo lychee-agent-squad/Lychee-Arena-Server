@@ -144,8 +144,8 @@ class LycheeGameRoleKeeperTest {
         });
         assertThat(ruleSet.getResourceEffects().get("BOAT_RIGHT").getEffectType()).isEqualTo("DOCK_MARKER");
         assertThat(ruleSet.getWindow().getExtremeTie()).isEmpty();
-        assertThat(ruleSet.getTasks().getMaxInstances()).isEqualTo(12);
-        assertThat(ruleSet.getTasks().getMaxActive()).isEqualTo(6);
+        assertThat(ruleSet.getTasks().getMaxInstances()).isEqualTo(14);
+        assertThat(ruleSet.getTasks().getMaxActive()).isEqualTo(8);
         assertThat(ruleSet.getTasks().getMaxTheoreticalArrivalDiffRound()).isEqualTo(30);
         assertThat(ruleSet.getTasks().getRefreshes())
                 .extracting(refresh -> refresh.getRound() + ":" + refresh.getCount() + ":"
@@ -173,6 +173,14 @@ class LycheeGameRoleKeeperTest {
         assertThat(ruleSet.getTasks().getTemplates()).anySatisfy(template -> {
             assertThat(template.getTaskTemplateId()).isEqualTo("T04");
             assertThat(template.getCandidateNodeIds()).containsExactly("S06", "S08");
+        });
+        assertThat(ruleSet.getTasks().getTemplates()).anySatisfy(template -> {
+            assertThat(template.getTaskTemplateId()).isEqualTo("T06");
+            assertThat(template.getCandidateNodeIds()).containsExactly("S07", "S09", "S04");
+        });
+        assertThat(ruleSet.getTasks().getTemplates()).anySatisfy(template -> {
+            assertThat(template.getTaskTemplateId()).isEqualTo("T08");
+            assertThat(template.getCandidateNodeIds()).containsExactly("S05", "S04");
         });
         assertThat(ruleSet.getSafety().getSafeZoneNodeIds()).contains("S15");
         assertThat(ruleSet.getSafety().getSafeZoneForbiddenActions()).contains("PROCESS", "dock");
