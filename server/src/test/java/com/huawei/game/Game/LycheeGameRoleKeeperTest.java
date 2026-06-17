@@ -184,10 +184,8 @@ class LycheeGameRoleKeeperTest {
         });
         assertThat(ruleSet.getSafety().getSafeZoneNodeIds()).contains("S15");
         assertThat(ruleSet.getSafety().getSafeZoneForbiddenActions()).contains("PROCESS", "dock");
-        assertThat(ruleSet.getPenalty().getPostDeliverPenaltyActions())
-                .containsExactly("SET_GUARD", "BREAK_GUARD", "FORCED_PASS", "SQUAD_SCOUT", "SQUAD_CLEAR",
-                        "SQUAD_REINFORCE", "SQUAD_WEAKEN", "WINDOW_CARD", "CLAIM_TASK")
-                .doesNotContain("PROCESS", "dock");
+        assertThat(ruleSet.getPenalty().getPostDeliverPenaltyPerAction()).isEqualTo(5);
+        assertThat(ruleSet.getPenalty().getPostDeliverPenaltyCap()).isEqualTo(30);
         assertThat(ruleSet.getPenalty().getIllegalFreeCount()).isEqualTo(5);
         assertThat(ruleSet.getRetirement().getRetireAfterMissingRounds()).isEqualTo(60);
         assertThat(ruleSet.getWeatherPolicy().getWindows()).hasSize(4);

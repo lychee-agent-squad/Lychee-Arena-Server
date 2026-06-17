@@ -8,7 +8,6 @@ import com.huawei.game.config.RuntimeSettings;
 import com.huawei.game.model.GameActions;
 
 import java.util.Collections;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -29,15 +28,10 @@ class LycheeScoringService {
         if (actions == null || actions.getActions() == null || actions.getActions().isEmpty()) {
             return;
         }
-        List<String> penaltyActions = LycheeGameRoleKeeper.ruleSet(gameContext)
-                .getPenalty()
-                .getPostDeliverPenaltyActions();
         long count = actions.getActions()
                 .stream()
-                .map(RoleAction::getAction)
                 .filter(Objects::nonNull)
-                .map(ActionType::name)
-                .filter(penaltyActions::contains)
+                .filter(action -> !isAllowedPostDeliverAction(action))
                 .count();
         if (count <= 0) {
             return;
@@ -54,6 +48,11 @@ class LycheeScoringService {
                 .put("actionCount", count)
                 .put("penaltyApplied", after - before)
                 .put("penaltyScore", state.getPenaltyScore());
+    }
+
+    private boolean isAllowedPostDeliverAction(RoleAction action) {
+        ActionType actionType = action.getAction();
+        return actionType == null || actionType == ActionType.WAIT || actionType == ActionType.DELIVER;
     }
 
     /**

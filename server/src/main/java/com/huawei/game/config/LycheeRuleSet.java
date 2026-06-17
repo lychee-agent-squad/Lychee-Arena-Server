@@ -636,7 +636,6 @@ public class LycheeRuleSet {
         private int postDeliverPenaltyCap = 30;
 
         /** 送达后扣分动作列表。 */
-        private List<String> postDeliverPenaltyActions = new ArrayList<>();
     }
 
     @Getter

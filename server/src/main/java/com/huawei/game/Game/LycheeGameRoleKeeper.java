@@ -1214,7 +1214,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                                       LycheeRoundEvents roundEvents) {
         for (GameActions actions : actionMap.values()) {
             LycheeTeamState state = gameContext.getBean(LycheeTeamState.class, actions.getPlayerId()).orElse(null);
-            if (state == null || actions.getActions() == null) {
+            if (state == null || state.isDelivered() || state.isRetired() || actions.getActions() == null) {
                 continue;
             }
             List<RoleAction> squadActions = actions.getActions().stream()

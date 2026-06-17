@@ -1010,12 +1010,11 @@ class LycheePhase3RuleTest {
     }
 
     @Test
-    void postDeliverForbiddenActionsApplyConfiguredPenaltyAndUpdateScore() {
+    void postDeliverForbiddenActionAppliesPenaltyAndUpdateScore() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
         ruleSet.getPenalty().setPostDeliverPenaltyPerAction(7);
         ruleSet.getPenalty().setPostDeliverPenaltyCap(10);
-        ruleSet.getPenalty().getPostDeliverPenaltyActions().add("SET_GUARD");
         context.putBean(ruleSet);
         keeper.init(context);
         LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
@@ -1040,6 +1039,71 @@ class LycheePhase3RuleTest {
         assertThat(red.getTotalScore()).isEqualTo(deliveredScore - 7);
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
                 .anySatisfy(event -> assertThat(event.getType()).isEqualTo("POST_DELIVER_PENALTY"));
+    }
+
+    @Test
+    void postDeliverMoveActionAppliesPenaltyAndDoesNotMove() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getPenalty().setPostDeliverPenaltyPerAction(7);
+        ruleSet.getPenalty().setPostDeliverPenaltyCap(10);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.setCurrentNodeId("S10");
+        red.setVerified(true);
+
+        appendMain(context, 1, 1001, RoleAction.builder().action(ActionType.DELIVER).build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+        int deliveredScore = red.getTotalScore();
+        nextRound(context);
+
+        appendMain(context, 2, 1001, RoleAction.builder()
+                .action(ActionType.MOVE)
+                .targetNodeId("S09")
+                .build());
+        appendWait(context, 2, 2002);
+        playRound(context);
+
+        assertThat(red.getCurrentNodeId()).isEqualTo("S10");
+        assertThat(red.getPenaltyScore()).isEqualTo(7);
+        assertThat(red.getScoreDetail().getPenalty()).isEqualTo(7);
+        assertThat(red.getTotalScore()).isEqualTo(deliveredScore - 7);
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> assertThat(event.getType()).isEqualTo("POST_DELIVER_PENALTY"));
+    }
+
+    @Test
+    void postDeliverSquadActionAppliesPenaltyAndDoesNotDispatch() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getPenalty().setPostDeliverPenaltyPerAction(7);
+        ruleSet.getPenalty().setPostDeliverPenaltyCap(10);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.setCurrentNodeId("S10");
+        red.setVerified(true);
+        int squadBefore = red.getSquadAvailable();
+
+        appendMain(context, 1, 1001, RoleAction.builder().action(ActionType.DELIVER).build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+        nextRound(context);
+
+        appendMain(context, 2, 1001, RoleAction.builder()
+                .action(ActionType.SQUAD_SCOUT)
+                .targetNodeId("S03")
+                .build());
+        appendWait(context, 2, 2002);
+        playRound(context);
+
+        assertThat(red.getSquadAvailable()).isEqualTo(squadBefore);
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getSquadOrders()).isEmpty();
+        assertThat(red.getPenaltyScore()).isEqualTo(7);
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .noneSatisfy(event -> assertThat(event.getType()).isEqualTo("SQUAD_DISPATCH"));
     }
 
     @Test
