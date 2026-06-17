@@ -296,43 +296,14 @@ class LycheeTaskService {
     void completeResourceWindowTasks(GameContext gameContext, LycheeTeamState winner,
                                      LycheeContestState contest, int round,
                                      LycheeRoundEvents roundEvents) {
-        List<LycheeTaskState> tasks = LycheeGameRoleKeeper.matchState(gameContext).getTasks()
-                .stream()
-                .filter(task -> task.isActive() && !task.isCompleted())
-                .filter(task -> Objects.equals(task.getNodeId(), contest.getTargetNodeId()))
-                .filter(task -> "WIN_RESOURCE_WINDOW".equals(task.getProcessType())
-                        || "WIN_HORSE_WINDOW".equals(task.getProcessType()))
-                .collect(Collectors.toList());
-        for (LycheeTaskState task : tasks) {
-            LycheeRuleSet.TaskTemplateRule template = taskTemplateRule(gameContext, task).orElse(null);
-            if (template == null || !template.getRequiredResourceTypes().contains(contest.getResourceType())) {
-                continue;
-            }
-            if (task.getExpireRound() > 0 && round >= task.getExpireRound()) {
-                task.setActive(false);
-                continue;
-            }
-            completeTask(gameContext, winner, task, round, roundEvents);
-        }
+        // Window wins grant the window benefit only; task score still requires CLAIM_TASK.
     }
 
     // 码头窗口胜利后触发任务完成，按任务目标节点和类型过滤。
     void completeDockWindowTasks(GameContext gameContext, LycheeTeamState winner,
                                  LycheeContestState contest, int round,
                                  LycheeRoundEvents roundEvents) {
-        List<LycheeTaskState> tasks = LycheeGameRoleKeeper.matchState(gameContext).getTasks()
-                .stream()
-                .filter(task -> task.isActive() && !task.isCompleted())
-                .filter(task -> Objects.equals(task.getNodeId(), contest.getTargetNodeId()))
-                .filter(task -> "WIN_DOCK_WINDOW".equals(task.getProcessType()))
-                .collect(Collectors.toList());
-        for (LycheeTaskState task : tasks) {
-            if (task.getExpireRound() > 0 && round >= task.getExpireRound()) {
-                task.setActive(false);
-                continue;
-            }
-            completeTask(gameContext, winner, task, round, roundEvents);
-        }
+        // Window wins grant the window benefit only; task score still requires CLAIM_TASK.
     }
 
     // 窗口胜方在原过期时间之后获得唯一处理机会，处理成功前任务不自然过期。

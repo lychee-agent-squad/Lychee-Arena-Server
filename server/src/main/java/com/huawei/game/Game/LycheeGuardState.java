@@ -12,6 +12,8 @@ public class LycheeGuardState {
     /** 防御值。 */
     private int defense;
 
+    private int initialDefense;
+
     /** 最大防御值。 */
     private int maxDefense;
 
@@ -26,6 +28,7 @@ public class LycheeGuardState {
         LycheeGuardState guard = new LycheeGuardState();
         guard.setOwnerTeamId(ownerTeamId);
         guard.setDefense(defense);
+        guard.setInitialDefense(defense);
         guard.setMaxDefense(maxDefense);
         guard.setCompleteRound(completeRound);
         return guard;

@@ -44,7 +44,7 @@ class LycheeBountyService {
                     : preWeatherGuardDefense.getOrDefault(nodeState.getNodeId(), guard.getDefense());
             int elapsed = round - guard.getCompleteRound();
             if (bountyRules.getFullDefenseHoldRound() > 0
-                    && preDefense >= guard.getMaxDefense()
+                    && preDefense > 0
                     && elapsed >= bountyRules.getFullDefenseHoldRound()) {
                 createBounty(gameContext, nodeState, "FULL_DEFENSE_HOLD", round, roundEvents);
             } else if (bountyRules.getSameOwnerHoldRound() > 0
@@ -195,10 +195,7 @@ class LycheeBountyService {
         if (state == null) {
             return 0;
         }
-        if (state.isDelivered() || state.getTotalScore() > 0) {
-            return state.getTotalScore();
-        }
-        return Math.max(0, state.getTaskScore() + state.getBountyScore() - state.getPenaltyScore());
+        return Math.max(0, state.getTotalScore());
     }
 
     /**

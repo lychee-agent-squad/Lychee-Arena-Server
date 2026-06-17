@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class LycheePhase3RuleTest {
     private final LycheeGameRoleKeeper keeper = new LycheeGameRoleKeeper();
@@ -454,6 +455,30 @@ class LycheePhase3RuleTest {
     }
 
     @Test
+    void weatherPolicyRejectsOverlappingGeneratedEvents() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getWeatherEvents().clear();
+        LycheeRuleSet.WeatherRule hotTemplate = new LycheeRuleSet.WeatherRule();
+        hotTemplate.setWeatherId("HOT_TEMPLATE");
+        hotTemplate.setType("HOT");
+        LycheeRuleSet.WeatherRule rainTemplate = new LycheeRuleSet.WeatherRule();
+        rainTemplate.setWeatherId("RAIN_TEMPLATE");
+        rainTemplate.setType("HEAVY_RAIN");
+        ruleSet.getWeatherEvents().addAll(Arrays.asList(hotTemplate, rainTemplate));
+        ruleSet.getWeatherPolicy().getPool().clear();
+        ruleSet.getWeatherPolicy().getPool().addAll(Arrays.asList("HOT", "HEAVY_RAIN"));
+        ruleSet.getWeatherPolicy().getWindows().clear();
+        ruleSet.getWeatherPolicy().getWindows().add(weatherWindow(1, 10, 10, 10));
+        ruleSet.getWeatherPolicy().getWindows().add(weatherWindow(2, 15, 15, 10));
+        context.putBean(ruleSet);
+
+        assertThatThrownBy(() -> keeper.init(context))
+                .isInstanceOf(GameException.class)
+                .hasMessageContaining("Weather events overlap");
+    }
+
+    @Test
     void sameSeedAndActionsProduceSameRuleSnapshot() {
         Map<String, Object> first = playDeterministicScenario(20260609L);
         Map<String, Object> second = playDeterministicScenario(20260609L);
@@ -762,6 +787,46 @@ class LycheePhase3RuleTest {
     }
 
     @Test
+    void bountyTrailingCheckUsesPublicTotalScorePreview() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        blue.setCurrentNodeId("S09");
+        red.setTotalScore(10);
+        blue.setTaskScore(50);
+        blue.setTotalScore(0);
+        blue.setGoodFruit(100);
+        LycheeNodeState node = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S10");
+        node.setGuard(LycheeGuardState.of("RED", 1, 7, 1));
+        LycheeBountyState bounty = new LycheeBountyState();
+        bounty.setBountyId("B_PREVIEW_SCORE");
+        bounty.setBountyType("KEY_BOUNTY");
+        bounty.setNodeId("S10");
+        bounty.setOwnerTeamId("RED");
+        bounty.setRewardScore(15);
+        context.getRequiredBean(LycheeMatchState.class).getBounties().add(bounty);
+
+        appendWait(context, 1, 1001);
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.BREAK_GUARD)
+                .targetNodeId("S10")
+                .goodFruit(1)
+                .build());
+        playRound(context);
+
+        assertThat(bounty.isCompleted()).isTrue();
+        assertThat(blue.getBountyScore()).isEqualTo(15);
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("BOUNTY_CLAIM");
+                    assertThat(event.getPayload()).containsEntry("scoreGranted", true);
+                });
+    }
+
+    @Test
     void activeGuardDefenseWeathersByConfiguredInterval() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
@@ -790,6 +855,45 @@ class LycheePhase3RuleTest {
         assertThat(node.getGuard().getDefense()).isEqualTo(2);
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
                 .anySatisfy(event -> assertThat(event.getType()).isEqualTo("GUARD_WEATHERING"));
+    }
+
+    @Test
+    void keyPassHighDefenseDelaysOnlyFirstWeatheringToFortyFiveRounds() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getGuard().setWeatheringIntervalRound(30);
+        ruleSet.getGuard().setWeatheringDefenseLoss(1);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeNodeState node = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S10");
+        node.setGuard(LycheeGuardState.of("RED", 4, 7, 0));
+
+        playWaitRounds(context, 1, 30);
+        assertThat(node.getGuard().getDefense()).isEqualTo(4);
+
+        playWaitRounds(context, 31, 45);
+        assertThat(node.getGuard().getDefense()).isEqualTo(3);
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> assertThat(event.getType()).isEqualTo("GUARD_WEATHERING"));
+    }
+
+    @Test
+    void nonFullActiveGuardCreatesThirtySecondHoldBounty() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getGuard().setWeatheringIntervalRound(30);
+        ruleSet.getGuard().setWeatheringDefenseLoss(1);
+        ruleSet.getBounty().setFullDefenseHoldRound(30);
+        ruleSet.getBounty().setSameOwnerHoldRound(0);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeNodeState node = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S10");
+        node.setGuard(LycheeGuardState.of("RED", 3, 7, 0));
+
+        playWaitRounds(context, 1, 30);
+
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getBounties())
+                .anySatisfy(bounty -> assertThat(bounty.getTriggerReason()).isEqualTo("FULL_DEFENSE_HOLD"));
     }
 
     @Test
@@ -3018,7 +3122,7 @@ class LycheePhase3RuleTest {
     }
 
     @Test
-    void dockContestWinnerStartsBoardAndCompletesDockTask() {
+    void dockContestWinnerStartsBoardWithoutCompletingDockTask() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
         ruleSet.getProcessNodes().add(processNode("S04", "BOARD", 2, true));
@@ -3056,8 +3160,8 @@ class LycheePhase3RuleTest {
         assertThat(contest.isResolved()).isTrue();
         assertThat(contest.getWinnerTeamId()).isEqualTo("RED");
         assertThat(red.getCurrentProcessType()).isEqualTo("BOARD");
-        assertThat(task.isCompleted()).isTrue();
-        assertThat(red.getTaskScore()).isEqualTo(15);
+        assertThat(task.isCompleted()).isFalse();
+        assertThat(red.getTaskScore()).isZero();
     }
 
     @Test
@@ -3143,7 +3247,7 @@ class LycheePhase3RuleTest {
         assertThat(contest.isResolved()).isTrue();
         assertThat(contest.getWinnerTeamId()).isEqualTo("RED");
         assertThat(red.getCurrentProcessType()).isEqualTo("WATER_TRANSFER");
-        assertThat(task.isCompleted()).isTrue();
+        assertThat(task.isCompleted()).isFalse();
     }
 
     @Test
@@ -4154,7 +4258,7 @@ class LycheePhase3RuleTest {
     }
 
     @Test
-    void resourceWindowTaskCompletesForConfiguredResourceWinner() {
+    void resourceWindowWinnerDoesNotCompleteHorseTask() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
         LycheeRuleSet.TaskTemplateRule template = taskTemplate("T_HORSE_WINDOW", "WIN_HORSE_WINDOW", "S07", 4, 15);
@@ -4191,8 +4295,8 @@ class LycheePhase3RuleTest {
         }
 
         assertThat(contest.getWinnerTeamId()).isEqualTo("RED");
-        assertThat(task.isCompleted()).isTrue();
-        assertThat(red.getTaskScore()).isEqualTo(15);
+        assertThat(task.isCompleted()).isFalse();
+        assertThat(red.getTaskScore()).isZero();
     }
 
     @Test
@@ -5059,8 +5163,8 @@ class LycheePhase3RuleTest {
         ruleSet.getTasks().getTemplates().add(taskTemplate("T01", "PASS_NODE", "S02", 3, 15));
         ruleSet.getTasks().getTemplates().add(taskTemplate("T02", "STATION_PROCESS", "S03", 4, 15));
         ruleSet.getTasks().getTemplates().add(taskTemplate("T04", "CLEAR_OBSTACLE", "S04", 8, 15));
-        ruleSet.getTasks().getTemplates().add(taskTemplate("T06", "WIN_HORSE_WINDOW", "S07", 4, 15));
-        ruleSet.getTasks().getTemplates().add(taskTemplate("T08", "WIN_DOCK_WINDOW", "S09", 6, 15));
+        ruleSet.getTasks().getTemplates().add(taskTemplate("T06", "CLAIM_TASK", "S07", 4, 15));
+        ruleSet.getTasks().getTemplates().add(taskTemplate("T08", "CLAIM_TASK", "S09", 6, 15));
     }
 
     private LycheeTaskState addTask(GameContext context, LycheeRuleSet.TaskTemplateRule template, String taskId,

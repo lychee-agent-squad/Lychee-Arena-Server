@@ -54,7 +54,8 @@ class LycheeWeatherFreshnessService {
                 continue;
             }
             int elapsed = round - guard.getCompleteRound();
-            if (elapsed <= 0 || elapsed % interval != 0) {
+            int firstInterval = firstWeatheringInterval(nodeState, guard, interval);
+            if (elapsed < firstInterval || (elapsed - firstInterval) % interval != 0) {
                 continue;
             }
             int before = guard.getDefense();
@@ -65,6 +66,20 @@ class LycheeWeatherFreshnessService {
                     .put("before", before)
                     .put("after", guard.getDefense());
         }
+    }
+
+    private int firstWeatheringInterval(LycheeNodeState nodeState, LycheeGuardState guard, int defaultInterval) {
+        if (nodeState != null && "KEY_PASS".equals(nodeState.getNodeType()) && initialDefense(guard) >= 4) {
+            return Math.max(defaultInterval, 45);
+        }
+        return defaultInterval;
+    }
+
+    private int initialDefense(LycheeGuardState guard) {
+        if (guard == null) {
+            return 0;
+        }
+        return guard.getInitialDefense() > 0 ? guard.getInitialDefense() : guard.getDefense();
     }
 
     /**

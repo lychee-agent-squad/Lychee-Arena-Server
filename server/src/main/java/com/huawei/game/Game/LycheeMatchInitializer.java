@@ -125,6 +125,7 @@ class LycheeMatchInitializer {
         LycheeRuleSet ruleSet = LycheeGameRoleKeeper.ruleSet(gameContext);
         LycheeRuleSet.WeatherPolicy policy = ruleSet.getWeatherPolicy();
         if (policy.getPool().isEmpty() || policy.getWindows().isEmpty()) {
+            validateNoOverlappingWeatherEvents(ruleSet.getWeatherEvents());
             return ruleSet.getWeatherEvents();
         }
         Map<String, LycheeRuleSet.WeatherRule> templatesByType = ruleSet.getWeatherEvents()
@@ -158,9 +159,30 @@ class LycheeMatchInitializer {
             }
             generated.add(generatedRule);
         }
-        return generated.stream()
+        List<LycheeRuleSet.WeatherRule> result = generated.stream()
                 .sorted(Comparator.comparingInt(LycheeRuleSet.WeatherRule::getStartRound))
                 .collect(Collectors.toList());
+        validateNoOverlappingWeatherEvents(result);
+        return result;
+    }
+
+    private void validateNoOverlappingWeatherEvents(List<LycheeRuleSet.WeatherRule> weatherEvents) {
+        if (weatherEvents == null || weatherEvents.size() <= 1) {
+            return;
+        }
+        List<LycheeRuleSet.WeatherRule> sorted = weatherEvents.stream()
+                .filter(Objects::nonNull)
+                .sorted(Comparator.comparingInt(LycheeRuleSet.WeatherRule::getStartRound))
+                .collect(Collectors.toList());
+        for (int i = 1; i < sorted.size(); i++) {
+            LycheeRuleSet.WeatherRule previous = sorted.get(i - 1);
+            LycheeRuleSet.WeatherRule current = sorted.get(i);
+            int previousEndRound = previous.getStartRound() + Math.max(1, previous.getDurationRound());
+            if (current.getStartRound() < previousEndRound) {
+                throw new GameException("Weather events overlap: " + previous.getWeatherId()
+                        + " and " + current.getWeatherId());
+            }
+        }
     }
 
     /** 按池内容生成不放回天气序列；默认池即 HOT、HOT、HEAVY_RAIN、MOUNTAIN_FOG 的固定局内组成。 */

@@ -507,7 +507,6 @@ class LycheeWindowContestService {
                     && nodeState.getResourceStock().getOrDefault(contest.getResourceType(), 0) > 0) {
                 LycheeResourceService.decrementResource(nodeState.getResourceStock(), contest.getResourceType(), 1);
                 LycheeResourceService.incrementResource(winner.getResources(), contest.getResourceType(), 1);
-                taskService.completeResourceWindowTasks(gameContext, winner, contest, round, roundEvents);
             }
         } else if ("GATE".equals(contest.getContestType())) {
             LycheeTeamState winner = contestWinnerState(contest, red, blue);
@@ -572,7 +571,6 @@ class LycheeWindowContestService {
                 int processTotalRound = keeper.processRound(gameContext, winner, contest.getTargetNodeId(), processType,
                         nodeState.getProcessRound(), round, roundEvents);
                 keeper.queueProcess(winner, processType, contest.getTargetNodeId(), processTotalRound, round);
-                taskService.completeDockWindowTasks(gameContext, winner, contest, round, roundEvents);
                 addEvent(roundEvents, round, "DOCK_CONTEST_WIN")
                         .put("contestId", contest.getContestId())
                         .put("playerId", winner.getPlayerId())

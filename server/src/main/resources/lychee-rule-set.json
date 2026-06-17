@@ -179,8 +179,8 @@
       {"taskTemplateId": "T01", "name": "限时过关", "candidateNodeIds": ["S03", "S10", "S11"], "processType": "PASS_NODE", "processRound": 3, "score": 25},
       {"taskTemplateId": "T02", "name": "抵驿催运", "candidateNodeIds": ["S02", "S07", "S09", "S13"], "processType": "STATION_PROCESS", "processRound": 4, "score": 25},
       {"taskTemplateId": "T04", "name": "清障任务", "candidateNodeIds": ["S06", "S08"], "processType": "CLEAR_OBSTACLE", "processRound": 6, "score": 30},
-      {"taskTemplateId": "T06", "name": "争马换乘", "candidateNodeIds": ["S07", "S09", "S04"], "processType": "WIN_HORSE_WINDOW", "processRound": 3, "requiredResourceTypes": ["FAST_HORSE", "SHORT_HORSE"], "score": 30},
-      {"taskTemplateId": "T08", "name": "码头争船", "candidateNodeIds": ["S05", "S04"], "processType": "WIN_DOCK_WINDOW", "processRound": 4, "score": 30}
+      {"taskTemplateId": "T06", "name": "争马换乘", "candidateNodeIds": ["S07", "S09", "S04"], "processType": "CLAIM_TASK", "processRound": 3, "requiredResourceTypes": ["FAST_HORSE", "SHORT_HORSE"], "score": 30},
+      {"taskTemplateId": "T08", "name": "码头争船", "candidateNodeIds": ["S05", "S04"], "processType": "CLAIM_TASK", "processRound": 4, "score": 30}
     ]
   },
   "bounty": {
