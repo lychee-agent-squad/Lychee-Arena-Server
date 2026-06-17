@@ -144,7 +144,12 @@ class LycheeGameRoleKeeperTest {
         });
         assertThat(ruleSet.getResourceEffects().get("BOAT_RIGHT").getEffectType()).isEqualTo("DOCK_MARKER");
         assertThat(ruleSet.getWindow().getExtremeTie()).isEmpty();
-        assertThat(ruleSet.getTasks().getMaxInstances()).isEqualTo(6);
+        assertThat(ruleSet.getTasks().getMaxInstances()).isEqualTo(8);
+        assertThat(ruleSet.getTasks().getMaxActive()).isEqualTo(4);
+        assertThat(ruleSet.getTasks().getRefreshes())
+                .extracting(refresh -> refresh.getRound() + ":" + refresh.getCount() + ":"
+                        + refresh.getExpireRound())
+                .containsExactly("1:2:180", "120:2:180", "240:2:180", "360:2:150");
         assertThat(ruleSet.getTasks().getTemplates())
                 .extracting(LycheeRuleSet.TaskTemplateRule::getTaskTemplateId)
                 .containsExactly("T01", "T02", "T04", "T06", "T08")
