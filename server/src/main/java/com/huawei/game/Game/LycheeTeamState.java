@@ -172,8 +172,6 @@ public class LycheeTeamState {
     private boolean breakOrderReady;
 
     /** 是否完成冲刺追溯任务。 */
-    private boolean rushRetroTaskCompleted;
-
     /** 资源持有表。 */
     private Map<String, Integer> resources = new LinkedHashMap<>();
 

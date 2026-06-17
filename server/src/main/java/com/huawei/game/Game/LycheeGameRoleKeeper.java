@@ -128,7 +128,6 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         weatherFreshnessService.weatherGuards(gameContext, round, roundEvents);
         updateRushPhase(gameContext, round, roundEvents);
         taskService.refreshTasks(gameContext, round, roundEvents);
-        taskService.completeRushRetroTasks(gameContext, round, roundEvents);
         taskService.expireTasks(gameContext, round, roundEvents);
         bountyService.triggerGuardHoldBounties(gameContext, round, roundEvents, preWeatherGuardDefense);
         resolveSquadOrders(gameContext, round, roundEvents);
@@ -651,6 +650,15 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         return Math.max(1, (int) Math.ceil(edge.getDistance() * routeCostSeconds * 1000.0D * weatherMultiplier));
     }
 
+    int forcedPassTotalRound(GameContext gameContext, LycheeTeamState state, String targetNodeId,
+                             int timeTaxRound, int round) {
+        Optional<GameMapEdge> edgeOpt = findEdge(getStartMap(gameContext), state.getCurrentNodeId(), targetNodeId);
+        int routeRound = edgeOpt
+                .map(edge -> (int) Math.ceil(travelCostMs(gameContext, edge, round) / (double) tickProgressMs(state)))
+                .orElse(0);
+        return Math.max(1, routeRound + Math.max(0, timeTaxRound));
+    }
+
     /**
      * 记录清障残留收益归属。
      * 清障方在持续期内免税，非清障方通过该节点时会额外支付配置的通行回合数。
@@ -1040,8 +1048,8 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
     }
 
     LycheeRuleSet.RushTacticRule consumeBreakOrder(GameContext gameContext, LycheeTeamState state,
-                                                   RoleAction action, ActionType actionType, int round,
-                                                   LycheeRoundEvents roundEvents) {
+                                                    RoleAction action, ActionType actionType, int round,
+                                                    LycheeRoundEvents roundEvents) {
         if (action == null || !"BREAK_ORDER".equals(action.getRushTactic())) {
             return null;
         }
@@ -1066,22 +1074,136 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         return tactic;
     }
 
+    boolean rejectIfBreakOrderUnavailableAfterDeclaredCost(GameContext gameContext, LycheeTeamState state,
+                                                           RoleAction action, ActionType actionType,
+                                                           int declaredGoodFruit, int declaredBadFruit,
+                                                           int round, LycheeRoundEvents roundEvents) {
+        if (action == null || !"BREAK_ORDER".equals(action.getRushTactic())) {
+            return false;
+        }
+        LycheeRuleSet.RushTacticRule tactic = breakOrderRule(gameContext);
+        if (!isRushPhase(gameContext, round)
+                || state.getRushTacticUsedCount() >= maxRushTactics(gameContext)
+                || !canBindBreakOrder(gameContext, actionType)) {
+            addInvalidEvent(gameContext, roundEvents, round, state, "RUSH_TACTIC_INVALID_BINDING");
+            return true;
+        }
+        int remainingGood = state.getGoodFruit() - Math.max(0, declaredGoodFruit);
+        int remainingBad = state.getBadFruit() - Math.max(0, declaredBadFruit);
+        if (breakOrderCostType(remainingGood, remainingBad, tactic) == null) {
+            addActionRejectedEvent(roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
+            return true;
+        }
+        return false;
+    }
+
+    String reserveBreakOrderForWindow(GameContext gameContext, LycheeTeamState state,
+                                      RoleAction action, ActionType actionType, int round,
+                                      LycheeRoundEvents roundEvents) {
+        if (state == null || action == null || !"BREAK_ORDER".equals(action.getRushTactic())) {
+            return null;
+        }
+        LycheeRuleSet.RushTacticRule tactic = breakOrderRule(gameContext);
+        if (!isRushPhase(gameContext, round)
+                || state.getRushTacticUsedCount() >= maxRushTactics(gameContext)
+                || !canBindBreakOrder(gameContext, actionType)) {
+            addInvalidEvent(gameContext, roundEvents, round, state, "RUSH_TACTIC_INVALID_BINDING");
+            return null;
+        }
+        String costType = breakOrderCostType(state.getGoodFruit(), state.getBadFruit(), tactic);
+        if (costType == null) {
+            addActionRejectedEvent(roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
+            return null;
+        }
+        if ("GOOD_FRUIT".equals(costType)) {
+            state.setFrozenGoodFruit(state.getFrozenGoodFruit() + Math.max(0, tactic.getGoodFruitCost()));
+        }
+        return costType;
+    }
+
+    LycheeRuleSet.RushTacticRule consumeReservedBreakOrder(GameContext gameContext, LycheeTeamState state,
+                                                           ActionType actionType, String costType, int round,
+                                                           LycheeRoundEvents roundEvents) {
+        if (state == null || costType == null) {
+            return null;
+        }
+        LycheeRuleSet.RushTacticRule tactic = breakOrderRule(gameContext);
+        if (tactic == null || state.getRushTacticUsedCount() >= maxRushTactics(gameContext)
+                || !canBindBreakOrder(gameContext, actionType)) {
+            releaseReservedBreakOrder(gameContext, state, costType);
+            return null;
+        }
+        if (!payBreakOrderCostType(state, tactic, costType)) {
+            releaseReservedBreakOrder(gameContext, state, costType);
+            addActionRejectedEvent(roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
+            return null;
+        }
+        state.setRushTacticUsed(true);
+        state.setRushTacticUsedCount(state.getRushTacticUsedCount() + 1);
+        state.setBreakOrderReady(false);
+        addEvent(roundEvents, round, "BREAK_ORDER_BIND")
+                .put("playerId", state.getPlayerId())
+                .put("bindAction", actionType.name())
+                .put("costType", costType);
+        return tactic;
+    }
+
+    void releaseReservedBreakOrder(GameContext gameContext, LycheeTeamState state, String costType) {
+        if (state == null || costType == null || !"GOOD_FRUIT".equals(costType)) {
+            return;
+        }
+        LycheeRuleSet.RushTacticRule tactic = breakOrderRule(gameContext);
+        int goodFruitCost = tactic == null ? 0 : Math.max(0, tactic.getGoodFruitCost());
+        state.setFrozenGoodFruit(Math.max(0, state.getFrozenGoodFruit() - goodFruitCost));
+    }
+
     /** 扣除破令消耗。 */
     private String payBreakOrderCost(GameContext gameContext, LycheeTeamState state,
                                      LycheeRuleSet.RushTacticRule tactic, int round,
                                      LycheeRoundEvents roundEvents) {
-        int goodFruitCost = Math.max(0, tactic.getGoodFruitCost());
-        int badFruitFallbackCost = Math.max(0, tactic.getBadFruitCost());
-        if (state.getGoodFruit() >= goodFruitCost) {
-            state.setGoodFruit(state.getGoodFruit() - goodFruitCost);
-            return "GOOD_FRUIT";
-        }
-        if (badFruitFallbackCost > 0 && state.getBadFruit() >= badFruitFallbackCost) {
-            state.setBadFruit(state.getBadFruit() - badFruitFallbackCost);
-            return "BAD_FRUIT";
+        String costType = breakOrderCostType(state.getGoodFruit(), state.getBadFruit(), tactic);
+        if (costType != null && payBreakOrderCostType(state, tactic, costType)) {
+            return costType;
         }
         addActionRejectedEvent(roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
         return null;
+    }
+
+    private String breakOrderCostType(int goodFruit, int badFruit, LycheeRuleSet.RushTacticRule tactic) {
+        if (tactic == null) {
+            return null;
+        }
+        int badFruitCost = Math.max(0, tactic.getBadFruitCost());
+        if (badFruitCost > 0 && badFruit >= badFruitCost) {
+            return "BAD_FRUIT";
+        }
+        int goodFruitCost = Math.max(0, tactic.getGoodFruitCost());
+        if (goodFruit >= goodFruitCost) {
+            return "GOOD_FRUIT";
+        }
+        return null;
+    }
+
+    private boolean payBreakOrderCostType(LycheeTeamState state, LycheeRuleSet.RushTacticRule tactic,
+                                          String costType) {
+        if ("BAD_FRUIT".equals(costType)) {
+            int badFruitCost = Math.max(0, tactic.getBadFruitCost());
+            if (state.getBadFruit() < badFruitCost) {
+                return false;
+            }
+            state.setBadFruit(state.getBadFruit() - badFruitCost);
+            return true;
+        }
+        if ("GOOD_FRUIT".equals(costType)) {
+            int goodFruitCost = Math.max(0, tactic.getGoodFruitCost());
+            if (state.getGoodFruit() < goodFruitCost) {
+                return false;
+            }
+            state.setGoodFruit(state.getGoodFruit() - goodFruitCost);
+            state.setFrozenGoodFruit(Math.max(0, state.getFrozenGoodFruit() - goodFruitCost));
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -1461,7 +1583,6 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         if ("VERIFY_GATE".equals(state.getCurrentProcessType())) {
             state.setVerified(true);
             state.setState("IDLE");
-            taskService.completeAutoTasks(gameContext, state, state.getCurrentNodeId(), "RUSH_VERIFY_GATE", round, roundEvents);
             consumeAppliedScoutMarker(gameContext, state, round, roundEvents);
             addEvent(roundEvents, round, "VERIFY_GATE_COMPLETE")
                     .put("playerId", state.getPlayerId())
@@ -1475,12 +1596,27 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         } else if ("CLEAR_OBSTACLE".equals(state.getCurrentProcessType())) {
             completeClearObstacle(gameContext, state, round, roundEvents);
         } else if ("FORCED_PASS".equals(state.getCurrentProcessType())) {
-            state.setForcedPassReadyNodeId(state.getProcessTargetNodeId());
+            String targetNodeId = state.getProcessTargetNodeId();
+            state.setCurrentNodeId(targetNodeId);
+            state.getProcessedNodeIds().remove(targetNodeId);
+            state.setNextNodeId(null);
+            state.setRouteEdgeId(null);
+            state.setRouteType(null);
+            state.setCurrentEdgeCost(0);
+            state.setMoveProgressRound(0);
+            state.setMoveProgress(0.0D);
+            state.setEdgeProgressPermille(0);
+            state.setEdgeProgressMs(0);
+            state.setEdgeTotalMs(0);
+            state.setForcedPassReadyNodeId(null);
             state.setLastForcedPassNodeId(state.getProcessTargetNodeId());
             state.setState("IDLE");
             addEvent(roundEvents, round, "FORCED_PASS_END")
                     .put("playerId", state.getPlayerId())
-                    .put("targetNodeId", state.getProcessTargetNodeId());
+                    .put("targetNodeId", targetNodeId);
+            addEvent(roundEvents, round, "NODE_ENTER")
+                    .put("playerId", state.getPlayerId())
+                    .put("nodeId", targetNodeId);
         } else if ("RESTING".equals(state.getCurrentProcessType())) {
             state.setState("IDLE");
         } else {
@@ -1681,6 +1817,23 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         state.setProcessRemainingRound(safeTotalRound);
         state.setProcessStartedRound(startedRound);
         state.setState(processStateName(processType));
+    }
+
+    void cancelProcessForWindow(LycheeTeamState state) {
+        if (state == null) {
+            return;
+        }
+        state.setFrozenGoodFruit(0);
+        state.setCurrentProcessType(null);
+        state.setProcessTargetNodeId(null);
+        state.setProcessRemainingRound(0);
+        state.setProcessTotalRound(0);
+        state.setProcessStartedRound(0);
+        state.setProcessResourceType(null);
+        state.setProcessTaskId(null);
+        state.setProcessDefense(0);
+        state.setCurrentScoutMarkerNodeId(null);
+        state.setState("CONTESTING");
     }
 
     /** 同步玩家元数据。 */

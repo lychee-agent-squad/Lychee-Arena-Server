@@ -68,44 +68,6 @@ class LycheeTaskService {
     }
 
     // 急策触发后补发任务分：只在急策触发回合给已达门或已交付队伍结算。
-    void completeRushRetroTasks(GameContext gameContext, int round, LycheeRoundEvents roundEvents) {
-        LycheeMatchState matchState = LycheeGameRoleKeeper.matchState(gameContext);
-        if (!matchState.isRushActive() || matchState.getRushTriggerRound() != round) {
-            return;
-        }
-        LycheeTaskState retroTask = matchState.getTasks()
-                .stream()
-                .filter(task -> "RUSH_VERIFY_GATE".equals(task.getProcessType()))
-                .findFirst()
-                .orElse(null);
-        int configuredScore = retroTask == null ? 20 : Math.max(0, retroTask.getScore());
-        for (LycheeTeamState state : LycheeGameRoleKeeper.getTeamStates(gameContext)) {
-            if (state.isRushRetroTaskCompleted() || (!state.isVerified() && !state.isDelivered())) {
-                continue;
-            }
-            int before = state.getTaskScore();
-            int cap = Math.max(0, LycheeGameRoleKeeper.ruleSet(gameContext).getScoring().getTaskScoreCap());
-            state.setTaskScore(Math.min(cap, state.getTaskScore() + configuredScore));
-            int awarded = state.getTaskScore() - before;
-            state.setRushRetroTaskCompleted(true);
-            if (state.isDelivered()) {
-                scoringService.applyTaskScoreToScoreDetail(gameContext, state);
-            }
-            if (retroTask != null && !retroTask.isCompleted()) {
-                retroTask.setActive(false);
-                retroTask.setCompleted(true);
-                retroTask.setOwnerPlayerId(state.getPlayerId());
-            }
-            addEvent(roundEvents, round, "TASK_RETRO_COMPLETE")
-                    .put("taskId", retroTask == null ? "T09_RUSH" : retroTask.getTaskId())
-                    .put("playerId", state.getPlayerId())
-                    .put("reason", state.isDelivered()
-                            ? "RUSH_TRIGGERED_AFTER_DELIVERED" : "RUSH_TRIGGERED_AFTER_VERIFIED")
-                    .put("scoreAwarded", awarded)
-                    .put("taskScore", state.getTaskScore());
-        }
-    }
-
     // 到期任务失效：过期的任务从活跃池移除。
     void expireTasks(GameContext gameContext, int round, LycheeRoundEvents roundEvents) {
         for (LycheeTaskState task : LycheeGameRoleKeeper.matchState(gameContext).getTasks()) {
@@ -312,6 +274,9 @@ class LycheeTaskService {
     // 自动完成类型任务：交付、验宫、窗口触发任务在到达目标时统一收口。
     void completeAutoTasks(GameContext gameContext, LycheeTeamState state, String nodeId,
                            String processType, int round, LycheeRoundEvents roundEvents) {
+        if ("RUSH_VERIFY_GATE".equals(processType)) {
+            return;
+        }
         if ("RUSH_VERIFY_GATE".equals(processType) && !LycheeGameRoleKeeper.isRushPhase(gameContext, round)) {
             return;
         }
@@ -418,18 +383,17 @@ class LycheeTaskService {
 
     // 按刷新来源拆分模板池：T09宫门催运只允许由RUSH刷新创建，普通刷新不能提前生成。
     private List<LycheeRuleSet.TaskTemplateRule> templatesForRefresh(GameContext gameContext,
-                                                                     LycheeRuleSet.TaskRefreshRule refresh) {
+                                                                      LycheeRuleSet.TaskRefreshRule refresh) {
+        if (refresh.isRush()) {
+            return new ArrayList<>();
+        }
         return LycheeGameRoleKeeper.ruleSet(gameContext).getTasks().getTemplates()
                 .stream()
-                .filter(template -> refresh.isRush() == isRushTaskTemplate(template))
+                .filter(template -> !"RUSH_VERIFY_GATE".equals(template.getProcessType()))
                 .collect(Collectors.toList());
     }
 
     // 当前定稿版用 RUSH_VERIFY_GATE 标识宫宴冲刺任务模板。
-    private boolean isRushTaskTemplate(LycheeRuleSet.TaskTemplateRule template) {
-        return template != null && "RUSH_VERIFY_GATE".equals(template.getProcessType());
-    }
-
     // 生成单条任务实例：分配唯一ID、刷新来源、过期和rush属性。
     private Optional<LycheeTaskState> createTask(GameContext gameContext, LycheeRuleSet.TaskRefreshRule refresh,
                                                  List<LycheeRuleSet.TaskTemplateRule> templates, int round,

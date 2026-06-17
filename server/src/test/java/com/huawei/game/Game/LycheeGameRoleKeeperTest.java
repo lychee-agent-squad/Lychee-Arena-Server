@@ -147,14 +147,10 @@ class LycheeGameRoleKeeperTest {
         assertThat(ruleSet.getTasks().getMaxInstances()).isEqualTo(6);
         assertThat(ruleSet.getTasks().getTemplates())
                 .extracting(LycheeRuleSet.TaskTemplateRule::getTaskTemplateId)
-                .containsExactly("T01", "T02", "T04", "T06", "T08", "T09")
+                .containsExactly("T01", "T02", "T04", "T06", "T08")
                 .doesNotContain("T03", "T05", "T07", "T10");
         assertThat(ruleSet.getTasks().getRefreshes())
-                .anySatisfy(refresh -> {
-                    assertThat(refresh.isRush()).isTrue();
-                    assertThat(refresh.getCount()).isEqualTo(1);
-                    assertThat(refresh.getExpireRound()).isZero();
-                });
+                .noneSatisfy(refresh -> assertThat(refresh.isRush()).isTrue());
         assertThat(ruleSet.getBounty().getRewards().keySet()).contains("NORMAL_BOUNTY", "KEY_BOUNTY");
         assertThat(ruleSet.getBounty().getRandomRewardPool()).isEmpty();
         assertThat(ruleSet.getBounty().getRewards().values())
@@ -230,10 +226,8 @@ class LycheeGameRoleKeeperTest {
             assertThat(template.getTaskTemplateId()).isEqualTo("T01");
             assertThat(template.getCandidateNodeIds()).containsExactly("N02");
         });
-        assertThat(ruleSet.getTasks().getTemplates()).anySatisfy(template -> {
-            assertThat(template.getTaskTemplateId()).isEqualTo("T09");
-            assertThat(template.getCandidateNodeIds()).containsExactly("N03");
-        });
+        assertThat(ruleSet.getTasks().getTemplates())
+                .noneSatisfy(template -> assertThat(template.getTaskTemplateId()).isEqualTo("T09"));
     }
 
     @Test
@@ -755,7 +749,6 @@ class LycheeGameRoleKeeperTest {
         gameplay.getProcessNodes().add(processNode);
 
         gameplay.getTaskCandidates().put("T01", Collections.singletonList("N02"));
-        gameplay.getTaskCandidates().put("T09", Collections.singletonList("N03"));
         gameplay.setObstacleCandidateNodeIds(Collections.singletonList("N05"));
         map.setGameplay(gameplay);
         return map;
@@ -800,11 +793,6 @@ class LycheeGameRoleKeeperTest {
         normalTask.setTaskTemplateId("T01");
         normalTask.setCandidateNodeIds(Collections.singletonList("S97"));
         ruleSet.getTasks().getTemplates().add(normalTask);
-
-        LycheeRuleSet.TaskTemplateRule rushTask = new LycheeRuleSet.TaskTemplateRule();
-        rushTask.setTaskTemplateId("T09");
-        rushTask.setCandidateNodeIds(Collections.singletonList("S96"));
-        ruleSet.getTasks().getTemplates().add(rushTask);
 
         ruleSet.getObstacles().getTypes().add("ROCKFALL");
         ruleSet.getObstacles().setCandidateNodeIds(Collections.singletonList("S95"));

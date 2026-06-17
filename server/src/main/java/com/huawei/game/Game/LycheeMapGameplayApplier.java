@@ -14,7 +14,6 @@ import java.util.Set;
  * Applies optional map_config.json gameplay bindings to the runtime rule set.
  */
 final class LycheeMapGameplayApplier {
-    private static final String RUSH_TASK_TEMPLATE_ID = "T09";
     private static final String VERIFY_PROCESS_TYPE = "VERIFY";
 
     private LycheeMapGameplayApplier() {
@@ -41,8 +40,7 @@ final class LycheeMapGameplayApplier {
             applyGateProcessFallback(ruleSet, roles);
         }
 
-        Set<String> overriddenTaskTemplateIds = applyTaskCandidates(ruleSet, gameplay.getTaskCandidates());
-        applyRushTaskFallback(ruleSet, roles, overriddenTaskTemplateIds);
+        applyTaskCandidates(ruleSet, gameplay.getTaskCandidates());
 
         List<String> obstacleCandidateNodeIds = safeList(gameplay.getObstacleCandidateNodeIds());
         if (!obstacleCandidateNodeIds.isEmpty()) {
@@ -117,15 +115,6 @@ final class LycheeMapGameplayApplier {
             overriddenTaskTemplateIds.add(entry.getKey());
         }
         return overriddenTaskTemplateIds;
-    }
-
-    private static void applyRushTaskFallback(LycheeRuleSet ruleSet, GameStartMap.GameplayRoles roles,
-                                              Set<String> overriddenTaskTemplateIds) {
-        if (roles == null || !hasText(roles.getGateNodeId())
-                || overriddenTaskTemplateIds.contains(RUSH_TASK_TEMPLATE_ID)) {
-            return;
-        }
-        updateTaskCandidate(ruleSet, RUSH_TASK_TEMPLATE_ID, Collections.singletonList(roles.getGateNodeId()));
     }
 
     private static void updateTaskCandidate(LycheeRuleSet ruleSet, String taskTemplateId, List<String> nodeIds) {

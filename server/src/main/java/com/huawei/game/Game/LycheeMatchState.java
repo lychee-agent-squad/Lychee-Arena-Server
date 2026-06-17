@@ -4,9 +4,11 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Getter
 @Setter
@@ -22,6 +24,10 @@ public class LycheeMatchState {
 
     /** 平局后重复窗口争夺抑制表，value 为抑制截止回合。 */
     private Map<String, Integer> windowDrawSuppressUntilRound = new LinkedHashMap<>();
+
+    private Map<String, Integer> windowDrawCycleResetRound = new LinkedHashMap<>();
+
+    private Set<String> lateResourceContestKeys = new HashSet<>();
 
     /** 本回合公共对象读条锁快照，key 为任务或资源对象标识。 */
     private Map<String, LycheeObjectProcessLock> objectProcessLocks = new LinkedHashMap<>();

@@ -171,16 +171,14 @@
     "refreshes": [
       {"round": 1, "count": 2, "expireRound": 180},
       {"round": 180, "count": 2, "expireRound": 180},
-      {"round": 360, "count": 2, "expireRound": 150},
-      {"round": 390, "count": 1, "expireRound": 0, "rush": true}
+      {"round": 360, "count": 2, "expireRound": 150}
     ],
     "templates": [
       {"taskTemplateId": "T01", "name": "限时过关", "candidateNodeIds": ["S03", "S10", "S11"], "processType": "PASS_NODE", "processRound": 3, "score": 20},
       {"taskTemplateId": "T02", "name": "抵驿催运", "candidateNodeIds": ["S02", "S07", "S09", "S13"], "processType": "STATION_PROCESS", "processRound": 4, "score": 20},
       {"taskTemplateId": "T04", "name": "清障任务", "candidateNodeIds": ["S06", "S08"], "processType": "CLEAR_OBSTACLE", "processRound": 6, "score": 20},
       {"taskTemplateId": "T06", "name": "争马换乘", "candidateNodeIds": ["S04", "S07", "S09"], "processType": "WIN_HORSE_WINDOW", "processRound": 4, "requiredResourceTypes": ["FAST_HORSE", "SHORT_HORSE"], "score": 20},
-      {"taskTemplateId": "T08", "name": "码头争船", "candidateNodeIds": ["S04", "S05"], "processType": "WIN_DOCK_WINDOW", "processRound": 6, "score": 20},
-      {"taskTemplateId": "T09", "name": "宫门催运", "candidateNodeIds": ["S14"], "processType": "RUSH_VERIFY_GATE", "processRound": 6, "score": 25}
+      {"taskTemplateId": "T08", "name": "码头争船", "candidateNodeIds": ["S04", "S05"], "processType": "WIN_DOCK_WINDOW", "processRound": 6, "score": 20}
     ]
   },
   "bounty": {
@@ -206,7 +204,7 @@
     "maxTacticsPerTeam": 1,
     "tactics": {
       "RUSH_SPEED": {"goodFruitCost": 2, "durationRound": 15, "moveMultiplier": 0.7, "freshnessMultiplier": 1.25},
-      "RUSH_PROTECT": {"goodFruitCost": 1, "durationRound": 20, "freshnessMultiplier": 0.6},
+      "RUSH_PROTECT": {"goodFruitCost": 0, "durationRound": 30, "freshnessMultiplier": 0.2},
       "BREAK_ORDER": {"goodFruitCost": 1, "badFruitCost": 2, "attackBonus": 3, "verifyRoundReduction": 3, "minVerifyRound": 3, "bindActions": ["BREAK_GUARD", "VERIFY_GATE"]}
     }
   },

@@ -101,6 +101,10 @@ class LycheeGuardService {
             keeper.addActionRejectedEvent(roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
             return;
         }
+        if (keeper.rejectIfBreakOrderUnavailableAfterDeclaredCost(gameContext, state, action,
+                ActionType.BREAK_GUARD, goodFruit, badFruit, round, roundEvents)) {
+            return;
+        }
         state.setGoodFruit(state.getGoodFruit() - goodFruit);
         state.setBadFruit(state.getBadFruit() - badFruit);
         LycheeRuleSet.RushTacticRule breakOrder = keeper.consumeBreakOrder(gameContext, state, action,
@@ -142,22 +146,24 @@ class LycheeGuardService {
             keeper.addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_FOUND");
             return;
         }
-        boolean blockedByGuard = isBlockedByEnemyGuard(state, nodeState, roundEvents);
-        boolean blockedByObstacle = !blockedByGuard && nodeState.isHasObstacle();
-        if (blockedByObstacle && !canReachObstacleTarget(gameContext, state, targetNodeId)) {
+        if (!canReachObstacleTarget(gameContext, state, targetNodeId)) {
             keeper.addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_REACHABLE");
             return;
         }
+        boolean blockedByGuard = isBlockedByEnemyGuard(state, nodeState, roundEvents);
+        boolean blockedByObstacle = !blockedByGuard && nodeState.isHasObstacle();
         if (!blockedByGuard && !blockedByObstacle) {
             keeper.addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_FOUND");
             return;
         }
         int tax = forcedPassTax(gameContext, nodeState, blockedByObstacle);
-        keeper.startProcess(gameContext, state, "FORCED_PASS", targetNodeId, tax, round, roundEvents);
+        int totalRound = keeper.forcedPassTotalRound(gameContext, state, targetNodeId, tax, round);
+        keeper.startProcess(gameContext, state, "FORCED_PASS", targetNodeId, totalRound, round, roundEvents);
         addEvent(roundEvents, round, "FORCED_PASS_START")
                 .put("playerId", state.getPlayerId())
                 .put("targetNodeId", targetNodeId)
                 .put("timeTax", tax)
+                .put("totalRound", totalRound)
                 .put("blockType", blockedByObstacle ? "OBSTACLE" : "GUARD");
     }
 
