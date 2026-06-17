@@ -1091,30 +1091,14 @@ class LycheePhase3RuleTest {
     }
 
     @Test
-    void rushPhasePersistsAfterTriggerWithoutRefreshingGateScoreTasks() {
+    void rushPhasePersistsAfterTriggerWithoutTaskRefreshCompatibility() {
         GameContext context = createContext(defaultConfig(), gateContestMap());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
         ruleSet.getRush().getTrigger().setMinRound(1);
         ruleSet.getRush().getTrigger().setForceRound(100);
         ruleSet.getRush().getTrigger().setGateChebyshevDistance(0);
-        ruleSet.getTasks().setMaxActive(2);
-        ruleSet.getTasks().setMaxInstances(2);
         ruleSet.getTasks().getRefreshes().clear();
-        LycheeRuleSet.TaskRefreshRule rushRefresh = new LycheeRuleSet.TaskRefreshRule();
-        rushRefresh.setRound(390);
-        rushRefresh.setCount(2);
-        rushRefresh.setExpireRound(20);
-        rushRefresh.setRush(true);
-        ruleSet.getTasks().getRefreshes().add(rushRefresh);
         ruleSet.getTasks().getTemplates().clear();
-        LycheeRuleSet.TaskTemplateRule template = new LycheeRuleSet.TaskTemplateRule();
-        template.setTaskTemplateId("T_RUSH");
-        template.setName("终局催运");
-        template.getCandidateNodeIds().addAll(Arrays.asList("S10", "S15"));
-        template.setProcessType("RUSH_VERIFY_GATE");
-        template.setProcessRound(1);
-        template.setScore(20);
-        ruleSet.getTasks().getTemplates().add(template);
         context.putBean(ruleSet);
         keeper.init(context);
         LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
@@ -1125,7 +1109,6 @@ class LycheePhase3RuleTest {
         playRound(context);
 
         assertThat(context.getRequiredBean(LycheeMatchState.class).getTasks())
-                .filteredOn(LycheeTaskState::isRush)
                 .isEmpty();
         nextRound(context);
 
@@ -1233,45 +1216,7 @@ class LycheePhase3RuleTest {
     }
 
     @Test
-    void rushTaskRefreshDoesNotCreateGateScoreTasks() {
-        GameContext context = createContext(defaultConfig(), gateContestMap());
-        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
-        ruleSet.getRush().getTrigger().setMinRound(1);
-        ruleSet.getRush().getTrigger().setForceRound(100);
-        ruleSet.getRush().getTrigger().setGateChebyshevDistance(0);
-        ruleSet.getTasks().setMaxActive(3);
-        ruleSet.getTasks().setMaxInstances(10);
-        ruleSet.getTasks().getRefreshes().clear();
-        LycheeRuleSet.TaskRefreshRule rushRefresh = new LycheeRuleSet.TaskRefreshRule();
-        rushRefresh.setRound(390);
-        rushRefresh.setCount(2);
-        rushRefresh.setExpireRound(20);
-        rushRefresh.setRush(true);
-        ruleSet.getTasks().getRefreshes().add(rushRefresh);
-        ruleSet.getTasks().getTemplates().clear();
-        LycheeRuleSet.TaskTemplateRule rushTemplate = taskTemplate("T_RUSH", "RUSH_VERIFY_GATE", "S10", 1, 20);
-        rushTemplate.getCandidateNodeIds().add("S15");
-        ruleSet.getTasks().getTemplates().add(rushTemplate);
-        context.putBean(ruleSet);
-        keeper.init(context);
-        LycheeRuleSet.TaskTemplateRule normalTemplate = taskTemplate("T_NORMAL", "STATION_PROCESS", "S10", 1, 15);
-        addTask(context, normalTemplate, "N_1", "S10", 1, 100);
-        addTask(context, normalTemplate, "N_2", "S10", 1, 100);
-        addTask(context, normalTemplate, "N_3", "S10", 1, 100);
-        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
-        red.setCurrentNodeId("S14");
-
-        appendWait(context, 1, 1001);
-        appendWait(context, 1, 2002);
-        playRound(context);
-
-        assertThat(context.getRequiredBean(LycheeMatchState.class).getTasks())
-                .filteredOn(LycheeTaskState::isRush)
-                .isEmpty();
-    }
-
-    @Test
-    void normalTaskRefreshDoesNotCreateRushVerifyGateTask() {
+    void normalTaskRefreshUsesCurrentDefaultTaskTemplates() {
         GameContext context = createContext(defaultConfig(), taskScheduleMap());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
         ruleSet.getTasks().setMaxActive(10);
@@ -1289,46 +1234,6 @@ class LycheePhase3RuleTest {
 
         appendWait(context, 1, 1001);
         appendWait(context, 1, 2002);
-        playRound(context);
-
-        assertThat(context.getRequiredBean(LycheeMatchState.class).getTasks())
-                .extracting(LycheeTaskState::getTaskTemplateId)
-                .doesNotContain("T09");
-    }
-
-    @Test
-    void rushTaskRefreshDoesNotCreateT09AfterNormalInstanceCapIsReached() {
-        GameContext context = createContext(defaultConfig(), taskScheduleMap());
-        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
-        ruleSet.getRush().getTrigger().setMinRound(2);
-        ruleSet.getRush().getTrigger().setForceRound(2);
-        ruleSet.getRush().getTrigger().setRemainingDeliveryRound(0);
-        ruleSet.getTasks().setMaxActive(10);
-        ruleSet.getTasks().setMaxInstances(5);
-        ruleSet.getTasks().getRefreshes().clear();
-        LycheeRuleSet.TaskRefreshRule normalRefresh = new LycheeRuleSet.TaskRefreshRule();
-        normalRefresh.setRound(1);
-        normalRefresh.setCount(5);
-        normalRefresh.setExpireRound(60);
-        ruleSet.getTasks().getRefreshes().add(normalRefresh);
-        LycheeRuleSet.TaskRefreshRule rushRefresh = new LycheeRuleSet.TaskRefreshRule();
-        rushRefresh.setRound(390);
-        rushRefresh.setCount(1);
-        rushRefresh.setExpireRound(0);
-        rushRefresh.setRush(true);
-        ruleSet.getTasks().getRefreshes().add(rushRefresh);
-        ruleSet.getTasks().getTemplates().clear();
-        addDefaultTaskScheduleTemplates(ruleSet);
-        context.putBean(ruleSet);
-        keeper.init(context);
-
-        appendWait(context, 1, 1001);
-        appendWait(context, 1, 2002);
-        playRound(context);
-        nextRound(context);
-
-        appendWait(context, 2, 1001);
-        appendWait(context, 2, 2002);
         playRound(context);
 
         assertThat(context.getRequiredBean(LycheeMatchState.class).getTasks())
@@ -2046,74 +1951,6 @@ class LycheePhase3RuleTest {
     }
 
     @Test
-    void rushVerifyGateTaskDoesNotAwardTaskScoreWhenGateVerifyCompletes() {
-        GameContext context = createContext(defaultConfig(), gateContestMap());
-        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
-        ruleSet.getRush().getTrigger().setMinRound(1);
-        ruleSet.getRush().getTrigger().setForceRound(1);
-        ruleSet.getProcess().setVerifyGateRound(2);
-        LycheeRuleSet.TaskTemplateRule template = taskTemplate("T_RUSH_GATE", "RUSH_VERIFY_GATE", "S14", 6, 20);
-        ruleSet.getTasks().getTemplates().add(template);
-        context.putBean(ruleSet);
-        keeper.init(context);
-        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
-        red.setCurrentNodeId("S14");
-        LycheeTaskState task = addTask(context, template, "TASK_RUSH_GATE", "S14", 1, 20);
-
-        appendMain(context, 1, 1001, RoleAction.builder()
-                .action(ActionType.VERIFY_GATE)
-                .targetNodeId("S14")
-                .build());
-        appendWait(context, 1, 2002);
-        playRound(context);
-        nextRound(context);
-
-        appendWait(context, 2, 1001);
-        appendWait(context, 2, 2002);
-        playRound(context);
-
-        assertThat(red.isVerified()).isTrue();
-        assertThat(task.isCompleted()).isFalse();
-        assertThat(red.getTaskScore()).isZero();
-    }
-
-    @Test
-    void rushTriggerDoesNotRetroCompleteT09ForAlreadyVerifiedTeam() {
-        GameContext context = createContext(defaultConfig(), gateContestMap());
-        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
-        ruleSet.getRush().getTrigger().setMinRound(1);
-        ruleSet.getRush().getTrigger().setForceRound(1);
-        ruleSet.getTasks().setMaxInstances(1);
-        ruleSet.getTasks().setMaxActive(0);
-        ruleSet.getTasks().getRefreshes().clear();
-        LycheeRuleSet.TaskRefreshRule rushRefresh = new LycheeRuleSet.TaskRefreshRule();
-        rushRefresh.setRound(390);
-        rushRefresh.setCount(1);
-        rushRefresh.setExpireRound(20);
-        rushRefresh.setRush(true);
-        ruleSet.getTasks().getRefreshes().add(rushRefresh);
-        ruleSet.getTasks().getTemplates().clear();
-        LycheeRuleSet.TaskTemplateRule t09 = taskTemplate("T09", "RUSH_VERIFY_GATE", "S14", 6, 20);
-        ruleSet.getTasks().getTemplates().add(t09);
-        context.putBean(ruleSet);
-        keeper.init(context);
-        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
-        red.setCurrentNodeId("S15");
-        red.setVerified(true);
-
-        appendWait(context, 1, 1001);
-        appendWait(context, 1, 2002);
-        playRound(context);
-
-        assertThat(context.getRequiredBean(LycheeMatchState.class).getTasks())
-                .filteredOn(task -> "T09".equals(task.getTaskTemplateId()))
-                .isEmpty();
-        assertThat(red.getTaskScore()).isZero();
-        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
-                .noneSatisfy(event -> assertThat(event.getType()).isEqualTo("TASK_RETRO_COMPLETE"));
-    }
-
-    @Test
     void breakOrderBoundGateWindowDrawDoesNotConsumeTacticOrFruit() {
         GameContext context = createContext(defaultConfig(), gateContestMap());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
@@ -2210,14 +2047,7 @@ class LycheePhase3RuleTest {
         ruleSet.getRush().getTrigger().setForceRound(2);
         ruleSet.getRush().getTrigger().setRemainingDeliveryRound(0);
         ruleSet.getTasks().getRefreshes().clear();
-        LycheeRuleSet.TaskRefreshRule rushRefresh = new LycheeRuleSet.TaskRefreshRule();
-        rushRefresh.setRound(390);
-        rushRefresh.setCount(1);
-        rushRefresh.setExpireRound(0);
-        rushRefresh.setRush(true);
-        ruleSet.getTasks().getRefreshes().add(rushRefresh);
         ruleSet.getTasks().getTemplates().clear();
-        ruleSet.getTasks().getTemplates().add(taskTemplate("T09", "RUSH_VERIFY_GATE", "S14", 6, 20));
         context.putBean(ruleSet);
         keeper.init(context);
         LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);

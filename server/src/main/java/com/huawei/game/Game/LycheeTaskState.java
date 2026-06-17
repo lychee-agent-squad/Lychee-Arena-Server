@@ -33,9 +33,6 @@ public class LycheeTaskState {
     /** 过期回合。 */
     private int expireRound;
 
-    /** 是否宫宴冲刺任务。 */
-    private boolean rush;
-
     /** 是否生效。 */
     private boolean active = true;
 

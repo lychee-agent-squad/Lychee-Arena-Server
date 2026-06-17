@@ -149,8 +149,6 @@ class LycheeGameRoleKeeperTest {
                 .extracting(LycheeRuleSet.TaskTemplateRule::getTaskTemplateId)
                 .containsExactly("T01", "T02", "T04", "T06", "T08")
                 .doesNotContain("T03", "T05", "T07", "T10");
-        assertThat(ruleSet.getTasks().getRefreshes())
-                .noneSatisfy(refresh -> assertThat(refresh.isRush()).isTrue());
         assertThat(ruleSet.getBounty().getRewards().keySet()).contains("NORMAL_BOUNTY", "KEY_BOUNTY");
         assertThat(ruleSet.getBounty().getRandomRewardPool()).isEmpty();
         assertThat(ruleSet.getBounty().getRewards().values())

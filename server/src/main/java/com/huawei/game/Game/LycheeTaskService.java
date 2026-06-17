@@ -3,7 +3,6 @@ package com.huawei.game.Game;
 import com.huawei.game.action.RoleAction;
 import com.huawei.game.config.LycheeRuleSet;
 
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -31,24 +30,24 @@ class LycheeTaskService {
         this.scoringService = scoringService;
     }
 
-    // 刷新皇榜任务：按回合规则和Rush触发条件生成新任务并记日志。
+    // 刷新皇榜任务：按回合规则生成新任务并记日志。
     void refreshTasks(GameContext gameContext, int round, LycheeRoundEvents roundEvents) {
         LycheeRuleSet.TaskRules taskRules = LycheeGameRoleKeeper.ruleSet(gameContext).getTasks();
         if (taskRules.getTemplates().isEmpty()) {
             return;
         }
         for (LycheeRuleSet.TaskRefreshRule refresh : taskRules.getRefreshes()) {
-            if (!shouldRefreshTasks(gameContext, refresh, round)) {
+            if (!shouldRefreshTasks(refresh, round)) {
                 continue;
             }
-            List<LycheeRuleSet.TaskTemplateRule> templates = templatesForRefresh(gameContext, refresh);
+            List<LycheeRuleSet.TaskTemplateRule> templates = templatesForRefresh(gameContext);
             if (templates.isEmpty()) {
                 continue;
             }
             Set<String> batchTargetNodeIds = new HashSet<>();
             for (int i = 0; i < refresh.getCount(); i++) {
-                if (!refresh.isRush() && (normalTaskInstanceCount(gameContext) >= taskRules.getMaxInstances()
-                        || activeNormalTaskCount(gameContext, round) >= taskRules.getMaxActive())) {
+                if (taskInstanceCount(gameContext) >= taskRules.getMaxInstances()
+                        || activeTaskCount(gameContext, round) >= taskRules.getMaxActive()) {
                     return;
                 }
                 Optional<LycheeTaskState> taskOpt = createTask(gameContext, refresh, templates, round, batchTargetNodeIds);
@@ -274,12 +273,6 @@ class LycheeTaskService {
     // 自动完成类型任务：交付、验宫、窗口触发任务在到达目标时统一收口。
     void completeAutoTasks(GameContext gameContext, LycheeTeamState state, String nodeId,
                            String processType, int round, LycheeRoundEvents roundEvents) {
-        if ("RUSH_VERIFY_GATE".equals(processType)) {
-            return;
-        }
-        if ("RUSH_VERIFY_GATE".equals(processType) && !LycheeGameRoleKeeper.isRushPhase(gameContext, round)) {
-            return;
-        }
         List<LycheeTaskState> tasks = LycheeGameRoleKeeper.matchState(gameContext).getTasks()
                 .stream()
                 .filter(task -> task.isActive() && !task.isCompleted())
@@ -371,30 +364,17 @@ class LycheeTaskService {
         }
     }
 
-    // 判断当前回合是否该执行这条刷新规则（rush规则与普通定点刷新分流）。
-    private boolean shouldRefreshTasks(GameContext gameContext, LycheeRuleSet.TaskRefreshRule refresh, int round) {
-        // 普通任务按配置轮次刷新；RUSH 任务只在实际触发急策的 Tick 刷新一次。
-        if (refresh.isRush()) {
-            LycheeMatchState matchState = LycheeGameRoleKeeper.matchState(gameContext);
-            return matchState.isRushActive() && matchState.getRushTriggerRound() == round;
-        }
+    // 判断当前回合是否该执行这条刷新规则。
+    private boolean shouldRefreshTasks(LycheeRuleSet.TaskRefreshRule refresh, int round) {
         return refresh.getRound() == round;
     }
 
-    // 按刷新来源拆分模板池：T09宫门催运只允许由RUSH刷新创建，普通刷新不能提前生成。
-    private List<LycheeRuleSet.TaskTemplateRule> templatesForRefresh(GameContext gameContext,
-                                                                      LycheeRuleSet.TaskRefreshRule refresh) {
-        if (refresh.isRush()) {
-            return new ArrayList<>();
-        }
-        return LycheeGameRoleKeeper.ruleSet(gameContext).getTasks().getTemplates()
-                .stream()
-                .filter(template -> !"RUSH_VERIFY_GATE".equals(template.getProcessType()))
-                .collect(Collectors.toList());
+    // 返回当前任务模板池。
+    private List<LycheeRuleSet.TaskTemplateRule> templatesForRefresh(GameContext gameContext) {
+        return LycheeGameRoleKeeper.ruleSet(gameContext).getTasks().getTemplates();
     }
 
-    // 当前定稿版用 RUSH_VERIFY_GATE 标识宫宴冲刺任务模板。
-    // 生成单条任务实例：分配唯一ID、刷新来源、过期和rush属性。
+    // 生成单条任务实例：分配唯一ID、刷新来源和过期回合。
     private Optional<LycheeTaskState> createTask(GameContext gameContext, LycheeRuleSet.TaskRefreshRule refresh,
                                                  List<LycheeRuleSet.TaskTemplateRule> templates, int round,
                                                  Set<String> batchTargetNodeIds) {
@@ -417,7 +397,6 @@ class LycheeTaskService {
         task.setRefreshRound(round);
         int expireOffset = Math.max(0, refresh.getExpireRound());
         task.setExpireRound(expireOffset == 0 ? 0 : round + expireOffset);
-        task.setRush(refresh.isRush());
         return Optional.of(task);
     }
 
@@ -551,23 +530,21 @@ class LycheeTaskService {
                 * LycheeWeatherFreshnessService.routeCostMultiplier(gameContext, edge.getRouteType())));
     }
 
-    // 只统计当前可由单方直接处理的普通任务；窗口、保护、DRAW 冷却中的任务不占刷新名额。
-    private long activeNormalTaskCount(GameContext gameContext, int round) {
+    // 只统计当前可由单方直接处理的任务；窗口、保护、DRAW 冷却中的任务不占刷新名额。
+    private long activeTaskCount(GameContext gameContext, int round) {
         return LycheeGameRoleKeeper.matchState(gameContext).getTasks()
                 .stream()
                 .filter(LycheeTaskState::isActive)
-                .filter(task -> !task.isRush())
                 .filter(task -> !isTaskInActiveContest(gameContext, task))
                 .filter(task -> !isTaskProtected(task))
                 .filter(task -> !isTaskInDrawCooldown(gameContext, task, round))
                 .count();
     }
 
-    // 普通任务实例上限不包含T09冲刺任务，避免宫宴触发时被普通任务池占满。
-    private long normalTaskInstanceCount(GameContext gameContext) {
+    // 统计全部皇榜任务实例，用于控制任务池上限。
+    private long taskInstanceCount(GameContext gameContext) {
         return LycheeGameRoleKeeper.matchState(gameContext).getTasks()
                 .stream()
-                .filter(task -> !task.isRush())
                 .count();
     }
 

@@ -415,7 +415,7 @@ public class LycheeRuleSet {
     @Getter
     @Setter
     public static class TaskRules {
-        /** 普通皇榜任务最大实例数，不包含宫宴冲刺T09。 */
+        /** 皇榜任务最大实例数。 */
         private int maxInstances = 6;
 
         /** 最大激活数量。 */
@@ -445,9 +445,6 @@ public class LycheeRuleSet {
 
         /** 过期回合。 */
         private int expireRound;
-
-        /** 是否宫宴冲刺任务。 */
-        private boolean rush;
     }
 
     @Getter
