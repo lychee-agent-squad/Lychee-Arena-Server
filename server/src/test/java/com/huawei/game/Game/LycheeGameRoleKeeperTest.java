@@ -144,16 +144,21 @@ class LycheeGameRoleKeeperTest {
         });
         assertThat(ruleSet.getResourceEffects().get("BOAT_RIGHT").getEffectType()).isEqualTo("DOCK_MARKER");
         assertThat(ruleSet.getWindow().getExtremeTie()).isEmpty();
-        assertThat(ruleSet.getTasks().getMaxInstances()).isEqualTo(8);
-        assertThat(ruleSet.getTasks().getMaxActive()).isEqualTo(4);
+        assertThat(ruleSet.getTasks().getMaxInstances()).isEqualTo(12);
+        assertThat(ruleSet.getTasks().getMaxActive()).isEqualTo(6);
+        assertThat(ruleSet.getTasks().getMaxTheoreticalArrivalDiffRound()).isEqualTo(30);
         assertThat(ruleSet.getTasks().getRefreshes())
                 .extracting(refresh -> refresh.getRound() + ":" + refresh.getCount() + ":"
                         + refresh.getExpireRound())
-                .containsExactly("1:2:180", "120:2:180", "240:2:180", "360:2:150");
+                .containsExactly("1:2:220", "100:2:220", "200:2:220", "300:2:220", "400:2:200");
         assertThat(ruleSet.getTasks().getTemplates())
                 .extracting(LycheeRuleSet.TaskTemplateRule::getTaskTemplateId)
                 .containsExactly("T01", "T02", "T04", "T06", "T08")
                 .doesNotContain("T03", "T05", "T07", "T10");
+        assertThat(ruleSet.getTasks().getTemplates())
+                .extracting(template -> template.getTaskTemplateId() + ":" + template.getProcessRound()
+                        + ":" + template.getScore())
+                .containsExactly("T01:3:25", "T02:4:25", "T04:6:30", "T06:3:30", "T08:4:30");
         assertThat(ruleSet.getBounty().getRewards().keySet()).contains("NORMAL_BOUNTY", "KEY_BOUNTY");
         assertThat(ruleSet.getBounty().getRandomRewardPool()).isEmpty();
         assertThat(ruleSet.getBounty().getRewards().values())

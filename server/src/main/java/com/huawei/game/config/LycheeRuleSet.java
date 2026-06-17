@@ -416,16 +416,16 @@ public class LycheeRuleSet {
     @Setter
     public static class TaskRules {
         /** 皇榜任务最大实例数。 */
-        private int maxInstances = 6;
+        private int maxInstances = 12;
 
         /** 最大激活数量。 */
-        private int maxActive = 3;
+        private int maxActive = 6;
 
         /** 最小理论到达回合。 */
         private int minTheoreticalArrivalRound = 10;
 
         /** 最大理论到达差值回合。 */
-        private int maxTheoreticalArrivalDiffRound = 20;
+        private int maxTheoreticalArrivalDiffRound = 30;
 
         /** 刷新规则列表。 */
         private List<TaskRefreshRule> refreshes = new ArrayList<>();
