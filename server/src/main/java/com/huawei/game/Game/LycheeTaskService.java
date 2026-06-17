@@ -48,7 +48,7 @@ class LycheeTaskService {
             Set<String> batchTargetNodeIds = new HashSet<>();
             for (int i = 0; i < refresh.getCount(); i++) {
                 if (!refresh.isRush() && (normalTaskInstanceCount(gameContext) >= taskRules.getMaxInstances()
-                        || activeNormalTaskCount(gameContext) >= taskRules.getMaxActive())) {
+                        || activeNormalTaskCount(gameContext, round) >= taskRules.getMaxActive())) {
                     return;
                 }
                 Optional<LycheeTaskState> taskOpt = createTask(gameContext, refresh, templates, round, batchTargetNodeIds);
@@ -71,7 +71,7 @@ class LycheeTaskService {
     // 到期任务失效：过期的任务从活跃池移除。
     void expireTasks(GameContext gameContext, int round, LycheeRoundEvents roundEvents) {
         for (LycheeTaskState task : LycheeGameRoleKeeper.matchState(gameContext).getTasks()) {
-            if (!task.isActive() || task.isCompleted() || task.getExpireRound() <= 0 || round <= task.getExpireRound()) {
+            if (!task.isActive() || task.isCompleted() || task.getExpireRound() <= 0 || round < task.getExpireRound()) {
                 continue;
             }
             if (isTaskInActiveContest(gameContext, task)) {
@@ -108,7 +108,7 @@ class LycheeTaskService {
             keeper.addActionRejectedEvent(roundEvents, round, state, "TASK_NOT_FOUND");
             return;
         }
-        if (task.getExpireRound() > 0 && round > task.getExpireRound()) {
+        if (task.getExpireRound() > 0 && round >= task.getExpireRound()) {
             task.setActive(false);
             keeper.addActionRejectedEvent(roundEvents, round, state, "TASK_EXPIRED");
             return;
@@ -200,7 +200,7 @@ class LycheeTaskService {
         if (isTaskProtected(task)) {
             return Optional.empty();
         }
-        if (task.getExpireRound() > 0 && round > task.getExpireRound()) {
+        if (task.getExpireRound() > 0 && round >= task.getExpireRound()) {
             return Optional.empty();
         }
         if (!canReachTaskStartNode(gameContext, state, task)) {
@@ -287,7 +287,7 @@ class LycheeTaskService {
                 .filter(task -> Objects.equals(task.getProcessType(), processType))
                 .collect(Collectors.toList());
         for (LycheeTaskState task : tasks) {
-            if (task.getExpireRound() > 0 && round > task.getExpireRound()) {
+            if (task.getExpireRound() > 0 && round >= task.getExpireRound()) {
                 task.setActive(false);
                 continue;
             }
@@ -315,7 +315,7 @@ class LycheeTaskService {
             if (template == null || !template.getRequiredResourceTypes().contains(contest.getResourceType())) {
                 continue;
             }
-            if (task.getExpireRound() > 0 && round > task.getExpireRound()) {
+            if (task.getExpireRound() > 0 && round >= task.getExpireRound()) {
                 task.setActive(false);
                 continue;
             }
@@ -334,7 +334,7 @@ class LycheeTaskService {
                 .filter(task -> "WIN_DOCK_WINDOW".equals(task.getProcessType()))
                 .collect(Collectors.toList());
         for (LycheeTaskState task : tasks) {
-            if (task.getExpireRound() > 0 && round > task.getExpireRound()) {
+            if (task.getExpireRound() > 0 && round >= task.getExpireRound()) {
                 task.setActive(false);
                 continue;
             }
@@ -439,6 +439,7 @@ class LycheeTaskService {
             String nodeId = candidateNodeIds.get((startIndex + offset) % candidateNodeIds.size());
             // 公平任务目标不能刷在队伍脚下，同一刷新批次内也不能重复。
             if (nodeId != null && !occupiedNodeIds.contains(nodeId) && !batchTargetNodeIds.contains(nodeId)
+                    && taskTargetRefreshable(gameContext, nodeId, template, batchTargetNodeIds)
                     && taskTargetFair(gameContext, nodeId, template, refresh)) {
                 return nodeId;
             }
@@ -446,13 +447,35 @@ class LycheeTaskService {
         return null;
     }
 
+    // 刷新前校验任务目标是否仍可生成；T04 必须绑定仍存在的障碍，且合法处理站位不能已被任一队伍占用。
+    private boolean taskTargetRefreshable(GameContext gameContext, String targetNodeId,
+                                          LycheeRuleSet.TaskTemplateRule template,
+                                          Set<String> batchTargetNodeIds) {
+        if (targetNodeId == null || batchTargetNodeIds.contains(targetNodeId)) {
+            return false;
+        }
+        Set<String> startNodeIds = taskStartNodeIds(gameContext, targetNodeId, template);
+        if (template != null && "CLEAR_OBSTACLE".equals(template.getProcessType())) {
+            LycheeNodeState nodeState = LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(targetNodeId);
+            if (nodeState == null || !nodeState.isHasObstacle()) {
+                return false;
+            }
+        }
+        return LycheeGameRoleKeeper.getTeamStates(gameContext)
+                .stream()
+                .map(LycheeTeamState::getCurrentNodeId)
+                .filter(Objects::nonNull)
+                .noneMatch(startNodeIds::contains);
+    }
+
     // 判断目标公平：校验双方到达区间差距、最小到达阈值和过期前完成窗口。
     private boolean taskTargetFair(GameContext gameContext, String targetNodeId,
                                    LycheeRuleSet.TaskTemplateRule template,
                                    LycheeRuleSet.TaskRefreshRule refresh) {
+        Set<String> startNodeIds = taskStartNodeIds(gameContext, targetNodeId, template);
         List<Integer> arrivalRounds = LycheeGameRoleKeeper.getTeamStates(gameContext)
                 .stream()
-                .map(state -> theoreticalArrivalRound(gameContext, state.getCurrentNodeId(), targetNodeId))
+                .map(state -> theoreticalArrivalRound(gameContext, state, startNodeIds))
                 .collect(Collectors.toList());
         if (arrivalRounds.isEmpty() || arrivalRounds.stream().anyMatch(round -> round == Integer.MAX_VALUE)) {
             return false;
@@ -528,12 +551,15 @@ class LycheeTaskService {
                 * LycheeWeatherFreshnessService.routeCostMultiplier(gameContext, edge.getRouteType())));
     }
 
-    // 当前非rush活跃任务数，避免超量刷新。
-    private long activeNormalTaskCount(GameContext gameContext) {
+    // 只统计当前可由单方直接处理的普通任务；窗口、保护、DRAW 冷却中的任务不占刷新名额。
+    private long activeNormalTaskCount(GameContext gameContext, int round) {
         return LycheeGameRoleKeeper.matchState(gameContext).getTasks()
                 .stream()
                 .filter(LycheeTaskState::isActive)
                 .filter(task -> !task.isRush())
+                .filter(task -> !isTaskInActiveContest(gameContext, task))
+                .filter(task -> !isTaskProtected(task))
+                .filter(task -> !isTaskInDrawCooldown(gameContext, task, round))
                 .count();
     }
 
@@ -547,7 +573,7 @@ class LycheeTaskService {
 
     // 判断任务是否已超过原过期回合；expireRound=0 表示不过期。
     private boolean isTaskPastExpire(LycheeTaskState task, int round) {
-        return task != null && task.getExpireRound() > 0 && round > task.getExpireRound();
+        return task != null && task.getExpireRound() > 0 && round >= task.getExpireRound();
     }
 
     // 是否正在窗口争夺中；窗口期间自然过期冻结。
@@ -557,6 +583,22 @@ class LycheeTaskService {
                 .anyMatch(contest -> !contest.isResolved()
                         && "TASK".equals(contest.getContestType())
                         && Objects.equals(contest.getTaskId(), task.getTaskId()));
+    }
+
+    // 任务对象处于重复平局冷却时不可单方处理，因此不占普通任务刷新名额。
+    private boolean isTaskInDrawCooldown(GameContext gameContext, LycheeTaskState task, int round) {
+        if (task == null || task.getTaskId() == null) {
+            return false;
+        }
+        String taskMarker = ":" + task.getTaskId() + ":";
+        return LycheeGameRoleKeeper.matchState(gameContext).getWindowDrawSuppressUntilRound()
+                .entrySet()
+                .stream()
+                .anyMatch(entry -> entry.getValue() != null
+                        && entry.getValue() >= round
+                        && entry.getKey() != null
+                        && entry.getKey().startsWith("TASK:")
+                        && entry.getKey().contains(taskMarker));
     }
 
     // 是否处于胜方保护期。
@@ -577,6 +619,75 @@ class LycheeTaskService {
                 && "CLAIM_TASK".equals(owner.getCurrentProcessType())
                 && Objects.equals(owner.getProcessTaskId(), task.getTaskId())
                 && Objects.equals(owner.getProcessTargetNodeId(), task.getNodeId());
+    }
+
+    // T04 可在障碍节点或相邻节点启动，其他任务只能在目标节点启动。
+    private Set<String> taskStartNodeIds(GameContext gameContext, String targetNodeId,
+                                         LycheeRuleSet.TaskTemplateRule template) {
+        Set<String> nodeIds = new HashSet<>();
+        if (targetNodeId == null) {
+            return nodeIds;
+        }
+        nodeIds.add(targetNodeId);
+        if (template == null || !"CLEAR_OBSTACLE".equals(template.getProcessType())) {
+            return nodeIds;
+        }
+        GameStartMap map = LycheeGameRoleKeeper.getStartMap(gameContext);
+        for (GameMapEdge edge : map.getEdges()) {
+            if (Objects.equals(edge.getFromNode(), targetNodeId)) {
+                nodeIds.add(edge.getToNode());
+            }
+            if (edge.isBidirectional() && Objects.equals(edge.getToNode(), targetNodeId)) {
+                nodeIds.add(edge.getFromNode());
+            }
+        }
+        return nodeIds;
+    }
+
+    // 任务刷新公平性使用队伍真实边上位置；继续向前或原路返回都要纳入最短估算。
+    private int theoreticalArrivalRound(GameContext gameContext, LycheeTeamState state, Set<String> targetNodeIds) {
+        if (state == null || targetNodeIds == null || targetNodeIds.isEmpty()) {
+            return Integer.MAX_VALUE;
+        }
+        if (state.getRouteEdgeId() == null || state.getCurrentNodeId() == null || state.getNextNodeId() == null) {
+            return theoreticalArrivalRound(gameContext, state.getCurrentNodeId(), targetNodeIds);
+        }
+        int forward = safeAdd(remainingEdgeRound(state),
+                theoreticalArrivalRound(gameContext, state.getNextNodeId(), targetNodeIds));
+        int backward = safeAdd(completedEdgeRound(state),
+                theoreticalArrivalRound(gameContext, state.getCurrentNodeId(), targetNodeIds));
+        return Math.min(forward, backward);
+    }
+
+    private int theoreticalArrivalRound(GameContext gameContext, String fromNodeId, Set<String> targetNodeIds) {
+        if (fromNodeId == null || targetNodeIds == null || targetNodeIds.isEmpty()) {
+            return Integer.MAX_VALUE;
+        }
+        int best = Integer.MAX_VALUE;
+        for (String targetNodeId : targetNodeIds) {
+            best = Math.min(best, theoreticalArrivalRound(gameContext, fromNodeId, targetNodeId));
+        }
+        return best;
+    }
+
+    private int remainingEdgeRound(LycheeTeamState state) {
+        int totalMs = Math.max(0, state.getEdgeTotalMs());
+        int progressMs = Math.max(0, Math.min(totalMs, state.getEdgeProgressMs()));
+        return (int) Math.ceil((totalMs - progressMs) / 1000.0D);
+    }
+
+    private int completedEdgeRound(LycheeTeamState state) {
+        int totalMs = Math.max(0, state.getEdgeTotalMs());
+        int progressMs = Math.max(0, Math.min(totalMs, state.getEdgeProgressMs()));
+        return (int) Math.ceil(progressMs / 1000.0D);
+    }
+
+    private int safeAdd(int left, int right) {
+        if (left == Integer.MAX_VALUE || right == Integer.MAX_VALUE) {
+            return Integer.MAX_VALUE;
+        }
+        long sum = (long) left + right;
+        return sum >= Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) sum;
     }
 
     // 统一任务过期事件，按原因区分自然过期、窗口平局过期和保护期中断。

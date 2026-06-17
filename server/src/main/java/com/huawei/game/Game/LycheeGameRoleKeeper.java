@@ -127,7 +127,6 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         Map<String, Integer> preWeatherGuardDefense = bountyService.preWeatherGuardDefenseSnapshot(gameContext);
         weatherFreshnessService.weatherGuards(gameContext, round, roundEvents);
         updateRushPhase(gameContext, round, roundEvents);
-        taskService.refreshTasks(gameContext, round, roundEvents);
         taskService.expireTasks(gameContext, round, roundEvents);
         bountyService.triggerGuardHoldBounties(gameContext, round, roundEvents, preWeatherGuardDefense);
         resolveSquadOrders(gameContext, round, roundEvents);
@@ -172,6 +171,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             weatherFreshnessService.applyFreshnessLoss(gameContext, state, movingThisRound, round, roundEvents);
             syncPlayerMetadata(gameContext, state);
         }
+        taskService.refreshTasks(gameContext, round, roundEvents);
     }
 
     /**
