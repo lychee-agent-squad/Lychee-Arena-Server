@@ -6,8 +6,8 @@ import com.huawei.game.config.LycheeRuleSet;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
@@ -57,9 +57,20 @@ class LycheeGuardService {
             keeper.addActionRejectedEvent(roundEvents, round, state, "NOT_AT_TARGET_NODE");
             return;
         }
+        LycheeNodeState nodeState = LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(targetNodeId);
+        if (nodeState == null) {
+            keeper.addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_FOUND");
+            return;
+        }
+        LycheeGuardState existingGuard = nodeState.getGuard();
+        if (existingGuard != null && existingGuard.isActive()) {
+            keeper.addActionRejectedEvent(roundEvents, round, state, "OBJECT_BUSY",
+                    existingGuardLock(targetNodeId));
+            return;
+        }
         int extra = Math.max(0, Math.min(2, action.getExtraGoodFruit()));
         LycheeRuleSet.GuardRules guardRules = LycheeGameRoleKeeper.ruleSet(gameContext).getGuard();
-        int cost = guardRules.getBaseGoodFruitCost() + extra;
+        int cost = baseGuardGoodFruitCost(gameContext, nodeState) + extra;
         if (state.getGoodFruit() < cost) {
             keeper.addActionRejectedEvent(roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
             return;
@@ -74,9 +85,8 @@ class LycheeGuardService {
 
     // 计算单点可用最高防御：先读节点类型上限，再回退全局默认值。
     int maxGuardDefense(GameContext gameContext, String nodeId) {
-        String nodeType = Optional.ofNullable(LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(nodeId))
-                .map(LycheeNodeState::getNodeType)
-                .orElse("");
+        LycheeNodeState nodeState = LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(nodeId);
+        String nodeType = effectiveGuardNodeType(gameContext, nodeState);
         return LycheeGameRoleKeeper.ruleSet(gameContext).getGuard().getMaxDefenseByNodeType()
                 .getOrDefault(nodeType, LycheeGameRoleKeeper.ruleSet(gameContext).getGuard().getMaxDefenseByNodeType()
                         .getOrDefault("NORMAL", 6));
@@ -87,12 +97,17 @@ class LycheeGuardService {
                     LycheeRoundEvents roundEvents) {
         String targetNodeId = action == null ? null : action.getTargetNodeId();
         LycheeNodeState nodeState = LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(targetNodeId);
+        if (nodeState == null) {
+            keeper.addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_FOUND");
+            return;
+        }
+        if (!canReachNodeTarget(gameContext, state, targetNodeId)) {
+            keeper.addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_REACHABLE");
+            return;
+        }
         LycheeGuardState guard = nodeState == null ? null : nodeState.getGuard();
         if (guard == null || !guard.isActive() || Objects.equals(guard.getOwnerTeamId(), state.getCamp().name())) {
-            addEvent(roundEvents, round, "GUARD_BREAK")
-                    .put("playerId", state.getPlayerId())
-                    .put("targetNodeId", targetNodeId)
-                    .put("defense", 0);
+            keeper.addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_FOUND");
             return;
         }
         int goodFruit = Math.max(0, Math.min(2, action.getGoodFruit()));
@@ -110,7 +125,7 @@ class LycheeGuardService {
         LycheeRuleSet.RushTacticRule breakOrder = keeper.consumeBreakOrder(gameContext, state, action,
                 ActionType.BREAK_GUARD, round, roundEvents);
         int breakOrderAttackBonus = breakOrder == null ? 0 : Math.max(0, breakOrder.getAttackBonus());
-        int attackValue = goodFruit * 2 + badFruit * 4 + breakOrderAttackBonus;
+        int attackValue = goodFruit * 2 + badFruit * 3 + breakOrderAttackBonus;
         bountyService.recordKeyPassCombat(gameContext, nodeState, round, roundEvents);
         if (attackValue >= guard.getDefense()) {
             guard.setDefense(0);
@@ -146,17 +161,17 @@ class LycheeGuardService {
             keeper.addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_FOUND");
             return;
         }
-        if (!canReachObstacleTarget(gameContext, state, targetNodeId)) {
+        if (!canReachNodeTarget(gameContext, state, targetNodeId)) {
             keeper.addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_REACHABLE");
             return;
         }
         boolean blockedByGuard = isBlockedByEnemyGuard(state, nodeState, roundEvents);
-        boolean blockedByObstacle = !blockedByGuard && nodeState.isHasObstacle();
+        boolean blockedByObstacle = nodeState.isHasObstacle();
         if (!blockedByGuard && !blockedByObstacle) {
             keeper.addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_FOUND");
             return;
         }
-        int tax = forcedPassTax(gameContext, nodeState, blockedByObstacle);
+        int tax = forcedPassTax(gameContext, nodeState);
         int totalRound = keeper.forcedPassTotalRound(gameContext, state, targetNodeId, tax, round);
         keeper.startProcess(gameContext, state, "FORCED_PASS", targetNodeId, totalRound, round, roundEvents);
         addEvent(roundEvents, round, "FORCED_PASS_START")
@@ -164,19 +179,33 @@ class LycheeGuardService {
                 .put("targetNodeId", targetNodeId)
                 .put("timeTax", tax)
                 .put("totalRound", totalRound)
-                .put("blockType", blockedByObstacle ? "OBSTACLE" : "GUARD");
+                .put("blockType", forcedPassBlockType(gameContext, nodeState));
     }
 
     // 强行通过消耗回合：按节点类型+防御计算并受税率上限限制。
     int forcedPassTax(GameContext gameContext, LycheeNodeState nodeState) {
-        return forcedPassTax(gameContext, nodeState, false);
+        if (nodeState == null) {
+            return 1;
+        }
+        int guardTax = hasActiveGuard(nodeState) ? forcedPassTaxByNodeType(gameContext,
+                forcedPassGuardNodeType(gameContext, nodeState), nodeState.getGuard().getDefense()) : 0;
+        int obstacleTax = nodeState.isHasObstacle() ? forcedPassTaxByNodeType(gameContext, "OBSTACLE", 0) : 0;
+        int tax = Math.max(guardTax, obstacleTax);
+        return tax <= 0 ? 1 : tax;
     }
 
     /** 计算强闯时间税；障碍强闯按 OBSTACLE 税率，不叠加设卡防御值。 */
-    private int forcedPassTax(GameContext gameContext, LycheeNodeState nodeState, boolean obstacleOnly) {
-        String nodeType = obstacleOnly ? "OBSTACLE" : Objects.toString(nodeState.getNodeType(), "");
-        int defense = obstacleOnly ? 0 : Optional.ofNullable(nodeState.getGuard())
-                .map(LycheeGuardState::getDefense).orElse(0);
+    String forcedPassBlockType(GameContext gameContext, LycheeNodeState nodeState) {
+        if (nodeState == null) {
+            return "GUARD";
+        }
+        int guardTax = hasActiveGuard(nodeState) ? forcedPassTaxByNodeType(gameContext,
+                forcedPassGuardNodeType(gameContext, nodeState), nodeState.getGuard().getDefense()) : 0;
+        int obstacleTax = nodeState.isHasObstacle() ? forcedPassTaxByNodeType(gameContext, "OBSTACLE", 0) : 0;
+        return obstacleTax > guardTax ? "OBSTACLE" : "GUARD";
+    }
+
+    private int forcedPassTaxByNodeType(GameContext gameContext, String nodeType, int defense) {
         LycheeRuleSet.ForcedPassRules rules = LycheeGameRoleKeeper.ruleSet(gameContext).getForcedPass();
         LycheeRuleSet.TaxRule taxRule = rules.getTaxByNodeType()
                 .getOrDefault(nodeType, rules.getTaxByNodeType().get("NORMAL"));
@@ -187,7 +216,7 @@ class LycheeGuardService {
     }
 
     /** 判断障碍强闯目标是否为当前位置或相邻可达节点，避免远程强闯障碍。 */
-    private boolean canReachObstacleTarget(GameContext gameContext, LycheeTeamState state, String targetNodeId) {
+    private boolean canReachNodeTarget(GameContext gameContext, LycheeTeamState state, String targetNodeId) {
         if (Objects.equals(state.getCurrentNodeId(), targetNodeId)) {
             return true;
         }
@@ -269,11 +298,57 @@ class LycheeGuardService {
     // 强行通过重试约束：避免当前节点同回合重复对同一目标发起。
     boolean isForcedPassRepeat(LycheeTeamState state, String targetNodeId) {
         // 已经站在目标点时，禁止对同一节点反复使用强行通过。
-        return Objects.equals(state.getLastForcedPassNodeId(), targetNodeId)
-                && Objects.equals(state.getCurrentNodeId(), targetNodeId);
+        return state.getLastForcedPassNodeId() != null
+                && Objects.equals(state.getLastForcedPassNodeId(), state.getCurrentNodeId());
     }
 
     // 超出队伍最大设卡数后，按老到新移除最早的设卡占用。
+    private boolean hasActiveGuard(LycheeNodeState nodeState) {
+        return nodeState != null && nodeState.getGuard() != null && nodeState.getGuard().isActive();
+    }
+
+    private int baseGuardGoodFruitCost(GameContext gameContext, LycheeNodeState nodeState) {
+        LycheeRuleSet.GuardRules guardRules = LycheeGameRoleKeeper.ruleSet(gameContext).getGuard();
+        String nodeType = effectiveGuardNodeType(gameContext, nodeState);
+        Map<String, Integer> costByNodeType = guardRules.getBaseGoodFruitCostByNodeType();
+        if (costByNodeType != null && costByNodeType.containsKey(nodeType)) {
+            return Math.max(0, costByNodeType.get(nodeType));
+        }
+        return "KEY_PASS".equals(nodeType) || "GATE".equals(nodeType)
+                ? Math.max(0, guardRules.getBaseGoodFruitCost()) : 0;
+    }
+
+    private String effectiveGuardNodeType(GameContext gameContext, LycheeNodeState nodeState) {
+        if (nodeState == null) {
+            return "NORMAL";
+        }
+        if (nodeState.isHasObstacle()) {
+            return "OBSTACLE";
+        }
+        String nodeType = Objects.toString(nodeState.getNodeType(), "");
+        Map<String, Integer> maxDefense = LycheeGameRoleKeeper.ruleSet(gameContext).getGuard().getMaxDefenseByNodeType();
+        return maxDefense != null && maxDefense.containsKey(nodeType) ? nodeType : "NORMAL";
+    }
+
+    private String forcedPassGuardNodeType(GameContext gameContext, LycheeNodeState nodeState) {
+        if (nodeState == null) {
+            return "NORMAL";
+        }
+        String nodeType = Objects.toString(nodeState.getNodeType(), "");
+        Map<String, LycheeRuleSet.TaxRule> taxByNodeType =
+                LycheeGameRoleKeeper.ruleSet(gameContext).getForcedPass().getTaxByNodeType();
+        return taxByNodeType != null && taxByNodeType.containsKey(nodeType) ? nodeType : "NORMAL";
+    }
+
+    private LycheeObjectProcessLock existingGuardLock(String targetNodeId) {
+        LycheeObjectProcessLock lock = new LycheeObjectProcessLock();
+        lock.setObjectKey("GUARD:" + targetNodeId);
+        lock.setOwnerPlayerId(0);
+        lock.setOwnerProcessType("EXISTING_GUARD");
+        lock.setTargetNodeId(targetNodeId);
+        return lock;
+    }
+
     private void trimOldGuards(GameContext gameContext, String teamId) {
         List<LycheeNodeState> activeGuards = LycheeGameRoleKeeper.matchState(gameContext).getNodes().values().stream()
                 .filter(node -> node.getGuard() != null && node.getGuard().isActive())

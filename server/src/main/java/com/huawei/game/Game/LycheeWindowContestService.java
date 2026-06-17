@@ -591,6 +591,7 @@ class LycheeWindowContestService {
                             .put("playerId", attacker.getPlayerId())
                             .put("targetNodeId", contest.getTargetNodeId())
                             .put("timeTax", tax)
+                            .put("blockType", guardService.forcedPassBlockType(gameContext, nodeState))
                             .put("totalRound", totalRound);
                 }
             } else if (attacker != null) {

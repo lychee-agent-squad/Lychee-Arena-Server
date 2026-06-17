@@ -42,6 +42,8 @@ public class Application {
         options.addOption(
                 Option.builder().option("v").required(false).hasArg(true).desc("Output View Range Replay").build());
         options.addOption(Option.builder().option("l").required(false).hasArg(true).desc("log level").build());
+        options.addOption(Option.builder().option("m").longOpt("map").required(false).hasArg(true)
+                .desc("External map config file path").build());
 
         CommandLineParser parser = new DefaultParser();
         CommandLine cmd = parser.parse(options, args);
@@ -63,6 +65,7 @@ public class Application {
         Path resolvedOutputDirectory = OutputDirectoryResolver.resolve(outputDirectory);
         System.setProperty("game.output.directory", resolvedOutputDirectory.toString());
         log.info("game outputDirectory: {}", resolvedOutputDirectory);
+        applyMapPathOverride(cmd);
 
         String playerNum = requireTwoPlayers(cmd.getOptionValue("n", "2"));
         System.setProperty("game.player.number", playerNum);
@@ -96,6 +99,17 @@ public class Application {
         GameRecorder.INSTANCE.setGameInitiateTime(System.currentTimeMillis());
         Director.INSTANCE.initInitiateTimer();
         GameServer.listen(ip, port).start();
+    }
+
+    /** 根据启动参数覆盖地图配置路径。 */
+    static void applyMapPathOverride(CommandLine cmd) {
+        String mapPath = cmd.getOptionValue("m");
+        if (mapPath == null || mapPath.trim().isEmpty()) {
+            return;
+        }
+        String normalizedMapPath = mapPath.trim();
+        System.setProperty("game.map.path", normalizedMapPath);
+        log.info("game mapPath override: {}", normalizedMapPath);
     }
 
     /** 校验服务端只允许两名玩家对战。 */

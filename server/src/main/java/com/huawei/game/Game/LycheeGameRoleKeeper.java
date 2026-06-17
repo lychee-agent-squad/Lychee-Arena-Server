@@ -843,6 +843,13 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_FOUND");
                 return;
             }
+            int maxTargetDistance = effect.getMaxTargetDistance();
+            if (maxTargetDistance >= 0
+                    && shortestRouteDistance(getStartMap(gameContext), state.getCurrentNodeId(), targetNodeId)
+                    > maxTargetDistance) {
+                addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_REACHABLE");
+                return;
+            }
             LycheeResourceService.decrementResource(state.getResources(), resourceType, 1);
             addScoutMarker(gameContext, state, targetNodeId, round, roundEvents);
             addEvent(roundEvents, round, "RESOURCE_USE")

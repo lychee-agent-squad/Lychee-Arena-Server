@@ -101,6 +101,12 @@
   ],
   "guard": {
     "baseGoodFruitCost": 1,
+    "baseGoodFruitCostByNodeType": {
+      "NORMAL": 0,
+      "KEY_PASS": 1,
+      "GATE": 1,
+      "OBSTACLE": 0
+    },
     "baseDefense": 2,
     "extraDefensePerGoodFruit": 2,
     "maxGuardPerTeam": 2,
@@ -141,7 +147,7 @@
     "SHORT_HORSE": {"effectType": "MOVE_BUFF", "durationRound": 14, "moveMultiplier": 0.85},
     "PASS_TOKEN": {"effectType": "WINDOW_COST"},
     "OFFICIAL_PERMIT": {"effectType": "WINDOW_COST"},
-    "INTEL": {"effectType": "REVEAL_NODE"},
+    "INTEL": {"effectType": "REVEAL_NODE", "maxTargetDistance": 15},
     "BOAT_RIGHT": {"effectType": "DOCK_MARKER"}
   },
   "squad": {

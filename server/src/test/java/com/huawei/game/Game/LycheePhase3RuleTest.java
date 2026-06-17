@@ -98,7 +98,7 @@ class LycheePhase3RuleTest {
 
     @Test
     void intelResourceConsumesInventoryAndRevealsTargetNode() {
-        GameContext context = createContext(defaultConfig(), phase3Map());
+        GameContext context = createContext(defaultConfig(), gateContestMap());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
         LycheeRuleSet.ResourceEffect intel = new LycheeRuleSet.ResourceEffect();
         intel.setEffectType("REVEAL_NODE");
@@ -124,6 +124,40 @@ class LycheePhase3RuleTest {
                     assertThat(event.getPayload()).containsEntry("effect", "REVEAL_NODE")
                             .containsEntry("targetNodeId", "S10");
                 });
+    }
+
+    @Test
+    void intelResourceRejectsRouteDistanceBeyondLimitWithoutConsumption() {
+        GameStartMap map = phase3Map();
+        map.getEdges().stream()
+                .filter(edge -> "E06".equals(edge.getEdgeId()))
+                .findFirst()
+                .ifPresent(edge -> edge.setDistance(20));
+        GameContext context = createContext(defaultConfig(), map);
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        LycheeRuleSet.ResourceEffect intel = new LycheeRuleSet.ResourceEffect();
+        intel.setEffectType("REVEAL_NODE");
+        ruleSet.getResourceEffects().put("INTEL", intel);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.getResources().put("INTEL", 1);
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.USE_RESOURCE)
+                .resourceType("INTEL")
+                .targetNodeId("S10")
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        assertThat(red.getResources()).containsEntry("INTEL", 1);
+        assertThat(red.getScoutedNodeIds()).doesNotContain("S10");
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .filteredOn(event -> "ACTION_REJECTED".equals(event.getType()))
+                .hasSize(1)
+                .allSatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "TARGET_NOT_REACHABLE"));
     }
 
     @Test
@@ -536,6 +570,88 @@ class LycheePhase3RuleTest {
     }
 
     @Test
+    void breakGuardRejectsRemoteTargetAndKeepsGuardUnchanged() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        context.putBean(testRuleSet("CLEAR"));
+        keeper.init(context);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        blue.setCurrentNodeId("S01");
+        LycheeNodeState pass = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S10");
+        pass.setGuard(LycheeGuardState.of("RED", 4, 7, 1));
+
+        appendWait(context, 1, 1001);
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.BREAK_GUARD)
+                .targetNodeId("S10")
+                .goodFruit(2)
+                .build());
+        playRound(context);
+
+        assertThat(pass.getGuard().getDefense()).isEqualTo(4);
+        assertThat(blue.getGoodFruit()).isEqualTo(100);
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .filteredOn(event -> "ACTION_REJECTED".equals(event.getType()))
+                .hasSize(1)
+                .allSatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "TARGET_NOT_REACHABLE"));
+    }
+
+    @Test
+    void breakGuardRejectsMissingEnemyGuardWithoutNoOpBreakEvent() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        context.putBean(testRuleSet("CLEAR"));
+        keeper.init(context);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        blue.setCurrentNodeId("S09");
+
+        appendWait(context, 1, 1001);
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.BREAK_GUARD)
+                .targetNodeId("S10")
+                .goodFruit(1)
+                .build());
+        playRound(context);
+
+        assertThat(blue.getGoodFruit()).isEqualTo(100);
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .filteredOn(event -> "ACTION_REJECTED".equals(event.getType()))
+                .hasSize(1)
+                .allSatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "TARGET_NOT_FOUND"));
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .noneSatisfy(event -> assertThat(event.getType()).isEqualTo("GUARD_BREAK"));
+    }
+
+    @Test
+    void badFruitBreakGuardUsesThreeAttackPerFruit() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        context.putBean(testRuleSet("CLEAR"));
+        keeper.init(context);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        blue.setCurrentNodeId("S09");
+        blue.setBadFruit(2);
+        LycheeNodeState pass = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S10");
+        pass.setGuard(LycheeGuardState.of("RED", 7, 7, 1));
+
+        appendWait(context, 1, 1001);
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.BREAK_GUARD)
+                .targetNodeId("S10")
+                .badFruit(2)
+                .build());
+        playRound(context);
+
+        assertThat(pass.getGuard().getDefense()).isEqualTo(1);
+        assertThat(blue.getBadFruit()).isZero();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("GUARD_BREAK");
+                    assertThat(event.getPayload()).containsEntry("attackValue", 6)
+                            .containsEntry("result", "PARTIAL");
+                });
+    }
+
+    @Test
     void oneTickSetGuardFreezesCostAndDefenseBeforeCompletion() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
@@ -556,8 +672,67 @@ class LycheePhase3RuleTest {
         LycheeGuardState guard = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S02").getGuard();
         assertThat(guard).isNotNull();
         assertThat(guard.getDefense()).isEqualTo(4);
-        assertThat(red.getGoodFruit()).isEqualTo(98);
+        assertThat(red.getGoodFruit()).isEqualTo(99);
         assertThat(red.getFrozenGoodFruit()).isZero();
+    }
+
+    @Test
+    void obstacleNodeSetGuardUsesObstacleCapAndZeroBaseCost() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getProcess().setSetGuardRound(1);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.setCurrentNodeId("S02");
+        LycheeNodeState node = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S02");
+        node.setHasObstacle(true);
+        node.setObstacleType("ROCKFALL");
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.SET_GUARD)
+                .targetNodeId("S02")
+                .extraGoodFruit(2)
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        LycheeGuardState guard = node.getGuard();
+        assertThat(guard).isNotNull();
+        assertThat(guard.getDefense()).isEqualTo(5);
+        assertThat(guard.getMaxDefense()).isEqualTo(5);
+        assertThat(red.getGoodFruit()).isEqualTo(98);
+    }
+
+    @Test
+    void setGuardRejectsExistingEffectiveGuardInsteadOfOverwriting() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getProcess().setSetGuardRound(1);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        blue.setCurrentNodeId("S02");
+        LycheeNodeState node = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S02");
+        node.setGuard(LycheeGuardState.of("RED", 4, 6, 1));
+
+        appendWait(context, 1, 1001);
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.SET_GUARD)
+                .targetNodeId("S02")
+                .extraGoodFruit(1)
+                .build());
+        playRound(context);
+
+        assertThat(node.getGuard().getOwnerTeamId()).isEqualTo("RED");
+        assertThat(node.getGuard().getDefense()).isEqualTo(4);
+        assertThat(blue.getCurrentProcessType()).isNull();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .filteredOn(event -> "ACTION_REJECTED".equals(event.getType()))
+                .hasSize(1)
+                .allSatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "OBJECT_BUSY")
+                        .containsEntry("objectKey", "GUARD:S02"));
     }
 
     @Test
@@ -591,19 +766,19 @@ class LycheePhase3RuleTest {
 
     @Test
     void freshnessThresholdCanBankruptFrozenSetGuardCost() {
-        GameContext context = createContext(defaultConfig(), phase3Map());
+        GameContext context = createContext(defaultConfig(), gateContestMap());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
-        ruleSet.getProcess().setSetGuardRound(2);
+        ruleSet.getProcess().setSetGuardRound(3);
         context.putBean(ruleSet);
         keeper.init(context);
         LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
-        red.setCurrentNodeId("S02");
+        red.setCurrentNodeId("S14");
         red.setGoodFruit(1);
         red.setFreshness(90.01D);
 
         appendMain(context, 1, 1001, RoleAction.builder()
                 .action(ActionType.SET_GUARD)
-                .targetNodeId("S02")
+                .targetNodeId("S14")
                 .build());
         appendWait(context, 1, 2002);
         playRound(context);
@@ -613,7 +788,7 @@ class LycheePhase3RuleTest {
         assertThat(red.getFrozenGoodFruit()).isZero();
         assertThat(red.getCurrentProcessType()).isNull();
         assertThat(red.getState()).isEqualTo("COST_BANKRUPT");
-        assertThat(context.getRequiredBean(LycheeMatchState.class).getNodes().get("S02").getGuard()).isNull();
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getNodes().get("S14").getGuard()).isNull();
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
                 .anySatisfy(event -> {
                     assertThat(event.getType()).isEqualTo("COST_BANKRUPT");
@@ -625,7 +800,7 @@ class LycheePhase3RuleTest {
         appendWait(context, 2, 2002);
         playRound(context);
 
-        assertThat(context.getRequiredBean(LycheeMatchState.class).getNodes().get("S02").getGuard()).isNull();
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getNodes().get("S14").getGuard()).isNull();
     }
 
     @Test
@@ -2822,6 +2997,78 @@ class LycheePhase3RuleTest {
     }
 
     @Test
+    void forcedPassContestTaxUsesHigherObstacleTaxWhenGuardAlsoPresent() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getForcedPass().getTaxByNodeType().put("OBSTACLE", tax(28, 28));
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        blue.setCurrentNodeId("S09");
+        red.getResources().put("FAST_HORSE", 3);
+        LycheeNodeState target = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S10");
+        target.setGuard(LycheeGuardState.of("RED", 1, 7, 1));
+        target.setHasObstacle(true);
+        target.setObstacleType("PASS_CROWD");
+
+        appendWait(context, 1, 1001);
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.FORCED_PASS)
+                .targetNodeId("S10")
+                .build());
+        playRound(context);
+        LycheeContestState contest = context.getRequiredBean(LycheeMatchState.class).getActiveContests().get(0);
+        nextRound(context);
+
+        for (int round = 2; round <= 4; round++) {
+            appendWindow(context, round, 1001, contest.getContestId(), "QIANG_XING");
+            appendWindow(context, round, 2002, contest.getContestId(), "BING_ZHENG");
+            playRound(context);
+            if (round < 4) {
+                nextRound(context);
+            }
+        }
+
+        assertThat(contest.getWinnerTeamId()).isEqualTo("BLUE");
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("PASS_CONTEST_WIN");
+                    assertThat(event.getPayload()).containsEntry("timeTax", 28)
+                            .containsEntry("blockType", "OBSTACLE");
+                });
+    }
+
+    @Test
+    void forcedPassRejectsAnySecondForcedPassBeforeLeavingNode() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getForcedPass().getTaxByNodeType().put("OBSTACLE", tax(8, 28));
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        blue.setCurrentNodeId("S10");
+        blue.setLastForcedPassNodeId("S10");
+        LycheeNodeState target = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S09");
+        target.setHasObstacle(true);
+        target.setObstacleType("PASS_CROWD");
+
+        appendWait(context, 1, 1001);
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.FORCED_PASS)
+                .targetNodeId("S09")
+                .build());
+        playRound(context);
+
+        assertThat(blue.getCurrentProcessType()).isNull();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .filteredOn(event -> "ACTION_REJECTED".equals(event.getType()))
+                .hasSize(1)
+                .allSatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "FORCED_PASS_REPEAT"));
+    }
+
+    @Test
     void forcedPassAgainstObstaclePaysTaxWithoutClearingObstacle() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
@@ -2867,7 +3114,7 @@ class LycheePhase3RuleTest {
     }
 
     @Test
-    void breakGuardAllowsDistantTargetInCurrentLogic() {
+    void breakGuardRejectsDistantTargetInCurrentRules() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         context.putBean(testRuleSet("CLEAR"));
         keeper.init(context);
@@ -2884,12 +3131,12 @@ class LycheePhase3RuleTest {
         appendWait(context, 1, 2002);
         playRound(context);
 
-        assertThat(target.getGuard().getDefense()).isEqualTo(0);
+        assertThat(target.getGuard().getDefense()).isEqualTo(3);
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
-                .anySatisfy(event -> {
-                    assertThat(event.getType()).isEqualTo("GUARD_BREAK");
-                    assertThat(event.getPayload()).containsEntry("result", "SUCCESS");
-                });
+                .filteredOn(event -> "ACTION_REJECTED".equals(event.getType()))
+                .hasSize(1)
+                .allSatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "TARGET_NOT_REACHABLE"));
     }
 
     @Test
@@ -4964,6 +5211,7 @@ class LycheePhase3RuleTest {
         ruleSet.getGuard().getMaxDefenseByNodeType().put("NORMAL", 6);
         ruleSet.getGuard().getMaxDefenseByNodeType().put("KEY_PASS", 7);
         ruleSet.getGuard().getMaxDefenseByNodeType().put("GATE", 4);
+        ruleSet.getGuard().getMaxDefenseByNodeType().put("OBSTACLE", 5);
         ruleSet.getForcedPass().getTaxByNodeType().put("KEY_PASS", tax(15, 50));
         ruleSet.getForcedPass().getTaxByNodeType().put("NORMAL", tax(10, 40));
         ruleSet.getWindow().getBeats().put("BING_ZHENG", Arrays.asList("YAN_DIE", "QIANG_XING"));

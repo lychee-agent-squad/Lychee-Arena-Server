@@ -271,6 +271,9 @@ public class LycheeRuleSet {
         /** 基础好果消耗。 */
         private int baseGoodFruitCost = 1;
 
+        /** Base good-fruit cost by effective node type. */
+        private Map<String, Integer> baseGoodFruitCostByNodeType = new LinkedHashMap<>();
+
         /** 基础防御。 */
         private int baseDefense = 2;
 
@@ -355,6 +358,9 @@ public class LycheeRuleSet {
 
         /** 码头争夺点数加成。 */
         private int dockContestPointBonus;
+
+        /** Maximum route distance for target-node effects; negative disables the limit. */
+        private int maxTargetDistance = 15;
     }
 
     @Getter

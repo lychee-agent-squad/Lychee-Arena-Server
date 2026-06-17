@@ -459,6 +459,16 @@ TASK 窗口胜方会启动任务处理；若窗口结束时任务已经超过原
 
 启动参数和 YAML 默认值必须统一。当前默认值已收敛为：`roundMaxTimeout=1000ms`、`maxRegisterTimeout=30000ms`、`maxReadyTimeout=30000ms`、`player.number=2`、`map.path=classpath:maps/map_config.json`、`output.replayFilePath=./replay.txt`、`output.debugReplayFilePath=./debug_replay.txt`。`-n` 只接受 `2`；如果系统属性、YAML 或其他启动方式把 `game.player.number` 改成非 2，服务端初始化直接失败，避免出现单人局、多客户端局或电脑补位局。
 
+### 7.1 线上外置地图启动
+
+服务端默认地图仍为 `classpath:maps/map_config.json`，默认规则文件仍为 `classpath:lychee-rule-set.json`。线上环境如需临时切换地图，不需要修改 Java 代码，也不需要重新打包，只需要在启动命令中通过 `-m` 或 `--map` 指定外部地图文件：
+
+```bash
+java -jar Lychee-Arena-Server-1.0.0-SNAPSHOT.jar -h 0.0.0.0 -p 30000 -m /opt/lychee/maps/map_config.json
+```
+
+`-m/--map` 会覆盖运行时配置 `game.map.path`；未传该参数时，服务端继续使用 `game-default.yaml` 中的 `classpath:maps/map_config.json`。外置地图文件支持 `.json` 和 `.xlsx`，推荐线上统一使用 JSON。后续换地图时，只替换 `/opt/lychee/maps/map_config.json` 并重启服务端即可，服务端代码和 jar 包保持不变。
+
 ## 8. 测试策略
 
 已有测试：
