@@ -46,6 +46,12 @@ public class Application {
                 .desc("External map config file path").build());
         options.addOption(Option.builder().longOpt("local-opponent").required(false).hasArg(true)
                 .desc("Local single-client opponent mode: off, wait, baseline").build());
+        options.addOption(Option.builder().longOpt("mode").required(false).hasArg(true)
+                .desc("Server startup mode: match, client-debug").build());
+        options.addOption(Option.builder().longOpt("debug-visibility").required(false).hasArg(true)
+                .desc("Client debug visibility: normal, summary, full").build());
+        options.addOption(Option.builder().longOpt("seed").required(false).hasArg(true)
+                .desc("Fixed match random seed").build());
 
         CommandLineParser parser = new DefaultParser();
         CommandLine cmd = parser.parse(options, args);
@@ -68,6 +74,9 @@ public class Application {
         System.setProperty("game.output.directory", resolvedOutputDirectory.toString());
         log.info("game outputDirectory: {}", resolvedOutputDirectory);
         applyMapPathOverride(cmd);
+        applyStartupModeOverride(cmd);
+        applyDebugVisibilityOverride(cmd);
+        applySeedOverride(cmd);
         applyLocalOpponentOverride(cmd);
 
         String playerNum = requireTwoPlayers(cmd.getOptionValue("n", "2"));
@@ -86,9 +95,16 @@ public class Application {
         System.setProperty("game.debugWithoutPlayers", debug);
         log.info("game debugWithoutPlayers: {}", debug);
 
-        String debugWithViewRange = cmd.getOptionValue("v", "false");
-        System.setProperty("game.debugWithViewRange", debugWithViewRange);
-        log.info("game debugWithViewRange: {}", debugWithViewRange);
+        String debugWithViewRange = cmd.getOptionValue("v");
+        if (debugWithViewRange != null) {
+            System.setProperty("game.debugWithViewRange", debugWithViewRange);
+            if (Boolean.parseBoolean(debugWithViewRange) && !cmd.hasOption("debug-visibility")) {
+                System.setProperty("game.debugVisibility", DebugVisibilityLevel.FULL.cliValue());
+            }
+        } else if (System.getProperty("game.debugWithViewRange") == null) {
+            System.setProperty("game.debugWithViewRange", "false");
+        }
+        log.info("game debugWithViewRange: {}", System.getProperty("game.debugWithViewRange"));
 
         String logLevel = cmd.getOptionValue("l", "INFO");
         log.info("game log level: {}", logLevel);
@@ -127,6 +143,47 @@ public class Application {
     }
 
     /** 校验服务端只允许两名玩家对战。 */
+    /** Applies the clear server startup mode without changing local-opponent. */
+    static void applyStartupModeOverride(CommandLine cmd) {
+        String startupMode = cmd.getOptionValue("mode");
+        if (startupMode == null || startupMode.trim().isEmpty()) {
+            return;
+        }
+        ServerStartupMode mode = ServerStartupMode.from(startupMode);
+        System.setProperty("game.startupMode", mode.cliValue());
+        if (mode.clientDebug() && System.getProperty("game.debugVisibility") == null) {
+            System.setProperty("game.debugVisibility", DebugVisibilityLevel.SUMMARY.cliValue());
+        }
+        log.info("game startupMode: {}", mode.cliValue());
+    }
+
+    /** Applies client debug visibility level. */
+    static void applyDebugVisibilityOverride(CommandLine cmd) {
+        String visibility = cmd.getOptionValue("debug-visibility");
+        if (visibility == null || visibility.trim().isEmpty()) {
+            return;
+        }
+        DebugVisibilityLevel level = DebugVisibilityLevel.from(visibility);
+        System.setProperty("game.debugVisibility", level.cliValue());
+        System.setProperty("game.debugWithViewRange", Boolean.toString(level.full()));
+        log.info("game debugVisibility: {}", level.cliValue());
+    }
+
+    /** Applies a fixed deterministic match seed. */
+    static void applySeedOverride(CommandLine cmd) {
+        String seed = cmd.getOptionValue("seed");
+        if (seed == null || seed.trim().isEmpty()) {
+            return;
+        }
+        try {
+            long parsed = Long.parseLong(seed.trim());
+            System.setProperty("game.seed", Long.toString(parsed));
+            log.info("game seed: {}", parsed);
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException("Invalid seed: " + seed + ". Seed must be a long integer.", ex);
+        }
+    }
+
     static String requireTwoPlayers(String playerNum) {
         if (!"2".equals(playerNum)) {
             throw new IllegalArgumentException("Lychee arena server supports exactly 2 players per match.");

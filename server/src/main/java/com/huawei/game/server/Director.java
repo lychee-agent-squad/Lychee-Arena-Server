@@ -154,6 +154,9 @@ public class Director {
     static long resolveMatchSeed(GameConfig gameConfig) {
         long configuredSeed = gameConfig.getSeed();
         if (configuredSeed != 0L) {
+            if (shouldRegenerateSeedHash(gameConfig.getSeedHash())) {
+                gameConfig.setSeedHash(seedHash(configuredSeed));
+            }
             return configuredSeed;
         }
         long sequence = MATCH_SEED_SEQUENCE.incrementAndGet() & 0xFFFFL;
@@ -168,6 +171,12 @@ public class Director {
     }
 
     /** 计算随机种子摘要。 */
+    private static boolean shouldRegenerateSeedHash(String configuredSeedHash) {
+        return configuredSeedHash == null
+                || configuredSeedHash.trim().isEmpty()
+                || "sha256_dev_seed".equals(configuredSeedHash);
+    }
+
     private static String seedHash(long seed) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -292,6 +301,27 @@ public class Director {
                     .map(RuntimeSettings::getMaxTime)
                     .ifPresent(replayStart::setDurationRound);
         }, CampType.NONE);
+        replayDebugStart(gameStart);
+    }
+
+    private void replayDebugStart(GameStart gameStart) {
+        GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
+        ReplayMachine.INSTANCE.debug(frame -> {
+            frame.put("type", "debug_start");
+            frame.put("matchId", gameConfig.getMatchId());
+            frame.putAll(debugRuntimeMetadata(gameConfig, null));
+            frame.put("rulesVersion", gameConfig.getRulesVersion());
+            frame.put("mapId", resolveReplayMapId(gameConfig, gameStart.getMap()));
+            frame.put("mapConfigFile", resolveMapConfigFile(gameConfig, gameStart.getMap()));
+            frame.put("players", LycheeGameRoleKeeper.toReplayPlayers(gameContext));
+            Map<String, Object> outputs = new LinkedHashMap<>();
+            outputs.put("replay", firstNonBlank(gameConfig.getOutput().getReplayFilePath(),
+                    ReplayMachine.INSTANCE.getReplayFilePath()));
+            outputs.put("debugReplay", firstNonBlank(gameConfig.getOutput().getDebugReplayFilePath(),
+                    ReplayMachine.INSTANCE.getDebugReplayFilePath()));
+            outputs.put("data", gameConfig.getOutput().getDataFilePath());
+            frame.put("outputs", outputs);
+        });
     }
 
     /** 结算回放地图ID。 */
@@ -854,12 +884,23 @@ public class Director {
         ReplayMachine.INSTANCE.debug(frame -> {
             frame.put("type", "debug_round");
             frame.put("matchId", gameConfig.getMatchId());
+            frame.putAll(debugRuntimeMetadata(gameConfig, null));
             frame.put("round", round);
             frame.put("tick", round - 1);
             frame.put("phase", phase(round));
             // debug_replay 是裁判审计文件，可以记录原始提交动作；公开 replay.txt 不写这些输入。
             frame.put("actions", actions);
             frame.put("events", events);
+            frame.put("players", generateInquirePlayers());
+            gameContext.getBean(LycheeMatchState.class).ifPresent(matchState -> {
+                frame.put("nodes", generateNodeView(matchState, null, round));
+                frame.put("tasks", matchState.getTasks());
+                frame.put("bounties", matchState.getBounties());
+                frame.put("contests", matchState.getActiveContests());
+            });
+            frame.put("weather", generateWeather(round));
+            frame.put("scorePreview", generateScorePreview());
+            frame.put("actionResults", generateActionResults(round));
         });
     }
 
@@ -1016,10 +1057,104 @@ public class Director {
                 .orElse(Collections.emptyList()));
         gameInquire.setActionResults(generateActionResults(round));
         gameInquire.setScorePreview(generateScorePreview());
+        gameInquire.setDebug(generateClientDebugView(gameConfig, matchState, gameInquire, viewerPlayerId));
         return gameInquire;
     }
 
     /** 生成玩家可见的站点视图。 */
+    private Map<String, Object> generateClientDebugView(GameConfig gameConfig, LycheeMatchState matchState,
+                                                         GameInquire gameInquire, Integer viewerPlayerId) {
+        Map<String, Object> debug = new LinkedHashMap<>();
+        ServerStartupMode startupMode = startupMode(gameConfig);
+        DebugVisibilityLevel visibility = debugVisibilityLevel(gameConfig);
+        if (!startupMode.clientDebug() && !visibility.enabled()) {
+            return debug;
+        }
+        debug.putAll(debugRuntimeMetadata(gameConfig, viewerPlayerId));
+        debug.put("round", gameInquire.getRound());
+        debug.put("tick", gameInquire.getTick());
+        debug.put("phase", gameInquire.getPhase());
+        debug.put("players", debugPlayerSummaries());
+        if (visibility.full()) {
+            debug.put("nodes", generateNodeView(matchState, null, gameInquire.getRound()));
+            debug.put("actions", currentRoundActionList());
+            debug.put("events", gameContext.getBean(LycheeRoundEvents.class)
+                    .map(LycheeRoundEvents::getEvents)
+                    .orElse(Collections.emptyList()));
+            debug.put("weather", gameInquire.getWeather());
+            debug.put("tasks", matchState.getTasks());
+            debug.put("bounties", matchState.getBounties());
+            debug.put("contests", matchState.getActiveContests());
+            debug.put("actionResults", gameInquire.getActionResults());
+            debug.put("scorePreview", gameInquire.getScorePreview());
+        }
+        return debug;
+    }
+
+    private Map<String, Object> debugRuntimeMetadata(GameConfig gameConfig, Integer viewerPlayerId) {
+        Map<String, Object> debug = new LinkedHashMap<>();
+        debug.put("startupMode", startupMode(gameConfig).cliValue());
+        debug.put("debugVisibility", debugVisibilityLevel(gameConfig).cliValue());
+        debug.put("localOpponent", LocalOpponentMode.from(gameConfig.getLocalOpponent()).name().toLowerCase(Locale.ROOT));
+        debug.put("seed", gameConfig.getSeed());
+        debug.put("seedHash", gameConfig.getSeedHash());
+        if (viewerPlayerId != null) {
+            debug.put("viewerPlayerId", viewerPlayerId);
+        }
+        return debug;
+    }
+
+    private String firstNonBlank(String primary, String fallback) {
+        return primary == null || primary.trim().isEmpty() ? fallback : primary;
+    }
+
+    private ServerStartupMode startupMode(GameConfig gameConfig) {
+        return ServerStartupMode.from(gameConfig.getStartupMode());
+    }
+
+    private DebugVisibilityLevel debugVisibilityLevel(GameConfig gameConfig) {
+        DebugVisibilityLevel level = DebugVisibilityLevel.from(gameConfig.getDebugVisibility());
+        if (level == DebugVisibilityLevel.NORMAL && gameConfig.isDebugWithViewRange()) {
+            return DebugVisibilityLevel.FULL;
+        }
+        if (level == DebugVisibilityLevel.NORMAL && startupMode(gameConfig).clientDebug()) {
+            return DebugVisibilityLevel.SUMMARY;
+        }
+        return level;
+    }
+
+    private List<Map<String, Object>> debugPlayerSummaries() {
+        return LycheeGameRoleKeeper.getTeamStates(gameContext)
+                .stream()
+                .map(state -> {
+                    Map<String, Object> view = new LinkedHashMap<>();
+                    view.put("playerId", state.getPlayerId());
+                    view.put("teamId", state.getCamp().name());
+                    view.put("state", state.getState());
+                    view.put("currentNodeId", state.getCurrentNodeId());
+                    view.put("nextNodeId", state.getNextNodeId());
+                    view.put("routeEdgeId", state.getRouteEdgeId());
+                    view.put("verified", state.isVerified());
+                    view.put("delivered", state.isDelivered());
+                    view.put("retired", state.isRetired());
+                    view.put("goodFruit", state.getGoodFruit());
+                    view.put("freshness", state.getFreshness());
+                    view.put("totalScore", state.getTotalScore());
+                    return view;
+                })
+                .collect(Collectors.toList());
+    }
+
+    private List<GameActions> currentRoundActionList() {
+        return gameContext.getBean(GameRoundManager.class)
+                .map(GameRoundManager::getCurrentRoundActions)
+                .map(actions -> actions.values()
+                        .stream()
+                        .sorted(Comparator.comparingInt(GameActions::getPlayerId))
+                        .collect(Collectors.toList()))
+                .orElse(Collections.emptyList());
+    }
+
     private List<LycheeNodeState> generateNodeView(LycheeMatchState matchState, Integer viewerPlayerId, int round) {
         LycheeTeamState viewer = viewerPlayerId == null ? null
                 : gameContext.getBean(LycheeTeamState.class, viewerPlayerId).orElse(null);

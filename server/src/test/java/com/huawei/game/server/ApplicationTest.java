@@ -68,6 +68,67 @@ class ApplicationTest {
                 .hasMessageContaining("local-opponent");
     }
 
+    @Test
+    void startupModeClientDebugEnablesClearModeWithoutChangingLocalOpponent() throws Exception {
+        String previousMode = System.getProperty("game.startupMode");
+        String previousVisibility = System.getProperty("game.debugVisibility");
+        String previousLocalOpponent = System.getProperty("game.localOpponent");
+        try {
+            System.clearProperty("game.localOpponent");
+
+            Application.applyStartupModeOverride(parseRuntimeArgs("--mode", "client-debug"));
+
+            assertThat(System.getProperty("game.startupMode")).isEqualTo("client-debug");
+            assertThat(System.getProperty("game.debugVisibility")).isEqualTo("summary");
+            assertThat(System.getProperty("game.localOpponent")).isNull();
+        } finally {
+            restoreProperty("game.startupMode", previousMode);
+            restoreProperty("game.debugVisibility", previousVisibility);
+            restoreProperty("game.localOpponent", previousLocalOpponent);
+        }
+    }
+
+    @Test
+    void debugVisibilityOptionConfiguresVisibilityLevelAndLegacyViewRangeFlag() throws Exception {
+        String previousVisibility = System.getProperty("game.debugVisibility");
+        String previousViewRange = System.getProperty("game.debugWithViewRange");
+        try {
+            Application.applyDebugVisibilityOverride(parseRuntimeArgs("--debug-visibility", "full"));
+
+            assertThat(System.getProperty("game.debugVisibility")).isEqualTo("full");
+            assertThat(System.getProperty("game.debugWithViewRange")).isEqualTo("true");
+        } finally {
+            restoreProperty("game.debugVisibility", previousVisibility);
+            restoreProperty("game.debugWithViewRange", previousViewRange);
+        }
+    }
+
+    @Test
+    void seedOptionConfiguresFixedMatchSeed() throws Exception {
+        String previousSeed = System.getProperty("game.seed");
+        try {
+            Application.applySeedOverride(parseRuntimeArgs("--seed", "20260618"));
+
+            assertThat(System.getProperty("game.seed")).isEqualTo("20260618");
+        } finally {
+            restoreProperty("game.seed", previousSeed);
+        }
+    }
+
+    @Test
+    void invalidRuntimeDebugOptionsAreRejected() throws Exception {
+        assertThatThrownBy(() -> Application.applyStartupModeOverride(parseRuntimeArgs("--mode", "solo")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("mode");
+        assertThatThrownBy(() -> Application.applyDebugVisibilityOverride(
+                parseRuntimeArgs("--debug-visibility", "everything")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("debug-visibility");
+        assertThatThrownBy(() -> Application.applySeedOverride(parseRuntimeArgs("--seed", "abc")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("seed");
+    }
+
     private void assertMapOverride(String option, String mapPath) throws Exception {
         String previous = System.getProperty("game.map.path");
         try {
@@ -87,6 +148,14 @@ class ApplicationTest {
     private CommandLine parseLocalOpponentArgs(String... args) throws Exception {
         Options options = new Options();
         options.addOption(Option.builder().longOpt("local-opponent").hasArg(true).build());
+        return new DefaultParser().parse(options, args);
+    }
+
+    private CommandLine parseRuntimeArgs(String... args) throws Exception {
+        Options options = new Options();
+        options.addOption(Option.builder().longOpt("mode").hasArg(true).build());
+        options.addOption(Option.builder().longOpt("debug-visibility").hasArg(true).build());
+        options.addOption(Option.builder().longOpt("seed").hasArg(true).build());
         return new DefaultParser().parse(options, args);
     }
 

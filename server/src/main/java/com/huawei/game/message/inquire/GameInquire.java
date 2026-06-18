@@ -65,4 +65,7 @@ public class GameInquire {
 
     /** 分数预览映射表。 */
     private Map<String, Object> scorePreview = new LinkedHashMap<>();
+
+    /** Client debug metadata and optional authoritative snapshots. */
+    private Map<String, Object> debug = new LinkedHashMap<>();
 }

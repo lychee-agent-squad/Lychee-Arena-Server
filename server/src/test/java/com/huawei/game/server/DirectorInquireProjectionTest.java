@@ -98,6 +98,16 @@ class DirectorInquireProjectionTest {
     }
 
     @Test
+    void fixedSeedGetsDeterministicPublicHashWhenDefaultHashIsStillConfigured() {
+        GameConfig fixed = new GameConfig();
+        fixed.setSeed(20260618L);
+
+        assertThat(Director.resolveMatchSeed(fixed)).isEqualTo(20260618L);
+        assertThat(fixed.getSeedHash()).startsWith("sha256:");
+        assertThat(fixed.getSeedHash()).isNotEqualTo("sha256_dev_seed");
+    }
+
+    @Test
     void realtimeStartHidesConfiguredResourcesAndTaskTemplates() throws Exception {
         Director director = Director.INSTANCE;
         GameContext context = director.getGameContext();
@@ -363,6 +373,44 @@ class DirectorInquireProjectionTest {
     }
 
     @Test
+    void debugReplayStartContainsClientDebugRuntimeMetadata(@TempDir Path tempDir) throws Exception {
+        Director director = Director.INSTANCE;
+        GameContext context = director.getGameContext();
+        context.clear();
+
+        GameConfig config = new GameConfig();
+        config.setMatchId("match_debug_start");
+        config.setStartupMode("client-debug");
+        config.setDebugVisibility("full");
+        config.setLocalOpponent("baseline");
+        config.setSeed(20260618L);
+        Director.resolveMatchSeed(config);
+        context.putBean(config);
+        context.putBean(new GameBattlefield());
+        context.putBean(new GameRoundManager());
+        context.putBean(new LycheeMatchState());
+
+        Path replayPath = tempDir.resolve("replay.txt");
+        Path debugReplayPath = tempDir.resolve("debug_replay.txt");
+        ReplayMachine.INSTANCE.setReplayFilePath(replayPath.toString());
+        ReplayMachine.INSTANCE.setDebugReplayFilePath(debugReplayPath.toString());
+        ReplayMachine.INSTANCE.reset();
+
+        Method replayStartMethod = Director.class.getDeclaredMethod("replayStart", GameStart.class);
+        replayStartMethod.setAccessible(true);
+        replayStartMethod.invoke(director, new GameStart().playOnMap(map()));
+
+        JSONObject debugStart = JSON.parseObject(readUtf8(debugReplayPath));
+        assertThat(debugStart.getString("type")).isEqualTo("debug_start");
+        assertThat(debugStart.getString("startupMode")).isEqualTo("client-debug");
+        assertThat(debugStart.getString("debugVisibility")).isEqualTo("full");
+        assertThat(debugStart.getString("localOpponent")).isEqualTo("baseline");
+        assertThat(debugStart.getLongValue("seed")).isEqualTo(20260618L);
+        assertThat(debugStart.getString("seedHash")).startsWith("sha256:");
+        assertThat(debugStart.getJSONObject("outputs").getString("debugReplay")).isEqualTo(debugReplayPath.toString());
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void inquireWeatherActiveContainsRegionAndRemainRound() throws Exception {
         Director director = Director.INSTANCE;
@@ -510,6 +558,8 @@ class DirectorInquireProjectionTest {
 
         GameConfig config = new GameConfig();
         config.setMatchId("match_debug_round");
+        config.setStartupMode("client-debug");
+        config.setDebugVisibility("full");
         context.putBean(config);
         GameRoundManager roundManager = new GameRoundManager();
         context.putBean(roundManager);
@@ -540,8 +590,99 @@ class DirectorInquireProjectionTest {
 
         JSONObject debugFrame = JSON.parseObject(readUtf8(debugReplayPath));
         assertThat(debugFrame.getString("type")).isEqualTo("debug_round");
+        assertThat(debugFrame.getString("startupMode")).isEqualTo("client-debug");
+        assertThat(debugFrame.getString("debugVisibility")).isEqualTo("full");
         assertThat(debugFrame.getJSONArray("actions").getJSONObject(0)).containsEntry("playerId", 1001);
         assertThat(debugFrame.getJSONArray("events").getJSONObject(0)).containsEntry("type", "WAIT");
+        assertThat(debugFrame.getJSONArray("players")).isNotNull();
+        assertThat(debugFrame.getJSONArray("nodes")).isNotNull();
+        assertThat(debugFrame.getJSONObject("weather")).isNotNull();
+        assertThat(debugFrame.getJSONObject("scorePreview")).isNotNull();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void clientDebugInquireSummaryIncludesRuntimeMetadataWithoutFullAuthorityDump() throws Exception {
+        Director director = Director.INSTANCE;
+        GameContext context = director.getGameContext();
+        context.clear();
+
+        GameConfig config = new GameConfig();
+        config.setMatchId("match_client_debug_summary");
+        config.setStartupMode("client-debug");
+        config.setDebugVisibility("summary");
+        config.setLocalOpponent("wait");
+        config.setSeed(20260618L);
+        Director.resolveMatchSeed(config);
+        context.putBean(config);
+        context.putBean(new GameBattlefield());
+        context.putBean(new GameRoundManager());
+        context.getRequiredBean(GameBattlefield.class).getGameMap().loadMap(map());
+        context.putBean(new LycheeMatchState());
+
+        LycheeTeamState red = new LycheeTeamState();
+        red.setPlayerId(1001);
+        red.setCamp(CampType.RED);
+        red.setCurrentNodeId("S01");
+        context.putBean(red.getPlayerId(), red);
+
+        Method inquireMethod = Director.class.getDeclaredMethod("inquire", int.class, Integer.class);
+        inquireMethod.setAccessible(true);
+        GameInquire inquire = (GameInquire) inquireMethod.invoke(director, 1, 1001);
+
+        Map<String, Object> debug = inquire.getDebug();
+        assertThat(debug).containsEntry("startupMode", "client-debug")
+                .containsEntry("debugVisibility", "summary")
+                .containsEntry("localOpponent", "wait")
+                .containsEntry("viewerPlayerId", 1001)
+                .containsEntry("seed", 20260618L);
+        assertThat(debug.get("seedHash").toString()).startsWith("sha256:");
+        assertThat((List<Map<String, Object>>) debug.get("players")).hasSize(1);
+        assertThat(debug).doesNotContainKeys("nodes", "actions", "events");
+    }
+
+    @Test
+    void clientDebugInquireFullVisibilityIncludesAuthorityDump() throws Exception {
+        Director director = Director.INSTANCE;
+        GameContext context = director.getGameContext();
+        context.clear();
+
+        GameConfig config = new GameConfig();
+        config.setMatchId("match_client_debug_full");
+        config.setStartupMode("client-debug");
+        config.setDebugVisibility("full");
+        context.putBean(config);
+        GameRoundManager roundManager = new GameRoundManager();
+        context.putBean(roundManager);
+        context.putBean(new GameBattlefield());
+        context.getRequiredBean(GameBattlefield.class).getGameMap().loadMap(map());
+
+        LycheeMatchState matchState = new LycheeMatchState();
+        LycheeNodeState node = LycheeNodeState.fromNode(map().getNodes().get(0));
+        matchState.getNodes().put(node.getNodeId(), node);
+        context.putBean(matchState);
+
+        GameActions actions = new GameActions();
+        actions.setPlayerId(1001);
+        actions.setRound(1);
+        actions.getActions().add(RoleAction.builder().action(ActionType.WAIT).build());
+        roundManager.appendActions(actions);
+
+        LycheeRoundEvents events = new LycheeRoundEvents();
+        events.add(LycheeReplayEvent.of(1, "WAIT", 1).put("playerId", 1001));
+        context.putBean(events);
+
+        Method inquireMethod = Director.class.getDeclaredMethod("inquire", int.class, Integer.class);
+        inquireMethod.setAccessible(true);
+        GameInquire inquire = (GameInquire) inquireMethod.invoke(director, 1, 1001);
+
+        Map<String, Object> debug = inquire.getDebug();
+        assertThat(debug).containsEntry("debugVisibility", "full");
+        assertThat(debug.get("nodes")).isNotNull();
+        assertThat(debug.get("actions")).isNotNull();
+        assertThat(debug.get("events")).isNotNull();
+        assertThat(debug.get("weather")).isNotNull();
+        assertThat(debug.get("scorePreview")).isNotNull();
     }
 
     @Test

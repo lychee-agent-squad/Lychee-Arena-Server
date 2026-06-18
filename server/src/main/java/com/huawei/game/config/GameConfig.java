@@ -29,6 +29,12 @@ public class GameConfig {
     /** 是否开启无玩家调试。 */
     private boolean debugWithoutPlayers = false;
 
+    /** Server startup mode: match or client-debug. */
+    private String startupMode = "match";
+
+    /** Client debug visibility level: normal, summary or full. */
+    private String debugVisibility = "normal";
+
     /** Local single-client opponent mode: off, wait or baseline. */
     private String localOpponent = "off";
 
