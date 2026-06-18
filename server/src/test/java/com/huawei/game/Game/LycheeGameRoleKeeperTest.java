@@ -451,10 +451,11 @@ class LycheeGameRoleKeeperTest {
 
         LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
         assertThat(red.isDelivered()).isTrue();
-        assertThat(red.getScoreDetail().getDelivery()).isEqualTo(300);
-        assertThat(red.getScoreDetail().getGoodFruit()).isEqualTo(220);
-        assertThat(red.getScoreDetail().getFreshness()).isEqualTo(218);
-        assertThat(red.getTotalScore()).isEqualTo(877);
+        assertThat(red.getScoreDetail().getDelivery()).isEqualTo(120);
+        assertThat(red.getScoreDetail().getGoodFruit()).isEqualTo(180);
+        assertThat(red.getScoreDetail().getFreshness()).isEqualTo(179);
+        assertThat(red.getScoreDetail().getTime()).isZero();
+        assertThat(red.getTotalScore()).isEqualTo(479);
     }
 
     @Test
@@ -464,9 +465,11 @@ class LycheeGameRoleKeeperTest {
         ruleSet.getInitial().setGoodFruit(100);
         ruleSet.getInitial().setFreshness(100.0D);
         ruleSet.getScoring().setDeliveryScore(100);
+        ruleSet.getScoring().setDeliveryScoreFullTaskScore(0);
         ruleSet.getScoring().setGoodFruitScore(50);
         ruleSet.getScoring().setFreshnessScore(25);
         ruleSet.getScoring().setTimeScore(10);
+        ruleSet.getScoring().setTimeScoreFullTaskScore(0);
         context.putBean(ruleSet);
         keeper.init(context);
 

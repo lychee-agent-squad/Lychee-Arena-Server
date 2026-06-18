@@ -191,17 +191,17 @@ class LycheePhase3RuleTest {
         playRound(context);
 
         assertThat(red.getCurrentProcessType()).isEqualTo("BOARD");
-        assertThat(red.getProcessTotalRound()).isEqualTo(4);
+        assertThat(red.getProcessTotalRound()).isEqualTo(3);
         assertThat(red.getScoutedNodeIds()).contains("S04");
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
                 .anySatisfy(event -> {
                     assertThat(event.getType()).isEqualTo("SCOUT_MARKER_APPLY");
                     assertThat(event.getPayload()).containsEntry("targetNodeId", "S04")
                             .containsEntry("beforeRound", 6)
-                            .containsEntry("afterRound", 4);
+                            .containsEntry("afterRound", 3);
                 });
 
-        for (int round = 3; round <= 5; round++) {
+        for (int round = 3; round <= 4; round++) {
             nextRound(context);
             appendWait(context, round, 1001);
             appendWait(context, round, 2002);
@@ -2466,7 +2466,7 @@ class LycheePhase3RuleTest {
 
         assertThat(red.isDelivered()).isTrue();
         assertThat(red.getScoreDetail().getTasks()).isEqualTo(80);
-        assertThat(red.getScoreDetail().getBounty()).isEqualTo(40);
+        assertThat(red.getScoreDetail().getBounty()).isEqualTo(60);
     }
 
     @Test

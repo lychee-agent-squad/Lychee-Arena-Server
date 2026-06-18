@@ -121,43 +121,49 @@ public class LycheeRuleSet {
     @Setter
     public static class ScoringRules {
         /** 送达分数。 */
-        private int deliveryScore = 300;
+        private int deliveryScore = 240;
 
         /** 拿满送达基础分所需的任务分，0 表示不启用送达分参与系数。 */
-        private int deliveryScoreFullTaskScore = 0;
+        private int deliveryScoreFullTaskScore = 180;
 
         /** 送达基础分最低保底系数。 */
-        private double deliveryScoreMinFactor = 1.0D;
+        private double deliveryScoreMinFactor = 0.5D;
 
         /** 好果分数。 */
-        private int goodFruitScore = 220;
+        private int goodFruitScore = 180;
 
         /** 新鲜度分数。 */
-        private int freshnessScore = 220;
+        private int freshnessScore = 180;
 
         /** 时间分。 */
-        private int timeScore = 140;
+        private int timeScore = 70;
 
         /** 任务分数上限。 */
-        private int taskScoreCap = 80;
+        private int taskScoreCap = 180;
 
         /** 悬赏分数上限。 */
-        private int bountyScoreCap = 40;
+        private int bountyScoreCap = 80;
 
         /** 未完成任务分数上限。 */
-        private int unfinishedTaskScoreCap = 40;
+        private int unfinishedTaskScoreCap = 80;
 
         /** 未送达时悬赏分数上限。 */
-        private int unfinishedBountyScoreCap = 15;
+        private int unfinishedBountyScoreCap = 25;
 
         /** 拿满时间分所需的任务分，0 表示不启用任务参与系数。 */
-        private int timeScoreFullTaskScore = 0;
+        private int timeScoreFullTaskScore = 90;
 
         /** 任务分里程碑奖励，key 为任务分门槛，value 为额外奖励。 */
         private Map<String, Integer> taskMilestoneBonuses = new LinkedHashMap<>();
 
         /** 完成任意破关悬赏后的额外奖励。 */
-        private int bountyCompletionBonus = 0;
+        private int bountyCompletionBonus = 20;
+
+        public ScoringRules() {
+            taskMilestoneBonuses.put("60", 15);
+            taskMilestoneBonuses.put("90", 20);
+            taskMilestoneBonuses.put("110", 15);
+        }
     }
 
     @Getter
@@ -173,7 +179,7 @@ public class LycheeRuleSet {
         private int count;
 
         /** 领取回合。 */
-        private int claimRound = 3;
+        private int claimRound = 2;
     }
 
     @Getter
@@ -323,7 +329,7 @@ public class LycheeRuleSet {
         private int maxDrawRepeatsPerObject = 2;
 
         /** 资源窗口平局后，同一双方/节点/资源重复争夺的抑制回合数，0 表示不抑制。 */
-        private int drawRepeatSuppressRound = 12;
+        private int drawRepeatSuppressRound = 18;
 
         /** 宫门窗口平局后的短抑制回合数，避免必经宫门被长期冻结。 */
         private int gateDrawRepeatSuppressRound = 6;
@@ -379,7 +385,7 @@ public class LycheeRuleSet {
         private int delayMaxRound = 15;
 
         /** 山路迷雾探路额外回合。 */
-        private int mountainFogScoutExtraRound = 3;
+        private int mountainFogScoutExtraRound = 2;
 
         /** 探路标记持续回合数。 */
         private int scoutMarkerTtlRound = 45;
@@ -388,7 +394,7 @@ public class LycheeRuleSet {
         private int scoutMarkerTriggerCount = 1;
 
         /** 探路标记减少的读条回合数。 */
-        private int scoutMarkerProcessReduceRound = 2;
+        private int scoutMarkerProcessReduceRound = 3;
 
         /** 探路标记生效后的最低读条回合数。 */
         private int scoutMarkerMinProcessRound = 2;
@@ -422,10 +428,10 @@ public class LycheeRuleSet {
     @Setter
     public static class TaskRules {
         /** 皇榜任务最大实例数。 */
-        private int maxInstances = 12;
+        private int maxInstances = 14;
 
         /** 最大激活数量。 */
-        private int maxActive = 6;
+        private int maxActive = 8;
 
         /** 最小理论到达回合。 */
         private int minTheoreticalArrivalRound = 10;
