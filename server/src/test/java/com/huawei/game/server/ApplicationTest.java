@@ -69,6 +69,12 @@ class ApplicationTest {
     }
 
     @Test
+    void localOpponentClientModeLivesInClientPackage() throws Exception {
+        assertThat(Class.forName("com.huawei.game.client.LocalOpponentMode").getPackage().getName())
+                .isEqualTo("com.huawei.game.client");
+    }
+
+    @Test
     void startupModeClientDebugEnablesClearModeWithoutChangingLocalOpponent() throws Exception {
         String previousMode = System.getProperty("game.startupMode");
         String previousVisibility = System.getProperty("game.debugVisibility");

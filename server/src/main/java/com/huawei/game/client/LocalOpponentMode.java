@@ -1,13 +1,13 @@
-package com.huawei.game.server;
+package com.huawei.game.client;
 
 import java.util.Locale;
 
-enum LocalOpponentMode {
+public enum LocalOpponentMode {
     OFF,
     WAIT,
     BASELINE;
 
-    static LocalOpponentMode from(String value) {
+    public static LocalOpponentMode from(String value) {
         if (value == null || value.trim().isEmpty()) {
             return OFF;
         }
@@ -21,7 +21,11 @@ enum LocalOpponentMode {
                 + ". Supported values: off, wait, baseline.");
     }
 
-    boolean enabled() {
+    public boolean enabled() {
         return this != OFF;
+    }
+
+    public String cliValue() {
+        return name().toLowerCase(Locale.ROOT);
     }
 }

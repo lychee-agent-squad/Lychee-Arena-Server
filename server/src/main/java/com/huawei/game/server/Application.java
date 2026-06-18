@@ -1,5 +1,6 @@
 package com.huawei.game.server;
 import com.huawei.game.Game.GameRecorder;
+import com.huawei.game.client.LocalOpponentMode;
 import com.huawei.game.config.OutputDirectoryResolver;
 import lombok.extern.slf4j.Slf4j;
 
@@ -138,8 +139,8 @@ public class Application {
             return;
         }
         LocalOpponentMode mode = LocalOpponentMode.from(localOpponent);
-        System.setProperty("game.localOpponent", mode.name().toLowerCase(java.util.Locale.ROOT));
-        log.info("game localOpponent: {}", mode.name().toLowerCase(java.util.Locale.ROOT));
+        System.setProperty("game.localOpponent", mode.cliValue());
+        log.info("game localOpponent: {}", mode.cliValue());
     }
 
     /** 校验服务端只允许两名玩家对战。 */
