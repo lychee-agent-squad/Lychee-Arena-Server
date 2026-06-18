@@ -110,6 +110,29 @@ class ApplicationTest {
     }
 
     @Test
+    void legacyDebugViewSelfAndMatchIdOptionsAreAcceptedForClientDebugStartup() throws Exception {
+        String previousVisibility = System.getProperty("game.debugVisibility");
+        String previousViewRange = System.getProperty("game.debugWithViewRange");
+        String previousMatchId = System.getProperty("game.matchId");
+        try {
+            CommandLine cmd = new DefaultParser().parse(Application.buildOptions(),
+                    new String[]{"--mode=client-debug", "--debug-view=self", "--seed=20260618",
+                            "--match-id=debug-001"});
+
+            Application.applyDebugVisibilityOverride(cmd);
+            Application.applyMatchIdOverride(cmd);
+
+            assertThat(System.getProperty("game.debugVisibility")).isEqualTo("summary");
+            assertThat(System.getProperty("game.debugWithViewRange")).isEqualTo("false");
+            assertThat(System.getProperty("game.matchId")).isEqualTo("debug-001");
+        } finally {
+            restoreProperty("game.debugVisibility", previousVisibility);
+            restoreProperty("game.debugWithViewRange", previousViewRange);
+            restoreProperty("game.matchId", previousMatchId);
+        }
+    }
+
+    @Test
     void seedOptionConfiguresFixedMatchSeed() throws Exception {
         String previousSeed = System.getProperty("game.seed");
         try {

@@ -26,33 +26,7 @@ public class Application {
     /** 服务端启动入口。 */
     public static void main(String[] args) throws ParseException, IOException {
         Path logFilePath = LogFileConfigurer.configureProjectRootLogFile();
-        Options options = new Options();
-        options.addOption(Option.builder().option("h").required(false).hasArg(true).desc("Socket listen host").build());
-        options.addOption(Option.builder().option("p").required(false).hasArg(true).desc("Socket listen port").build());
-        options.addOption(
-                Option.builder().option("a").required(false).hasArg(true).desc("Client action message timeout").build());
-        options.addOption(
-                Option.builder().option("r").required(false).hasArg(true).desc("Replay File Directory").build());
-        options.addOption(Option.builder().option("n").required(false).hasArg(true).desc("Player Number").build());
-        options.addOption(
-                Option.builder().option("c").required(false).hasArg(true).desc("Client registration timeout").build());
-        options.addOption(
-                Option.builder().option("d").required(false).hasArg(true).desc("Client ready timeout").build());
-        options.addOption(Option.builder().option("o").required(false).hasArg(true).desc("Debug Mode").build());
-        options.addOption(Option.builder().option("C").required(false).hasArg(true).desc("Player Info").build());
-        options.addOption(
-                Option.builder().option("v").required(false).hasArg(true).desc("Output View Range Replay").build());
-        options.addOption(Option.builder().option("l").required(false).hasArg(true).desc("log level").build());
-        options.addOption(Option.builder().option("m").longOpt("map").required(false).hasArg(true)
-                .desc("External map config file path").build());
-        options.addOption(Option.builder().longOpt("local-opponent").required(false).hasArg(true)
-                .desc("Local single-client opponent mode: off, wait, baseline").build());
-        options.addOption(Option.builder().longOpt("mode").required(false).hasArg(true)
-                .desc("Server startup mode: match, client-debug").build());
-        options.addOption(Option.builder().longOpt("debug-visibility").required(false).hasArg(true)
-                .desc("Client debug visibility: normal, summary, full").build());
-        options.addOption(Option.builder().longOpt("seed").required(false).hasArg(true)
-                .desc("Fixed match random seed").build());
+        Options options = buildOptions();
 
         CommandLineParser parser = new DefaultParser();
         CommandLine cmd = parser.parse(options, args);
@@ -78,6 +52,7 @@ public class Application {
         applyStartupModeOverride(cmd);
         applyDebugVisibilityOverride(cmd);
         applySeedOverride(cmd);
+        applyMatchIdOverride(cmd);
         applyLocalOpponentOverride(cmd);
 
         String playerNum = requireTwoPlayers(cmd.getOptionValue("n", "2"));
@@ -99,7 +74,8 @@ public class Application {
         String debugWithViewRange = cmd.getOptionValue("v");
         if (debugWithViewRange != null) {
             System.setProperty("game.debugWithViewRange", debugWithViewRange);
-            if (Boolean.parseBoolean(debugWithViewRange) && !cmd.hasOption("debug-visibility")) {
+            if (Boolean.parseBoolean(debugWithViewRange)
+                    && !cmd.hasOption("debug-visibility") && !cmd.hasOption("debug-view")) {
                 System.setProperty("game.debugVisibility", DebugVisibilityLevel.FULL.cliValue());
             }
         } else if (System.getProperty("game.debugWithViewRange") == null) {
@@ -119,6 +95,41 @@ public class Application {
         GameRecorder.INSTANCE.setGameInitiateTime(System.currentTimeMillis());
         Director.INSTANCE.initInitiateTimer();
         GameServer.listen(ip, port).start();
+    }
+
+    static Options buildOptions() {
+        Options options = new Options();
+        options.addOption(Option.builder().option("h").required(false).hasArg(true).desc("Socket listen host").build());
+        options.addOption(Option.builder().option("p").required(false).hasArg(true).desc("Socket listen port").build());
+        options.addOption(
+                Option.builder().option("a").required(false).hasArg(true).desc("Client action message timeout").build());
+        options.addOption(
+                Option.builder().option("r").required(false).hasArg(true).desc("Replay File Directory").build());
+        options.addOption(Option.builder().option("n").required(false).hasArg(true).desc("Player Number").build());
+        options.addOption(
+                Option.builder().option("c").required(false).hasArg(true).desc("Client registration timeout").build());
+        options.addOption(
+                Option.builder().option("d").required(false).hasArg(true).desc("Client ready timeout").build());
+        options.addOption(Option.builder().option("o").required(false).hasArg(true).desc("Debug Mode").build());
+        options.addOption(Option.builder().option("C").required(false).hasArg(true).desc("Player Info").build());
+        options.addOption(
+                Option.builder().option("v").required(false).hasArg(true).desc("Output View Range Replay").build());
+        options.addOption(Option.builder().option("l").required(false).hasArg(true).desc("log level").build());
+        options.addOption(Option.builder().option("m").longOpt("map").required(false).hasArg(true)
+                .desc("External map config file path").build());
+        options.addOption(Option.builder().longOpt("local-opponent").required(false).hasArg(true)
+                .desc("Local single-client opponent mode: off, wait, baseline").build());
+        options.addOption(Option.builder().longOpt("mode").required(false).hasArg(true)
+                .desc("Server startup mode: match, client-debug").build());
+        options.addOption(Option.builder().longOpt("debug-visibility").required(false).hasArg(true)
+                .desc("Client debug visibility: normal, summary, full").build());
+        options.addOption(Option.builder().longOpt("debug-view").required(false).hasArg(true)
+                .desc("Legacy client debug view alias: self, normal, summary, full").build());
+        options.addOption(Option.builder().longOpt("seed").required(false).hasArg(true)
+                .desc("Fixed match random seed").build());
+        options.addOption(Option.builder().longOpt("match-id").required(false).hasArg(true)
+                .desc("Fixed match id for local client debugging").build());
+        return options;
     }
 
     /** 根据启动参数覆盖地图配置路径。 */
@@ -161,6 +172,9 @@ public class Application {
     /** Applies client debug visibility level. */
     static void applyDebugVisibilityOverride(CommandLine cmd) {
         String visibility = cmd.getOptionValue("debug-visibility");
+        if ((visibility == null || visibility.trim().isEmpty()) && cmd.hasOption("debug-view")) {
+            visibility = cmd.getOptionValue("debug-view");
+        }
         if (visibility == null || visibility.trim().isEmpty()) {
             return;
         }
@@ -183,6 +197,17 @@ public class Application {
         } catch (NumberFormatException ex) {
             throw new IllegalArgumentException("Invalid seed: " + seed + ". Seed must be a long integer.", ex);
         }
+    }
+
+    /** Applies a fixed match id for repeatable local debugging. */
+    static void applyMatchIdOverride(CommandLine cmd) {
+        String matchId = cmd.getOptionValue("match-id");
+        if (matchId == null || matchId.trim().isEmpty()) {
+            return;
+        }
+        String normalizedMatchId = matchId.trim();
+        System.setProperty("game.matchId", normalizedMatchId);
+        log.info("game matchId: {}", normalizedMatchId);
     }
 
     static String requireTwoPlayers(String playerNum) {

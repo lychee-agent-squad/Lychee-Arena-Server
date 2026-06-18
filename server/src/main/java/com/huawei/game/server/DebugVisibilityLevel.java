@@ -21,6 +21,12 @@ enum DebugVisibilityLevel {
         if ("OFF".equals(normalized) || "NONE".equals(normalized)) {
             return NORMAL;
         }
+        if ("SELF".equals(normalized)) {
+            return SUMMARY;
+        }
+        if ("ALL".equals(normalized) || "GLOBAL".equals(normalized)) {
+            return FULL;
+        }
         for (DebugVisibilityLevel level : values()) {
             if (level.name().equals(normalized)) {
                 return level;

@@ -41,6 +41,7 @@ class DirectorLifecycleTest {
         System.clearProperty("game.output.directory");
         System.clearProperty("game.runtimeSettings.roundMaxTimeout");
         System.clearProperty("game.localOpponent");
+        System.clearProperty("game.matchId");
         Director.INSTANCE.getGameContext().clear();
     }
 
@@ -51,6 +52,25 @@ class DirectorLifecycleTest {
         assertThatThrownBy(Director.INSTANCE::reset)
                 .isInstanceOf(GameException.class)
                 .hasMessageContaining("exactly 2");
+    }
+
+    @Test
+    void configuredMatchIdIsUsedInStartMessage(@TempDir Path tempDir) {
+        System.setProperty("game.output.directory", tempDir.toString());
+        System.setProperty("game.matchId", "debug-001");
+
+        Director director = Director.INSTANCE;
+        director.reset();
+        List<String> redStart = new ArrayList<>();
+        List<String> blueStart = new ArrayList<>();
+
+        director.registerPlayer(registration(1001, "red"), redStart::add);
+        director.registerPlayer(registration(2002, "blue"), blueStart::add);
+
+        assertThat(frame(redStart.get(0)).getJSONObject("msg_data").getString("matchId"))
+                .isEqualTo("debug-001");
+        assertThat(frame(blueStart.get(0)).getJSONObject("msg_data").getString("matchId"))
+                .isEqualTo("debug-001");
     }
 
     @Test

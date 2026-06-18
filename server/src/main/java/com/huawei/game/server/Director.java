@@ -1290,7 +1290,7 @@ public class Director {
         GameStartPlayer red = bindCampAndCreateStartPlayer(CampType.RED, redPlayerId, ids.get(0));
         GameStartPlayer blue = bindCampAndCreateStartPlayer(CampType.BLUE, bluePlayerId, ids.get(ids.size() - 1));
         GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
-        gameConfig.setMatchId(MatchIdGenerator.create(red.getPlayerId(), blue.getPlayerId()));
+        gameConfig.setMatchId(resolveMatchId(gameConfig, red.getPlayerId(), blue.getPlayerId()));
         configureMatchOutputPaths(gameConfig, red.getPlayerId(), blue.getPlayerId());
         GameStart gameStart = GameStart.withPlayers(red, blue).playOnMap(gameStartMap);
         gameStart.setMatchId(gameConfig.getMatchId());
@@ -1301,6 +1301,14 @@ public class Director {
                 .ifPresent(gameStart::setDurationRound);
         // 实时 start 只下发地图和公开元数据；资源库存、任务候选、完整天气都留在权威状态/replay 中。
         return gameStart;
+    }
+
+    private String resolveMatchId(GameConfig gameConfig, int redPlayerId, int bluePlayerId) {
+        String configuredMatchId = gameConfig.getMatchId();
+        if (configuredMatchId != null && !configuredMatchId.trim().isEmpty()) {
+            return configuredMatchId.trim();
+        }
+        return MatchIdGenerator.create(redPlayerId, bluePlayerId);
     }
 
     private void configureMatchOutputPaths(GameConfig gameConfig, int redPlayerId, int bluePlayerId) {
