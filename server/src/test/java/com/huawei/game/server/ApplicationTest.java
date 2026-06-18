@@ -48,6 +48,26 @@ class ApplicationTest {
         }
     }
 
+    @Test
+    void localOpponentOptionOverridesLocalOpponentMode() throws Exception {
+        String previous = System.getProperty("game.localOpponent");
+        try {
+            Application.applyLocalOpponentOverride(parseLocalOpponentArgs("--local-opponent", "baseline"));
+
+            assertThat(System.getProperty("game.localOpponent")).isEqualTo("baseline");
+        } finally {
+            restoreProperty("game.localOpponent", previous);
+        }
+    }
+
+    @Test
+    void invalidLocalOpponentModeIsRejected() throws Exception {
+        assertThatThrownBy(() -> Application.applyLocalOpponentOverride(
+                parseLocalOpponentArgs("--local-opponent", "aggressive")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("local-opponent");
+    }
+
     private void assertMapOverride(String option, String mapPath) throws Exception {
         String previous = System.getProperty("game.map.path");
         try {
@@ -64,11 +84,21 @@ class ApplicationTest {
         return new DefaultParser().parse(options, args);
     }
 
+    private CommandLine parseLocalOpponentArgs(String... args) throws Exception {
+        Options options = new Options();
+        options.addOption(Option.builder().longOpt("local-opponent").hasArg(true).build());
+        return new DefaultParser().parse(options, args);
+    }
+
     private void restoreGameMapPath(String previous) {
+        restoreProperty("game.map.path", previous);
+    }
+
+    private void restoreProperty(String key, String previous) {
         if (previous == null) {
-            System.clearProperty("game.map.path");
+            System.clearProperty(key);
             return;
         }
-        System.setProperty("game.map.path", previous);
+        System.setProperty(key, previous);
     }
 }

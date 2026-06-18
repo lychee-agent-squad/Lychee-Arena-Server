@@ -5,6 +5,7 @@ import com.huawei.game.Game.GameBattlefield;
 import com.huawei.game.Game.GameContext;
 import com.huawei.game.Game.GameContexts;
 import com.huawei.game.Game.GameException;
+import com.huawei.game.Game.GameMapEdge;
 import com.huawei.game.Game.GameMapNode;
 import com.huawei.game.Game.GameOver;
 import com.huawei.game.Game.GameOverPlayer;
@@ -66,13 +67,16 @@ import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.PriorityQueue;
 import java.util.ServiceLoader;
+import java.util.Set;
 import java.util.Timer;
 import java.util.TimerTask;
 import java.util.concurrent.ThreadLocalRandom;
@@ -91,6 +95,13 @@ public class Director {
 
     /** 常量：对战种子序列。 */
     private static final AtomicLong MATCH_SEED_SEQUENCE = new AtomicLong();
+
+    private static final int DEFAULT_LOCAL_OPPONENT_PLAYER_ID = 2002;
+
+    private static final int FALLBACK_LOCAL_OPPONENT_PLAYER_ID = 1001;
+
+    private static final Consumer<String> LOCAL_OPPONENT_CONSUMER = ignored -> {
+    };
 
     /** 玩家消息消费者表。 */
     private final Map<Integer, Consumer<String>> gameMessageConsumers = new HashMap<>();
@@ -202,6 +213,7 @@ public class Director {
         metadata.setVersion(trim(registration.getVersion(), 8));
         gameContext.putBean(playerId, metadata);
         gameMessageConsumers.put(playerId, startMessageConsumer);
+        registerLocalOpponentIfNeeded(playerId);
         log.info("玩家注册：playerId={}, name={}, version={}", playerId, metadata.getPlayerName(), metadata.getVersion());
 
         GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
@@ -333,6 +345,7 @@ public class Director {
         gameContext.getBean(GamePlayerMetadata.class, playerId).ifPresent(metadata -> metadata.setOnline(true));
         gameContext.getBean(LycheeTeamState.class, playerId).ifPresent(state -> state.setOnline(true));
         gameMessageConsumers.putIfAbsent(playerId, inquireMessageConsumer);
+        readyLocalOpponentIfNeeded(playerId);
 
         GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
         GameBattlefield battlefield = gameContext.getRequiredBean(GameBattlefield.class);
@@ -380,12 +393,228 @@ public class Director {
         }
         roundManager.appendActions(gameActions);
         gameMessageConsumers.putIfAbsent(playerId, actionResultMessageConsumer);
+        appendLocalOpponentActionIfNeeded(roundManager, playerId);
         // 回合窗口是固定时长：即使双方都提前提交，也要等 roundMaxTimeout 到期后统一结算。
         log.info("已收到玩家动作，等待回合窗口到期后结算。round={}, playerId={}", gameActions.getRound(), playerId);
         log.info("action accepted, matchId={}, playerId={}, round={}, actionCount={}",
                 gameContext.getRequiredBean(GameConfig.class).getMatchId(), playerId,
                 gameActions.getRound(), gameActions.getActions().size());
         ServerAuditLogger.actionAccepted(gameContext.getRequiredBean(GameConfig.class).getMatchId(), gameActions);
+    }
+
+    private LocalOpponentMode localOpponentMode() {
+        return LocalOpponentMode.from(gameContext.getRequiredBean(GameConfig.class).getLocalOpponent());
+    }
+
+    private void registerLocalOpponentIfNeeded(int realPlayerId) {
+        LocalOpponentMode mode = localOpponentMode();
+        if (!mode.enabled()) {
+            return;
+        }
+        int localPlayerId = resolveLocalOpponentPlayerId(realPlayerId);
+        if (localPlayerId == realPlayerId) {
+            throw new GameException("Local opponent playerId conflicts with real player: " + realPlayerId);
+        }
+        if (gameContext.getBean(GamePlayerMetadata.class, localPlayerId).isPresent()) {
+            return;
+        }
+
+        GamePlayerMetadata metadata = new GamePlayerMetadata(localPlayerId);
+        metadata.setPlayerName("Local-" + mode.name().toLowerCase(Locale.ROOT));
+        metadata.setVersion("local-" + mode.name().toLowerCase(Locale.ROOT));
+        gameContext.putBean(localPlayerId, metadata);
+        gameMessageConsumers.putIfAbsent(localPlayerId, LOCAL_OPPONENT_CONSUMER);
+        log.info("local opponent registered, mode={}, playerId={}, realPlayerId={}", mode, localPlayerId, realPlayerId);
+    }
+
+    private int resolveLocalOpponentPlayerId(int realPlayerId) {
+        PlayerConfig playerConfig = gameContext.getRequiredBean(GameConfig.class).getPlayer();
+        if (playerConfig != null && playerConfig.getJoinIds() != null && playerConfig.getJoinIds().length == 2) {
+            if (playerConfig.getJoinIds()[0] == realPlayerId) {
+                return playerConfig.getJoinIds()[1];
+            }
+            if (playerConfig.getJoinIds()[1] == realPlayerId) {
+                return playerConfig.getJoinIds()[0];
+            }
+        }
+        return realPlayerId == DEFAULT_LOCAL_OPPONENT_PLAYER_ID
+                ? FALLBACK_LOCAL_OPPONENT_PLAYER_ID
+                : DEFAULT_LOCAL_OPPONENT_PLAYER_ID;
+    }
+
+    private void readyLocalOpponentIfNeeded(int realPlayerId) {
+        LocalOpponentMode mode = localOpponentMode();
+        if (!mode.enabled()) {
+            return;
+        }
+        int localPlayerId = resolveLocalOpponentPlayerId(realPlayerId);
+        gameContext.getBean(GamePlayerMetadata.class, localPlayerId).ifPresent(metadata -> metadata.setOnline(true));
+        gameContext.getBean(LycheeTeamState.class, localPlayerId).ifPresent(state -> state.setOnline(true));
+        gameMessageConsumers.putIfAbsent(localPlayerId, LOCAL_OPPONENT_CONSUMER);
+        log.info("local opponent auto ready, mode={}, playerId={}", mode, localPlayerId);
+    }
+
+    private void appendLocalOpponentActionIfNeeded(GameRoundManager roundManager, int realPlayerId) {
+        LocalOpponentMode mode = localOpponentMode();
+        if (!mode.enabled()) {
+            return;
+        }
+        int localPlayerId = resolveLocalOpponentPlayerId(realPlayerId);
+        if (roundManager.hasActions(roundManager.getRound(), localPlayerId)) {
+            return;
+        }
+        if (!gameContext.getRequiredBean(GameBattlefield.class).getGamePlayers().containsKey(localPlayerId)) {
+            return;
+        }
+
+        GameActions localActions = new GameActions();
+        localActions.setMatchId(gameContext.getRequiredBean(GameConfig.class).getMatchId());
+        localActions.setPlayerId(localPlayerId);
+        localActions.setRound(roundManager.getRound());
+        RoleAction action = localOpponentAction(mode, localPlayerId);
+        if (action != null) {
+            localActions.getActions().add(action);
+        }
+        roundManager.appendActions(localActions);
+        log.info("local opponent action appended, mode={}, playerId={}, round={}, action={}",
+                mode, localPlayerId, localActions.getRound(), action == null ? "HEARTBEAT" : action.getAction());
+    }
+
+    private RoleAction localOpponentAction(LocalOpponentMode mode, int localPlayerId) {
+        if (mode == LocalOpponentMode.WAIT) {
+            return localWaitAction();
+        }
+        if (mode == LocalOpponentMode.BASELINE) {
+            return localBaselineAction(localPlayerId);
+        }
+        return null;
+    }
+
+    private RoleAction localWaitAction() {
+        return RoleAction.builder()
+                .action(ActionType.WAIT)
+                .systemGenerated(true)
+                .build();
+    }
+
+    private RoleAction localBaselineAction(int localPlayerId) {
+        LycheeTeamState state = gameContext.getBean(LycheeTeamState.class, localPlayerId).orElse(null);
+        if (state == null || state.isRetired() || state.isDelivered()) {
+            return localWaitAction();
+        }
+        if (state.getProcessRemainingRound() > 0) {
+            return null;
+        }
+        if (state.getRouteEdgeId() != null && state.getNextNodeId() != null) {
+            return null;
+        }
+
+        String currentNodeId = state.getCurrentNodeId();
+        if (currentNodeId == null) {
+            return localWaitAction();
+        }
+        GameStartMap map = LycheeGameRoleKeeper.getStartMap(gameContext);
+        String finishNodeId = findFirstNodeIdByType(map, "FINISH");
+        String gateNodeId = findFirstNodeIdByType(map, "GATE");
+        if (finishNodeId != null && finishNodeId.equals(currentNodeId) && state.isVerified()) {
+            return RoleAction.builder()
+                    .action(ActionType.DELIVER)
+                    .systemGenerated(true)
+                    .build();
+        }
+        if (gateNodeId != null && gateNodeId.equals(currentNodeId) && !state.isVerified()) {
+            return RoleAction.builder()
+                    .action(ActionType.VERIFY_GATE)
+                    .systemGenerated(true)
+                    .build();
+        }
+
+        String targetNodeId = state.isVerified() ? finishNodeId : gateNodeId;
+        if (targetNodeId == null) {
+            targetNodeId = finishNodeId;
+        }
+        String nextNodeId = nextNodeOnShortestPath(map, currentNodeId, targetNodeId);
+        if (nextNodeId == null || nextNodeId.equals(currentNodeId)) {
+            return localWaitAction();
+        }
+        return RoleAction.builder()
+                .action(ActionType.MOVE)
+                .targetNodeId(nextNodeId)
+                .systemGenerated(true)
+                .build();
+    }
+
+    private String findFirstNodeIdByType(GameStartMap map, String type) {
+        if (map == null || map.getNodes() == null) {
+            return null;
+        }
+        return map.getNodes().stream()
+                .filter(node -> type.equalsIgnoreCase(Objects.toString(node.getType(), "")))
+                .map(GameMapNode::getNodeId)
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(null);
+    }
+
+    private String nextNodeOnShortestPath(GameStartMap map, String fromNodeId, String targetNodeId) {
+        if (map == null || fromNodeId == null || targetNodeId == null || Objects.equals(fromNodeId, targetNodeId)) {
+            return null;
+        }
+        Map<String, String> previous = new HashMap<>();
+        Map<String, Integer> distance = new HashMap<>();
+        Set<String> visited = new HashSet<>();
+        PriorityQueue<String> queue = new PriorityQueue<>(
+                Comparator.comparingInt(nodeId -> distance.getOrDefault(nodeId, Integer.MAX_VALUE)));
+        distance.put(fromNodeId, 0);
+        queue.add(fromNodeId);
+
+        while (!queue.isEmpty()) {
+            String current = queue.poll();
+            if (!visited.add(current)) {
+                continue;
+            }
+            if (Objects.equals(current, targetNodeId)) {
+                break;
+            }
+            int currentDistance = distance.getOrDefault(current, Integer.MAX_VALUE);
+            for (GameMapEdge edge : Optional.ofNullable(map.getEdges()).orElse(Collections.emptyList())) {
+                String next = adjacentNode(edge, current);
+                if (next == null) {
+                    continue;
+                }
+                int edgeDistance = Math.max(1, edge.getDistance());
+                int candidate = currentDistance + edgeDistance;
+                if (candidate < distance.getOrDefault(next, Integer.MAX_VALUE)) {
+                    distance.put(next, candidate);
+                    previous.put(next, current);
+                    queue.add(next);
+                }
+            }
+        }
+
+        if (!previous.containsKey(targetNodeId)) {
+            return null;
+        }
+        String step = targetNodeId;
+        String parent = previous.get(step);
+        while (parent != null && !Objects.equals(parent, fromNodeId)) {
+            step = parent;
+            parent = previous.get(step);
+        }
+        return parent == null ? null : step;
+    }
+
+    private String adjacentNode(GameMapEdge edge, String currentNodeId) {
+        if (edge == null || currentNodeId == null) {
+            return null;
+        }
+        if (currentNodeId.equals(edge.getFromNodeId())) {
+            return edge.getToNodeId();
+        }
+        if (edge.isBidirectional() && currentNodeId.equals(edge.getToNodeId())) {
+            return edge.getFromNodeId();
+        }
+        return null;
     }
 
     /** 校验客户端 action 包头。 */

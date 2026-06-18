@@ -44,6 +44,8 @@ public class Application {
         options.addOption(Option.builder().option("l").required(false).hasArg(true).desc("log level").build());
         options.addOption(Option.builder().option("m").longOpt("map").required(false).hasArg(true)
                 .desc("External map config file path").build());
+        options.addOption(Option.builder().longOpt("local-opponent").required(false).hasArg(true)
+                .desc("Local single-client opponent mode: off, wait, baseline").build());
 
         CommandLineParser parser = new DefaultParser();
         CommandLine cmd = parser.parse(options, args);
@@ -66,6 +68,7 @@ public class Application {
         System.setProperty("game.output.directory", resolvedOutputDirectory.toString());
         log.info("game outputDirectory: {}", resolvedOutputDirectory);
         applyMapPathOverride(cmd);
+        applyLocalOpponentOverride(cmd);
 
         String playerNum = requireTwoPlayers(cmd.getOptionValue("n", "2"));
         System.setProperty("game.player.number", playerNum);
@@ -110,6 +113,17 @@ public class Application {
         String normalizedMapPath = mapPath.trim();
         System.setProperty("game.map.path", normalizedMapPath);
         log.info("game mapPath override: {}", normalizedMapPath);
+    }
+
+    /** Applies local single-client opponent mode. */
+    static void applyLocalOpponentOverride(CommandLine cmd) {
+        String localOpponent = cmd.getOptionValue("local-opponent");
+        if (localOpponent == null || localOpponent.trim().isEmpty()) {
+            return;
+        }
+        LocalOpponentMode mode = LocalOpponentMode.from(localOpponent);
+        System.setProperty("game.localOpponent", mode.name().toLowerCase(java.util.Locale.ROOT));
+        log.info("game localOpponent: {}", mode.name().toLowerCase(java.util.Locale.ROOT));
     }
 
     /** 校验服务端只允许两名玩家对战。 */

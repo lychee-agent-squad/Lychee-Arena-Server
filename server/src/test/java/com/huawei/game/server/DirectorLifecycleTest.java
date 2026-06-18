@@ -40,6 +40,7 @@ class DirectorLifecycleTest {
         System.clearProperty("game.output.dataFilePath");
         System.clearProperty("game.output.directory");
         System.clearProperty("game.runtimeSettings.roundMaxTimeout");
+        System.clearProperty("game.localOpponent");
         Director.INSTANCE.getGameContext().clear();
     }
 
@@ -91,6 +92,73 @@ class DirectorLifecycleTest {
                 .map(JSONObject.class::cast)
                 .map(player -> player.getBooleanValue("online")))
                 .containsOnly(true);
+    }
+
+    @Test
+    void localWaitOpponentLetsSingleClientStartAndAutoSubmitsWait(@TempDir Path tempDir) {
+        System.setProperty("game.output.directory", tempDir.toString());
+        System.setProperty("game.localOpponent", "wait");
+
+        Director director = Director.INSTANCE;
+        director.reset();
+        List<String> playerMessages = new ArrayList<>();
+        director.registerPlayer(registration(1001, "player"), playerMessages::add);
+
+        assertThat(playerMessages).hasSize(1);
+        JSONObject start = frame(playerMessages.get(0));
+        assertThat(start.getString("msg_name")).isEqualTo("start");
+        assertThat(start.getJSONObject("msg_data").getJSONArray("players")).hasSize(2);
+        String matchId = start.getJSONObject("msg_data").getString("matchId");
+
+        director.playerReady(ready(1001, matchId, 1), playerMessages::add);
+
+        assertThat(director.getGameContext().getRequiredBean(GameBattlefield.class).getStatus())
+                .isEqualTo(GameStatus.RUNNING);
+        assertThat(playerMessages).extracting(message -> frame(message).getString("msg_name"))
+                .containsExactly("start", "inquire");
+        assertThat(director.getGameContext()
+                .getRequiredBean(com.huawei.game.Game.GamePlayerMetadata.class, 2002).isOnline()).isTrue();
+
+        GameActions wait = waitAction(1001, 1);
+        wait.setMatchId(matchId);
+        director.playerAction(wait, playerMessages::add);
+
+        GameActions localAction = director.getGameContext().getRequiredBean(GameRoundManager.class)
+                .getCurrentRoundActions().get(2002);
+        assertThat(localAction).isNotNull();
+        assertThat(localAction.isServerGeneratedMissingAction()).isFalse();
+        assertThat(localAction.getActions()).singleElement()
+                .satisfies(action -> {
+                    assertThat(action.getAction()).isEqualTo(ActionType.WAIT);
+                    assertThat(action.isSystemGenerated()).isTrue();
+                });
+    }
+
+    @Test
+    void localBaselineOpponentMovesAlongMainRouteAfterSingleClientAction(@TempDir Path tempDir) {
+        System.setProperty("game.output.directory", tempDir.toString());
+        System.setProperty("game.localOpponent", "baseline");
+
+        Director director = Director.INSTANCE;
+        director.reset();
+        List<String> playerMessages = new ArrayList<>();
+        director.registerPlayer(registration(1001, "player"), playerMessages::add);
+        String matchId = frame(playerMessages.get(0)).getJSONObject("msg_data").getString("matchId");
+        director.playerReady(ready(1001, matchId, 1), playerMessages::add);
+
+        GameActions wait = waitAction(1001, 1);
+        wait.setMatchId(matchId);
+        director.playerAction(wait, playerMessages::add);
+
+        GameActions localAction = director.getGameContext().getRequiredBean(GameRoundManager.class)
+                .getCurrentRoundActions().get(2002);
+        assertThat(localAction).isNotNull();
+        assertThat(localAction.getActions()).singleElement()
+                .satisfies(action -> {
+                    assertThat(action.getAction()).isEqualTo(ActionType.MOVE);
+                    assertThat(action.getTargetNodeId()).isEqualTo("S06");
+                    assertThat(action.isSystemGenerated()).isTrue();
+                });
     }
 
     @Test

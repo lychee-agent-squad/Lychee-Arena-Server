@@ -29,6 +29,9 @@ public class GameConfig {
     /** 是否开启无玩家调试。 */
     private boolean debugWithoutPlayers = false;
 
+    /** Local single-client opponent mode: off, wait or baseline. */
+    private String localOpponent = "off";
+
     /** 玩家配置。 */
     private PlayerConfig player = new PlayerConfig();
 
