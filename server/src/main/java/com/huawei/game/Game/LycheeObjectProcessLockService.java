@@ -26,9 +26,12 @@ class LycheeObjectProcessLockService {
 
     /** 皇榜任务服务，用于复用 CLAIM_TASK 的有效性校验。 */
     private final LycheeTaskService taskService;
+    /** 公平结算顺序策略。 */
+    private final ResolveOrderPolicy resolveOrderPolicy;
 
-    LycheeObjectProcessLockService(LycheeTaskService taskService) {
+    LycheeObjectProcessLockService(LycheeTaskService taskService, ResolveOrderPolicy resolveOrderPolicy) {
         this.taskService = taskService;
+        this.resolveOrderPolicy = resolveOrderPolicy;
     }
 
     /**
@@ -44,20 +47,21 @@ class LycheeObjectProcessLockService {
     }
 
     /**
-     * 拦截同一 Tick 内双方同时启动的同对象读条。
+     * 仲裁同一 Tick 内双方同时启动的同对象读条。
      *
      * <p>可窗口化对象仍优先由窗口争夺处理；这里只兜底非窗口对象或未进入窗口的公共对象。
-     * 命中后双方都收到 OBJECT_BUSY，不按玩家处理顺序让任一方先占用对象。</p>
+     * 命中后用对象维度的公平顺序选出一个获胜启动方，其他请求方收到 OBJECT_BUSY。</p>
      */
-    Set<Integer> rejectSameRoundObjectConflicts(GameContext gameContext, Map<Integer, GameActions> actionMap,
+    Set<Integer> rejectSameRoundObjectConflicts(GameContext gameContext, RoundActions roundActions,
                                                 Set<Integer> ignoredPlayers, int round,
                                                 LycheeRoundEvents roundEvents, LycheeGameRoleKeeper keeper) {
-        if (actionMap == null || actionMap.isEmpty()) {
+        if (roundActions == null || roundActions.isEmpty()) {
             return Collections.emptySet();
         }
         Set<Integer> skippedPlayers = ignoredPlayers == null ? Collections.emptySet() : ignoredPlayers;
         Map<String, List<ObjectClaim>> claimsByObject = new LinkedHashMap<>();
-        for (GameActions actions : actionMap.values()) {
+        for (GameActions actions : roundActions.inResolveOrder(
+                gameContext, ResolvePhase.OBJECT_LOCK, round, resolveOrderPolicy)) {
             if (actions == null || skippedPlayers.contains(actions.getPlayerId())) {
                 continue;
             }
@@ -78,9 +82,16 @@ class LycheeObjectProcessLockService {
             if (claims.size() < 2) {
                 continue;
             }
-            LycheeObjectProcessLock conflictLock = roundConflictLock(claims.get(0).lock);
+            ObjectClaim winner = selectSameRoundWinner(gameContext, claims, round).orElse(null);
+            if (winner == null) {
+                continue;
+            }
+            LycheeObjectProcessLock winnerLock = ownerLock(winner.lock, winner.state.getPlayerId());
             for (ObjectClaim claim : claims) {
-                keeper.addActionRejectedEvent(roundEvents, round, claim.state, "OBJECT_BUSY", conflictLock);
+                if (claim.state.getPlayerId() == winner.state.getPlayerId()) {
+                    continue;
+                }
+                keeper.addActionRejectedEvent(roundEvents, round, claim.state, "OBJECT_BUSY", winnerLock);
                 rejectedPlayers.add(claim.state.getPlayerId());
             }
         }
@@ -287,12 +298,33 @@ class LycheeObjectProcessLockService {
         return Optional.of(lock);
     }
 
-    /** 用 ownerPlayerId=0 表示本回合同步冲突，不偏向任意玩家。 */
-    private LycheeObjectProcessLock roundConflictLock(LycheeObjectProcessLock source) {
+    private Optional<ObjectClaim> selectSameRoundWinner(GameContext gameContext, List<ObjectClaim> claims, int round) {
+        if (claims == null || claims.isEmpty()) {
+            return Optional.empty();
+        }
+        String objectKey = claims.get(0).lock.getObjectKey();
+        Set<Integer> playerIds = claims.stream()
+                .map(claim -> claim.state.getPlayerId())
+                .collect(java.util.stream.Collectors.toCollection(java.util.LinkedHashSet::new));
+        List<Integer> orderedPlayerIds = resolveOrderPolicy.playerIdsInResolveOrder(
+                gameContext, playerIds, ResolvePhase.OBJECT_LOCK, round, objectKey);
+        for (Integer playerId : orderedPlayerIds) {
+            Optional<ObjectClaim> claim = claims.stream()
+                    .filter(candidate -> candidate.state.getPlayerId() == playerId)
+                    .findFirst();
+            if (claim.isPresent()) {
+                return claim;
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** 生成用于拒绝事件的获胜方锁快照。 */
+    private LycheeObjectProcessLock ownerLock(LycheeObjectProcessLock source, int ownerPlayerId) {
         LycheeObjectProcessLock lock = new LycheeObjectProcessLock();
         lock.setObjectKey(source.getObjectKey());
-        lock.setOwnerPlayerId(0);
-        lock.setOwnerProcessType("ROUND_CONFLICT");
+        lock.setOwnerPlayerId(ownerPlayerId);
+        lock.setOwnerProcessType(source.getOwnerProcessType());
         lock.setTargetNodeId(source.getTargetNodeId());
         lock.setResourceType(source.getResourceType());
         lock.setTaskId(source.getTaskId());
