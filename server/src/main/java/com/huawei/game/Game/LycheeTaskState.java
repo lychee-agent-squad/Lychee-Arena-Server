@@ -18,6 +18,9 @@ public class LycheeTaskState {
     /** 站点 ID。 */
     private String nodeId;
 
+    /** 任务所属路线桶：ROAD、WATER、MOUNTAIN 或 BRANCH。 */
+    private String routeBucket;
+
     /** 处理类型。 */
     private String processType;
 

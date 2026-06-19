@@ -99,6 +99,21 @@ public class LycheeTeamState {
     /** 悬赏分。 */
     private int bountyScore;
 
+    /** 各路线移动回合数。 */
+    private Map<String, Integer> routeRounds = new LinkedHashMap<>();
+
+    /** 各路线完成任务得分。 */
+    private Map<String, Integer> routeTaskScore = new LinkedHashMap<>();
+
+    /** 各路线领取资源次数。 */
+    private Map<String, Integer> routeResourceCount = new LinkedHashMap<>();
+
+    /** 主路线切换次数。 */
+    private int routeSwitchCount;
+
+    /** 上一次计入统计的路线。 */
+    private String lastRouteStatType;
+
     /** 得分明细。 */
     private LycheeScoreDetail scoreDetail = new LycheeScoreDetail();
 

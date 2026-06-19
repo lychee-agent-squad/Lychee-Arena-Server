@@ -1508,6 +1508,41 @@ class LycheePhase3RuleTest {
     }
 
     @Test
+    void taskRefreshUsesRouteBucketsSoThreeMainRoutesAllReceiveTasks() {
+        GameContext context = createContext(defaultConfig(), balancedRouteMap());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getTasks().getTemplates().clear();
+        ruleSet.getTasks().getRefreshes().clear();
+        ruleSet.getTasks().setMaxActive(9);
+        ruleSet.getTasks().setMaxInstances(9);
+        ruleSet.getTasks().getRouteTaskBuckets().put("ROAD", Arrays.asList("S03", "S07"));
+        ruleSet.getTasks().getRouteTaskBuckets().put("WATER", Arrays.asList("S04", "S05"));
+        ruleSet.getTasks().getRouteTaskBuckets().put("MOUNTAIN", Arrays.asList("S06", "S08"));
+        LycheeRuleSet.TaskRefreshRule refresh = taskRefresh(1, 3, 240);
+        refresh.getRouteBuckets().addAll(Arrays.asList("ROAD", "WATER", "MOUNTAIN"));
+        ruleSet.getTasks().getRefreshes().add(refresh);
+        ruleSet.getTasks().getTemplates().add(taskTemplate("TR", "PASS_NODE",
+                Arrays.asList("S03", "S07"), 3, 30));
+        ruleSet.getTasks().getTemplates().add(taskTemplate("TW", "CLAIM_TASK",
+                Arrays.asList("S04", "S05"), 3, 30));
+        ruleSet.getTasks().getTemplates().add(taskTemplate("TM", "PASS_NODE",
+                Arrays.asList("S06", "S08"), 6, 30));
+        context.putBean(ruleSet);
+        keeper.init(context);
+
+        appendWait(context, 1, 1001);
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        List<LycheeTaskState> tasks = context.getRequiredBean(LycheeMatchState.class).getTasks();
+        assertThat(tasks).hasSize(3);
+        assertThat(tasks).extracting(LycheeTaskState::getRouteBucket)
+                .containsExactly("ROAD", "WATER", "MOUNTAIN");
+        assertThat(tasks).extracting(LycheeTaskState::getNodeId)
+                .contains("S03", "S04", "S06");
+    }
+
+    @Test
     void rushRemainingDeliveryTriggerStillWaitsForMinRound() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
@@ -5350,6 +5385,34 @@ class LycheePhase3RuleTest {
         return map;
     }
 
+    private GameStartMap balancedRouteMap() {
+        GameStartMap map = new GameStartMap();
+        map.setMaxX(8);
+        map.setMaxY(1);
+        map.setData("101,103,104,105,106,107,108,115");
+        GameMapNode s01 = node("S01", "start", 0, true, false, "START");
+        GameMapNode s03 = node("S03", "road task", 1, false, false, "STATION");
+        GameMapNode s04 = node("S04", "water task", 2, false, false, "DOCK");
+        GameMapNode s05 = node("S05", "water transfer", 3, false, false, "DOCK");
+        GameMapNode s06 = node("S06", "mountain task", 4, false, false, "STATION");
+        GameMapNode s07 = node("S07", "road middle", 5, false, false, "STATION");
+        GameMapNode s08 = node("S08", "mountain middle", 6, false, false, "STATION");
+        GameMapNode s15 = node("S15", "palace", 7, false, true, "PALACE");
+        map.setNodes(Arrays.asList(s01, s03, s04, s05, s06, s07, s08, s15));
+        map.setEdges(Arrays.asList(
+                edge("ER1", "S01", "S03", 2, "OFFICIAL_ROAD"),
+                edge("ER2", "S03", "S07", 2, "OFFICIAL_ROAD"),
+                edge("EW1", "S01", "S04", 2, "WATER"),
+                edge("EW2", "S04", "S05", 2, "WATER"),
+                edge("EM1", "S01", "S06", 2, "MOUNTAIN"),
+                edge("EM2", "S06", "S08", 2, "MOUNTAIN"),
+                edge("EF1", "S07", "S15", 2, "PALACE_ROAD"),
+                edge("EF2", "S05", "S15", 2, "PALACE_ROAD"),
+                edge("EF3", "S08", "S15", 2, "PALACE_ROAD")
+        ));
+        return map;
+    }
+
     private GameStartMap gateContestMap() {
         GameStartMap map = new GameStartMap();
         map.setMaxX(5);
@@ -5453,10 +5516,15 @@ class LycheePhase3RuleTest {
 
     private LycheeRuleSet.TaskTemplateRule taskTemplate(String templateId, String processType,
                                                         String nodeId, int processRound, int score) {
+        return taskTemplate(templateId, processType, java.util.Collections.singletonList(nodeId), processRound, score);
+    }
+
+    private LycheeRuleSet.TaskTemplateRule taskTemplate(String templateId, String processType,
+                                                        List<String> nodeIds, int processRound, int score) {
         LycheeRuleSet.TaskTemplateRule template = new LycheeRuleSet.TaskTemplateRule();
         template.setTaskTemplateId(templateId);
         template.setName(templateId);
-        template.getCandidateNodeIds().add(nodeId);
+        template.getCandidateNodeIds().addAll(nodeIds);
         template.setProcessType(processType);
         template.setProcessRound(processRound);
         template.setScore(score);

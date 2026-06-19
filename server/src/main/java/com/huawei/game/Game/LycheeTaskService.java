@@ -7,6 +7,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -50,7 +51,9 @@ class LycheeTaskService {
                         || activeTaskCount(gameContext, round) >= taskRules.getMaxActive()) {
                     return;
                 }
-                Optional<LycheeTaskState> taskOpt = createTask(gameContext, refresh, templates, round, batchTargetNodeIds);
+                String routeBucket = routeBucketForRefresh(refresh, i);
+                Optional<LycheeTaskState> taskOpt = createTask(gameContext, refresh, templates, routeBucket,
+                        round, batchTargetNodeIds);
                 if (!taskOpt.isPresent()) {
                     continue;
                 }
@@ -61,6 +64,7 @@ class LycheeTaskService {
                         .put("taskId", task.getTaskId())
                         .put("taskTemplateId", task.getTaskTemplateId())
                         .put("nodeId", task.getNodeId())
+                        .put("routeBucket", task.getRouteBucket())
                         .put("expireRound", task.getExpireRound());
             }
         }
@@ -347,13 +351,19 @@ class LycheeTaskService {
 
     // 生成单条任务实例：分配唯一ID、刷新来源和过期回合。
     private Optional<LycheeTaskState> createTask(GameContext gameContext, LycheeRuleSet.TaskRefreshRule refresh,
-                                                 List<LycheeRuleSet.TaskTemplateRule> templates, int round,
+                                                 List<LycheeRuleSet.TaskTemplateRule> templates,
+                                                 String routeBucket, int round,
                                                  Set<String> batchTargetNodeIds) {
         LycheeMatchState matchState = LycheeGameRoleKeeper.matchState(gameContext);
         int sequence = matchState.getTaskSequence() + 1;
         matchState.setTaskSequence(sequence);
-        LycheeRuleSet.TaskTemplateRule template = templates.get((sequence - 1) % templates.size());
-        String nodeId = selectTaskTargetNode(gameContext, template, refresh, sequence, batchTargetNodeIds);
+        LycheeRuleSet.TaskTemplateRule template = selectTaskTemplate(gameContext, templates, sequence, routeBucket)
+                .orElse(null);
+        if (template == null) {
+            return Optional.empty();
+        }
+        String nodeId = selectTaskTargetNode(gameContext, template, refresh, sequence, routeBucket,
+                batchTargetNodeIds);
         if (nodeId == null) {
             return Optional.empty();
         }
@@ -362,6 +372,7 @@ class LycheeTaskService {
         task.setTaskTemplateId(template.getTaskTemplateId());
         task.setName(template.getName());
         task.setNodeId(nodeId);
+        task.setRouteBucket(routeBucketForNode(gameContext, routeBucket, nodeId));
         task.setProcessType(template.getProcessType());
         task.setProcessRound(template.getProcessRound());
         task.setScore(template.getScore());
@@ -371,24 +382,118 @@ class LycheeTaskService {
         return Optional.of(task);
     }
 
+    private String routeBucketForRefresh(LycheeRuleSet.TaskRefreshRule refresh, int index) {
+        if (refresh == null || refresh.getRouteBuckets() == null || refresh.getRouteBuckets().isEmpty()) {
+            return null;
+        }
+        int routeIndex = Math.floorMod(index, refresh.getRouteBuckets().size());
+        return normalizeRouteBucket(refresh.getRouteBuckets().get(routeIndex));
+    }
+
+    private Optional<LycheeRuleSet.TaskTemplateRule> selectTaskTemplate(GameContext gameContext,
+                                                                        List<LycheeRuleSet.TaskTemplateRule> templates,
+                                                                        int sequence, String routeBucket) {
+        if (templates == null || templates.isEmpty()) {
+            return Optional.empty();
+        }
+        Set<String> routeNodeIds = routeNodeIds(gameContext, routeBucket);
+        int startIndex = Math.floorMod(sequence - 1, templates.size());
+        if (routeNodeIds.isEmpty()) {
+            return Optional.of(templates.get(startIndex));
+        }
+        for (int offset = 0; offset < templates.size(); offset++) {
+            LycheeRuleSet.TaskTemplateRule template = templates.get((startIndex + offset) % templates.size());
+            if (templateMatchesRouteBucket(template, routeNodeIds)) {
+                return Optional.of(template);
+            }
+        }
+        return Optional.empty();
+    }
+
+    private boolean templateMatchesRouteBucket(LycheeRuleSet.TaskTemplateRule template, Set<String> routeNodeIds) {
+        return template != null && template.getCandidateNodeIds()
+                .stream()
+                .anyMatch(routeNodeIds::contains);
+    }
+
+    private Set<String> routeNodeIds(GameContext gameContext, String routeBucket) {
+        Set<String> nodeIds = new HashSet<>();
+        String bucket = normalizeRouteBucket(routeBucket);
+        if (bucket == null) {
+            return nodeIds;
+        }
+        Map<String, List<String>> buckets = LycheeGameRoleKeeper.ruleSet(gameContext).getTasks().getRouteTaskBuckets();
+        if (buckets == null || buckets.isEmpty()) {
+            return nodeIds;
+        }
+        List<String> configured = buckets.get(bucket);
+        if (configured == null) {
+            configured = buckets.entrySet()
+                    .stream()
+                    .filter(entry -> Objects.equals(normalizeRouteBucket(entry.getKey()), bucket))
+                    .map(Map.Entry::getValue)
+                    .findFirst()
+                    .orElse(null);
+        }
+        if (configured != null) {
+            configured.stream()
+                    .filter(Objects::nonNull)
+                    .map(String::trim)
+                    .filter(value -> !value.isEmpty())
+                    .forEach(nodeIds::add);
+        }
+        return nodeIds;
+    }
+
+    private String routeBucketForNode(GameContext gameContext, String routeBucket, String nodeId) {
+        String bucket = normalizeRouteBucket(routeBucket);
+        if (bucket != null) {
+            return bucket;
+        }
+        if (nodeId == null) {
+            return null;
+        }
+        Map<String, List<String>> buckets = LycheeGameRoleKeeper.ruleSet(gameContext).getTasks().getRouteTaskBuckets();
+        if (buckets == null || buckets.isEmpty()) {
+            return null;
+        }
+        return buckets.entrySet()
+                .stream()
+                .filter(entry -> entry.getValue() != null && entry.getValue().contains(nodeId))
+                .map(entry -> normalizeRouteBucket(entry.getKey()))
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(null);
+    }
+
+    private String normalizeRouteBucket(String routeBucket) {
+        if (routeBucket == null) {
+            return null;
+        }
+        String normalized = routeBucket.trim();
+        return normalized.isEmpty() ? null : normalized.toUpperCase(Locale.ROOT);
+    }
+
     // 选目标节点：基于候选列表、当前占用、同批互斥和公平性约束。
     private String selectTaskTargetNode(GameContext gameContext, LycheeRuleSet.TaskTemplateRule template,
                                         LycheeRuleSet.TaskRefreshRule refresh, int sequence,
-                                        Set<String> batchTargetNodeIds) {
+                                        String routeBucket, Set<String> batchTargetNodeIds) {
         List<String> candidateNodeIds = template.getCandidateNodeIds();
         if (candidateNodeIds.isEmpty()) {
             return null;
         }
+        Set<String> routeNodeIds = routeNodeIds(gameContext, routeBucket);
         Set<String> occupiedNodeIds = LycheeGameRoleKeeper.getTeamStates(gameContext)
                 .stream()
                 .map(LycheeTeamState::getCurrentNodeId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
-        int startIndex = Math.floorMod(sequence - 1, candidateNodeIds.size());
+        int startIndex = routeNodeIds.isEmpty() ? Math.floorMod(sequence - 1, candidateNodeIds.size()) : 0;
         for (int offset = 0; offset < candidateNodeIds.size(); offset++) {
             String nodeId = candidateNodeIds.get((startIndex + offset) % candidateNodeIds.size());
             // 公平任务目标不能刷在队伍脚下，同一刷新批次内也不能重复。
-            if (nodeId != null && !occupiedNodeIds.contains(nodeId) && !batchTargetNodeIds.contains(nodeId)
+            if (nodeId != null && (routeNodeIds.isEmpty() || routeNodeIds.contains(nodeId))
+                    && !occupiedNodeIds.contains(nodeId) && !batchTargetNodeIds.contains(nodeId)
                     && taskTargetRefreshable(gameContext, nodeId, template, batchTargetNodeIds)
                     && taskTargetFair(gameContext, nodeId, template, refresh)) {
                 return nodeId;
@@ -661,11 +766,15 @@ class LycheeTaskService {
         int before = state.getTaskScore();
         int cap = Math.max(0, LycheeGameRoleKeeper.ruleSet(gameContext).getScoring().getTaskScoreCap());
         state.setTaskScore(Math.min(cap, state.getTaskScore() + Math.max(0, task.getScore())));
+        int scoreAdded = state.getTaskScore() - before;
+        LycheeGameRoleKeeper.addCounter(state.getRouteTaskScore(),
+                routeBucketForNode(gameContext, task.getRouteBucket(), task.getNodeId()), scoreAdded);
         state.setState("IDLE");
         addEvent(roundEvents, round, "TASK_COMPLETE")
                 .put("playerId", state.getPlayerId())
                 .put("taskId", task.getTaskId())
-                .put("score", state.getTaskScore() - before)
+                .put("score", scoreAdded)
+                .put("routeBucket", task.getRouteBucket())
                 .put("taskScore", state.getTaskScore());
     }
 

@@ -55,6 +55,30 @@ public class GameOverPlayer {
     /** 悬赏分。 */
     private int bountyScore;
 
+    /** 主要选择路线。 */
+    private String mainRoute;
+
+    /** 官道移动回合数。 */
+    private int roadRounds;
+
+    /** 水路移动回合数。 */
+    private int waterRounds;
+
+    /** 山路移动回合数。 */
+    private int mountainRounds;
+
+    /** 支路移动回合数。 */
+    private int branchRounds;
+
+    /** 路线切换次数。 */
+    private int routeSwitchCount;
+
+    /** 各路线任务得分。 */
+    private String routeTaskScore;
+
+    /** 各路线资源领取次数。 */
+    private String routeResourceCount;
+
     /** 总分。 */
     private int totalScore;
 

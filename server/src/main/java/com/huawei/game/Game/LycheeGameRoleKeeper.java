@@ -571,6 +571,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         }
         state.setState("MOVING");
         state.setFreshnessRouteTypeThisRound(edge.getRouteType());
+        recordRouteProgress(state, edge.getRouteType());
         state.setEdgeProgressMs(Math.min(state.getEdgeTotalMs(),
                 state.getEdgeProgressMs() + tickProgressMs(state)));
         state.setMoveProgressRound((int) Math.ceil(state.getEdgeProgressMs() / 1000.0D));
@@ -747,6 +748,113 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             return 0;
         }
         return Math.min(1000, (int) Math.floor(state.getEdgeProgressMs() * 1000.0D / state.getEdgeTotalMs()));
+    }
+
+    /** 记录主车队本回合实际走过的路线，用于赛后分析路线是否失衡。 */
+    private void recordRouteProgress(LycheeTeamState state, String routeType) {
+        String routeKey = routeStatKey(routeType);
+        if (state == null || routeKey == null) {
+            return;
+        }
+        if (state.getLastRouteStatType() != null && !Objects.equals(state.getLastRouteStatType(), routeKey)) {
+            state.setRouteSwitchCount(state.getRouteSwitchCount() + 1);
+        }
+        state.setLastRouteStatType(routeKey);
+        addCounter(state.getRouteRounds(), routeKey, 1);
+    }
+
+    /** 将地图路线类型归并为赛后统计使用的四类路线。 */
+    public static String routeStatKey(String routeType) {
+        if (routeType == null) {
+            return null;
+        }
+        String normalized = routeType.trim().toUpperCase(java.util.Locale.ROOT);
+        if (normalized.isEmpty()) {
+            return null;
+        }
+        if ("OFFICIAL_ROAD".equals(normalized) || "PALACE_ROAD".equals(normalized)) {
+            return "ROAD";
+        }
+        if ("ROAD".equals(normalized) || "WATER".equals(normalized)
+                || "MOUNTAIN".equals(normalized) || "BRANCH".equals(normalized)) {
+            return normalized;
+        }
+        return "BRANCH";
+    }
+
+    /** 累加统计计数。 */
+    public static void addCounter(Map<String, Integer> counters, String key, int amount) {
+        if (counters == null || key == null || amount == 0) {
+            return;
+        }
+        counters.put(key, counters.getOrDefault(key, 0) + amount);
+    }
+
+    /** 返回队伍本局最主要的策略路线：优先看任务收益，再看资源收益，最后看移动回合数。 */
+    public static String mainRoute(LycheeTeamState state) {
+        if (state == null) {
+            return "";
+        }
+        String taskRoute = maxPositiveRoute(state.getRouteTaskScore());
+        if (!taskRoute.isEmpty()) {
+            return taskRoute;
+        }
+        String resourceRoute = maxPositiveRoute(state.getRouteResourceCount());
+        if (!resourceRoute.isEmpty()) {
+            return resourceRoute;
+        }
+        return maxPositiveRoute(state.getRouteRounds());
+    }
+
+    /** 从路线统计表中选择数值最高的有效路线。 */
+    private static String maxPositiveRoute(Map<String, Integer> routeValues) {
+        if (routeValues == null || routeValues.isEmpty()) {
+            return "";
+        }
+        return routeValues.entrySet()
+                .stream()
+                .filter(entry -> entry.getValue() != null && entry.getValue() > 0)
+                .max(Comparator.comparingInt(Map.Entry::getValue))
+                .map(Map.Entry::getKey)
+                .orElse("");
+    }
+
+    /** 返回指定路线的移动回合数。 */
+    public static int routeRound(LycheeTeamState state, String routeKey) {
+        if (state == null || routeKey == null) {
+            return 0;
+        }
+        return state.getRouteRounds().getOrDefault(routeKey, 0);
+    }
+
+    /** 将路线统计转成 CSV 友好的紧凑文本。 */
+    public static String routeStatsText(Map<String, Integer> values) {
+        if (values == null || values.isEmpty()) {
+            return "";
+        }
+        return values.entrySet()
+                .stream()
+                .filter(entry -> entry.getValue() != null && entry.getValue() != 0)
+                .map(entry -> entry.getKey() + ":" + entry.getValue())
+                .collect(Collectors.joining("|"));
+    }
+
+    /** 按地图配置的路线任务桶推断节点所属路线。 */
+    private String routeBucketForNode(GameContext gameContext, String nodeId) {
+        if (nodeId == null) {
+            return null;
+        }
+        Map<String, List<String>> buckets = ruleSet(gameContext).getTasks().getRouteTaskBuckets();
+        if (buckets == null || buckets.isEmpty()) {
+            return null;
+        }
+        return buckets.entrySet()
+                .stream()
+                .filter(entry -> entry.getValue() != null && entry.getValue().contains(nodeId))
+                .map(entry -> routeStatKey(entry.getKey()))
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(null);
     }
 
     /**
@@ -1675,6 +1783,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         }
         LycheeResourceService.decrementResource(nodeState.getResourceStock(), resourceType, 1);
         LycheeResourceService.incrementResource(state.getResources(), resourceType, 1);
+        addCounter(state.getRouteResourceCount(), routeBucketForNode(gameContext, state.getProcessTargetNodeId()), 1);
         state.setState("IDLE");
         consumeAppliedScoutMarker(gameContext, state, round, roundEvents);
         addEvent(roundEvents, round, "RESOURCE_CLAIM")
@@ -2125,6 +2234,14 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             replayPlayer.setTotalScore(state.getTotalScore());
             replayPlayer.setTaskScore(state.getTaskScore());
             replayPlayer.setBountyScore(state.getBountyScore());
+            replayPlayer.setMainRoute(mainRoute(state));
+            replayPlayer.setRoadRounds(routeRound(state, "ROAD"));
+            replayPlayer.setWaterRounds(routeRound(state, "WATER"));
+            replayPlayer.setMountainRounds(routeRound(state, "MOUNTAIN"));
+            replayPlayer.setBranchRounds(routeRound(state, "BRANCH"));
+            replayPlayer.setRouteSwitchCount(state.getRouteSwitchCount());
+            replayPlayer.setRouteTaskScore(routeStatsText(state.getRouteTaskScore()));
+            replayPlayer.setRouteResourceCount(routeStatsText(state.getRouteResourceCount()));
             replayPlayer.setScoreDetail(state.getScoreDetail());
             replayPlayer.setPenaltyScore(state.getPenaltyScore());
             replayPlayer.setBreakOrderReady(state.isBreakOrderReady());

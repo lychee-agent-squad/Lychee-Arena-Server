@@ -27,7 +27,9 @@ import java.util.Optional;
 public class BattleRecorder {
     private static final String CSV_HEADER =
             "team_id,online,round,good_fruit_number,freshness,total_score,score_delivery,score_good_fruit,"
-                    + "score_freshness,score_time,score_tasks,score_bounty,score_penalty,progress,player_name";
+                    + "score_freshness,score_time,score_tasks,score_bounty,score_penalty,main_route,road_rounds,"
+                    + "water_rounds,mountain_rounds,branch_rounds,route_switch_count,route_task_score,"
+                    + "route_resource_count,progress,player_name";
 
     /** 输出当前对局的结果文件。 */
     public static void outputResultFile(GameContext gameContext) {
@@ -82,6 +84,14 @@ public class BattleRecorder {
                         String.valueOf(scoreDetail.getTasks()),
                         String.valueOf(scoreDetail.getBounty()),
                         String.valueOf(scoreDetail.getPenalty()),
+                        player.getMainRoute(),
+                        String.valueOf(player.getRoadRounds()),
+                        String.valueOf(player.getWaterRounds()),
+                        String.valueOf(player.getMountainRounds()),
+                        String.valueOf(player.getBranchRounds()),
+                        String.valueOf(player.getRouteSwitchCount()),
+                        player.getRouteTaskScore(),
+                        player.getRouteResourceCount(),
                         progressText(player.getProgress(), player.isDelivered()),
                         player.getPlayerName()));
             }
@@ -108,6 +118,14 @@ public class BattleRecorder {
                     String.valueOf(scoreDetail.getTasks()),
                     String.valueOf(scoreDetail.getBounty()),
                     String.valueOf(scoreDetail.getPenalty()),
+                    player.getMainRoute(),
+                    String.valueOf(player.getRoadRounds()),
+                    String.valueOf(player.getWaterRounds()),
+                    String.valueOf(player.getMountainRounds()),
+                    String.valueOf(player.getBranchRounds()),
+                    String.valueOf(player.getRouteSwitchCount()),
+                    player.getRouteTaskScore(),
+                    player.getRouteResourceCount(),
                     progressText(player.getProgress(), player.isDelivered()),
                     player.getName()));
         }

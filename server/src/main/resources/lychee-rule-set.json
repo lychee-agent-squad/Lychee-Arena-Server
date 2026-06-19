@@ -29,19 +29,19 @@
     "bountyCompletionBonus": 20
   },
   "routeCost": {
-    "ROAD": 1.35,
-    "OFFICIAL_ROAD": 1.35,
-    "WATER": 1.2,
-    "MOUNTAIN": 1.87,
-    "BRANCH": 1.6,
-    "PALACE_ROAD": 1.35
+    "ROAD": 1.38,
+    "OFFICIAL_ROAD": 1.38,
+    "WATER": 1.25,
+    "MOUNTAIN": 1.78,
+    "BRANCH": 1.55,
+    "PALACE_ROAD": 1.38
   },
   "routeFreshnessLoss": {
     "ROAD": 0.055,
     "OFFICIAL_ROAD": 0.055,
-    "WATER": 0.04,
-    "MOUNTAIN": 0.08,
-    "BRANCH": 0.07,
+    "WATER": 0.045,
+    "MOUNTAIN": 0.07,
+    "BRANCH": 0.065,
     "PALACE_ROAD": 0.055,
     "DEFAULT_MOVE": 0.5,
     "IDLE": 0.05,
@@ -60,8 +60,13 @@
     {"nodeId": "S04", "resourceType": "SHORT_HORSE", "count": 1, "claimRound": 2},
     {"nodeId": "S04", "resourceType": "BOAT_RIGHT", "count": 1, "claimRound": 2},
     {"nodeId": "S04", "resourceType": "INTEL", "count": 1, "claimRound": 2},
+    {"nodeId": "S06", "resourceType": "ICE_BOX", "count": 1, "claimRound": 2},
+    {"nodeId": "S06", "resourceType": "INTEL", "count": 1, "claimRound": 2},
+    {"nodeId": "S08", "resourceType": "SHORT_HORSE", "count": 1, "claimRound": 2},
+    {"nodeId": "S08", "resourceType": "PASS_TOKEN", "count": 1, "claimRound": 2},
+    {"nodeId": "S08", "resourceType": "INTEL", "count": 1, "claimRound": 2},
     {"nodeId": "S07", "resourceType": "ICE_BOX", "count": 1, "claimRound": 2},
-    {"nodeId": "S07", "resourceType": "FAST_HORSE", "count": 1, "claimRound": 2},
+    {"nodeId": "S07", "resourceType": "SHORT_HORSE", "count": 1, "claimRound": 2},
     {"nodeId": "S07", "resourceType": "INTEL", "count": 1, "claimRound": 2},
     {"nodeId": "S09", "resourceType": "FAST_HORSE", "count": 1, "claimRound": 2},
     {"nodeId": "S09", "resourceType": "OFFICIAL_PERMIT", "count": 1, "claimRound": 2},
@@ -73,7 +78,7 @@
   "weatherEvents": [
     {"weatherId": "W_01", "type": "HOT", "startRound": 80, "durationRound": 60, "freshnessMultiplier": 1.5},
     {"weatherId": "W_02", "type": "HEAVY_RAIN", "startRound": 200, "durationRound": 60, "freshnessMultiplier": 1.3, "routeCostMultiplier": {"WATER": 1.35}, "processRoundAdd": {"BOARD": 4, "WATER_TRANSFER": 4}},
-    {"weatherId": "W_03", "type": "MOUNTAIN_FOG", "startRound": 320, "durationRound": 60, "freshnessMultiplier": 1.0, "routeCostMultiplier": {"MOUNTAIN": 1.15}},
+    {"weatherId": "W_03", "type": "MOUNTAIN_FOG", "startRound": 320, "durationRound": 60, "freshnessMultiplier": 1.0, "routeCostMultiplier": {"MOUNTAIN": 1.10}},
     {"weatherId": "W_04", "type": "HOT", "startRound": 440, "durationRound": 60, "freshnessMultiplier": 1.5}
   ],
   "weatherPolicy": {
@@ -170,23 +175,32 @@
     }
   },
   "tasks": {
-    "maxInstances": 14,
-    "maxActive": 8,
+    "maxInstances": 15,
+    "maxActive": 9,
     "minTheoreticalArrivalRound": 10,
     "maxTheoreticalArrivalDiffRound": 30,
     "refreshes": [
-      {"round": 1, "count": 2, "expireRound": 220},
-      {"round": 100, "count": 2, "expireRound": 220},
-      {"round": 200, "count": 2, "expireRound": 220},
-      {"round": 300, "count": 2, "expireRound": 220},
-      {"round": 400, "count": 2, "expireRound": 200}
+      {"round": 1, "count": 3, "expireRound": 220, "routeBuckets": ["ROAD", "WATER", "MOUNTAIN"]},
+      {"round": 100, "count": 3, "expireRound": 220, "routeBuckets": ["ROAD", "WATER", "MOUNTAIN"]},
+      {"round": 200, "count": 3, "expireRound": 220, "routeBuckets": ["ROAD", "WATER", "MOUNTAIN"]},
+      {"round": 300, "count": 3, "expireRound": 220, "routeBuckets": ["ROAD", "WATER", "MOUNTAIN"]},
+      {"round": 400, "count": 3, "expireRound": 200, "routeBuckets": ["ROAD", "WATER", "MOUNTAIN"]}
     ],
+    "routeTaskBuckets": {
+      "ROAD": ["S03", "S07", "S11", "S13"],
+      "WATER": ["S04", "S05", "S09", "S13"],
+      "MOUNTAIN": ["S06", "S08", "S10", "S11"]
+    },
     "templates": [
-      {"taskTemplateId": "T01", "name": "限时过关", "candidateNodeIds": ["S03", "S10", "S11"], "processType": "PASS_NODE", "processRound": 3, "score": 25},
-      {"taskTemplateId": "T02", "name": "抵驿催运", "candidateNodeIds": ["S02", "S07", "S09", "S13"], "processType": "STATION_PROCESS", "processRound": 4, "score": 25},
+      {"taskTemplateId": "T01", "name": "限时过关", "candidateNodeIds": ["S03"], "processType": "PASS_NODE", "processRound": 3, "score": 30},
+      {"taskTemplateId": "T08", "name": "码头争船", "candidateNodeIds": ["S04", "S05"], "processType": "CLAIM_TASK", "processRound": 4, "score": 30},
       {"taskTemplateId": "T04", "name": "清障任务", "candidateNodeIds": ["S06", "S08"], "processType": "CLEAR_OBSTACLE", "processRound": 6, "score": 30},
-      {"taskTemplateId": "T06", "name": "争马换乘", "candidateNodeIds": ["S07", "S09", "S04"], "processType": "CLAIM_TASK", "processRound": 3, "requiredResourceTypes": ["FAST_HORSE", "SHORT_HORSE"], "score": 30},
-      {"taskTemplateId": "T08", "name": "码头争船", "candidateNodeIds": ["S05", "S04"], "processType": "CLAIM_TASK", "processRound": 4, "score": 30}
+      {"taskTemplateId": "T02", "name": "抵驿催运", "candidateNodeIds": ["S07"], "processType": "STATION_PROCESS", "processRound": 4, "score": 30},
+      {"taskTemplateId": "T06", "name": "争马换乘", "candidateNodeIds": ["S09", "S04"], "processType": "CLAIM_TASK", "processRound": 3, "requiredResourceTypes": ["FAST_HORSE", "SHORT_HORSE"], "score": 30},
+      {"taskTemplateId": "T11", "name": "栈道复核", "candidateNodeIds": ["S08", "S10"], "processType": "PASS_NODE", "processRound": 4, "score": 30},
+      {"taskTemplateId": "T12", "name": "官道关验", "candidateNodeIds": ["S11", "S13"], "processType": "STATION_PROCESS", "processRound": 5, "score": 15},
+      {"taskTemplateId": "T13", "name": "水陆联运", "candidateNodeIds": ["S13", "S09"], "processType": "STATION_PROCESS", "processRound": 5, "score": 15},
+      {"taskTemplateId": "T14", "name": "山口急递", "candidateNodeIds": ["S10", "S11"], "processType": "PASS_NODE", "processRound": 5, "score": 15}
     ]
   },
   "bounty": {

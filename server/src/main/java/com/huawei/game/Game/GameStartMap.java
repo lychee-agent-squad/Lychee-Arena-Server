@@ -80,6 +80,9 @@ public class GameStartMap {
         /** 任务模板候选点位，key 为任务模板 ID。 */
         private Map<String, List<String>> taskCandidates = new LinkedHashMap<>();
 
+        /** 路线任务桶，key 为 ROAD/WATER/MOUNTAIN/BRANCH。 */
+        private Map<String, List<String>> routeTaskBuckets = new LinkedHashMap<>();
+
         /** 障碍候选点位。 */
         private List<String> obstacleCandidateNodeIds = new ArrayList<>();
     }

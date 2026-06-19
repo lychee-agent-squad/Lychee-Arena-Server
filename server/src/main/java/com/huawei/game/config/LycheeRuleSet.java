@@ -444,6 +444,9 @@ public class LycheeRuleSet {
 
         /** 模板列表。 */
         private List<TaskTemplateRule> templates = new ArrayList<>();
+
+        /** 路线任务桶：按路线列出可稳定刷任务的节点。 */
+        private Map<String, List<String>> routeTaskBuckets = new LinkedHashMap<>();
     }
 
     @Getter
@@ -457,6 +460,9 @@ public class LycheeRuleSet {
 
         /** 过期回合。 */
         private int expireRound;
+
+        /** 本批刷新使用的路线桶顺序，空表示沿用旧的模板轮询逻辑。 */
+        private List<String> routeBuckets = new ArrayList<>();
     }
 
     @Getter

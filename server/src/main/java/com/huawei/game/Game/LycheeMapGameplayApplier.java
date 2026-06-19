@@ -41,6 +41,7 @@ final class LycheeMapGameplayApplier {
         }
 
         applyTaskCandidates(ruleSet, gameplay.getTaskCandidates());
+        applyRouteTaskBuckets(ruleSet, gameplay.getRouteTaskBuckets());
 
         List<String> obstacleCandidateNodeIds = safeList(gameplay.getObstacleCandidateNodeIds());
         if (!obstacleCandidateNodeIds.isEmpty()) {
@@ -115,6 +116,13 @@ final class LycheeMapGameplayApplier {
             overriddenTaskTemplateIds.add(entry.getKey());
         }
         return overriddenTaskTemplateIds;
+    }
+
+    private static void applyRouteTaskBuckets(LycheeRuleSet ruleSet, Map<String, List<String>> routeTaskBuckets) {
+        if (routeTaskBuckets == null || routeTaskBuckets.isEmpty()) {
+            return;
+        }
+        ruleSet.getTasks().setRouteTaskBuckets(new java.util.LinkedHashMap<>(routeTaskBuckets));
     }
 
     private static void updateTaskCandidate(LycheeRuleSet ruleSet, String taskTemplateId, List<String> nodeIds) {
