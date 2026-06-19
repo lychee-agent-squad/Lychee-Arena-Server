@@ -85,6 +85,26 @@ class FairResolveOrderPolicyTest {
                 .containsExactly(1001, 2002);
     }
 
+    @Test
+    void eachPhaseSplitsFirstResolveOrderEvenlyAcrossRounds() {
+        GameContext context = contextWithTeams(1001, 2002, 0L);
+
+        for (ResolvePhase phase : ResolvePhase.values()) {
+            Map<Integer, Integer> firstPlayerCounts = new LinkedHashMap<>();
+            for (int round = 1; round <= 12; round++) {
+                int firstPlayerId = policy.teamsInResolveOrder(context, phase, round)
+                        .get(0)
+                        .getPlayerId();
+                firstPlayerCounts.merge(firstPlayerId, 1, Integer::sum);
+            }
+
+            assertThat(firstPlayerCounts)
+                    .as("phase %s should not make one side first more often", phase)
+                    .containsEntry(1001, 6)
+                    .containsEntry(2002, 6);
+        }
+    }
+
     private GameContext contextWithTeams(int firstPlayerId, int secondPlayerId, long seed) {
         GenericGameContext context = new GenericGameContext();
         GameConfig config = new GameConfig();
