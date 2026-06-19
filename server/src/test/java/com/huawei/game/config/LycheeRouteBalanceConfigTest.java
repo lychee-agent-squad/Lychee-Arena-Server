@@ -5,10 +5,13 @@ import com.huawei.game.Game.GameStartMap;
 import com.huawei.game.utils.JsonUtils;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -85,6 +88,23 @@ class LycheeRouteBalanceConfigTest {
                 Arrays.asList("S07", "S09", "S08"));
         assertDistinctStageNodes(ruleSet, Arrays.asList("T12", "T13", "T14"),
                 Arrays.asList("S11", "S13", "S10"));
+    }
+
+    @Test
+    void windowCardBeatGraphMustNotDependOnRedBlueEvaluationOrder() {
+        LycheeRuleSet ruleSet = JsonUtils.readObject("classpath:lychee-rule-set.json", LycheeRuleSet.class);
+        Map<String, List<String>> beats = ruleSet.getWindow().getBeats();
+        List<String> bidirectionalEdges = new ArrayList<>();
+
+        beats.forEach((card, beatenCards) -> beatenCards.forEach(beatenCard -> {
+            if (beats.getOrDefault(beatenCard, Collections.emptyList()).contains(card)) {
+                bidirectionalEdges.add(card + "<->" + beatenCard);
+            }
+        }));
+
+        assertThat(bidirectionalEdges)
+                .describedAs("window card rules must be antisymmetric so red/blue check order cannot decide a round")
+                .isEmpty();
     }
 
     private void assertDistinctStageNodes(LycheeRuleSet ruleSet, List<String> templateIds, List<String> expectedNodes) {
