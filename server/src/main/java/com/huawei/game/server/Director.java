@@ -15,6 +15,7 @@ import com.huawei.game.Game.GameStart;
 import com.huawei.game.Game.GameStartMap;
 import com.huawei.game.Game.GameStartPlayer;
 import com.huawei.game.Game.GameStatus;
+import com.huawei.game.Game.FairResolveOrderPolicy;
 import com.huawei.game.Game.GenericGameContext;
 import com.huawei.game.Game.LycheeBountyState;
 import com.huawei.game.Game.LycheeContestState;
@@ -26,6 +27,8 @@ import com.huawei.game.Game.LycheeRoundEvents;
 import com.huawei.game.Game.LycheeScoreDetail;
 import com.huawei.game.Game.LycheeTeamState;
 import com.huawei.game.Game.LycheeWeatherEvent;
+import com.huawei.game.Game.ResolveOrderPolicy;
+import com.huawei.game.Game.ResolvePhase;
 import com.huawei.game.action.ActionType;
 import com.huawei.game.action.RoleAction;
 import com.huawei.game.client.LocalOpponentClient;
@@ -95,6 +98,9 @@ public class Director {
 
     /** 玩家消息消费者表。 */
     private final Map<Integer, Consumer<String>> gameMessageConsumers = new HashMap<>();
+
+    /** 会影响公平性的玩家顺序策略。 */
+    private final ResolveOrderPolicy resolveOrderPolicy = new FairResolveOrderPolicy();
 
     /** 全局游戏上下文。 */
     @Getter
@@ -282,7 +288,7 @@ public class Director {
                 gameConfig.getOutput().getDebugReplayFilePath(), gameConfig.getOutput().getDataFilePath());
 
         GameStartMessage startMessage = new GameStartMessage(gameStart);
-        gameMessageConsumers.forEach((playerId, consumer) -> sendToPlayer(playerId, consumer, startMessage, 0));
+        sendToPlayersInResolveOrder(startMessage, 0);
         gameMessageConsumers.clear();
         GameRecorder.INSTANCE.setGameStartTime(System.currentTimeMillis());
         initStartTimer();
@@ -400,9 +406,10 @@ public class Director {
         battlefield.setStatus(GameStatus.RUNNING);
         initTaskTimer();
         log.info("all players ready, match running, matchId={}", gameConfig.getMatchId());
-        gameMessageConsumers.forEach((id, consumer) -> {
-            sendToPlayer(id, consumer, new GameInquireMessage(inquire(1, id)), 1);
-            gameContext.getRequiredBean(GameRoundManager.class).recordTimeStamp(1);
+        GameRoundManager roundManager = gameContext.getRequiredBean(GameRoundManager.class);
+        roundManager.recordTimeStamp(1);
+        playerIdsInResolveOrder(gameMessageConsumers.keySet(), 1).forEach(id -> {
+            sendToPlayer(id, gameMessageConsumers.get(id), new GameInquireMessage(inquire(1, id)), 1);
             log.info("下发第 1 回合询问帧，playerId={}", id);
         });
     }
@@ -557,7 +564,10 @@ public class Director {
     private void appendWaitActionsForMissingPlayers(GameRoundManager roundManager) {
         int round = roundManager.getRound();
         Map<Integer, GameActions> currentActions = roundManager.getCurrentRoundActions();
-        for (Integer playerId : gameContext.getRequiredBean(GameBattlefield.class).getGamePlayers().keySet()) {
+        List<Integer> playerIds = resolveOrderPolicy.playerIdsInResolveOrder(gameContext,
+                gameContext.getRequiredBean(GameBattlefield.class).getGamePlayers().keySet(),
+                ResolvePhase.MISSING_ACTION_FILL, round);
+        for (Integer playerId : playerIds) {
             if (currentActions.containsKey(playerId)) {
                 continue;
             }
@@ -616,9 +626,9 @@ public class Director {
         }
 
         int nextRound = roundManager.nextRound();
-        gameMessageConsumers.forEach((id, consumer) -> {
-            sendToPlayer(id, consumer, new GameInquireMessage(inquire(nextRound, id)), nextRound);
-            roundManager.recordTimeStamp(nextRound);
+        roundManager.recordTimeStamp(nextRound);
+        playerIdsInResolveOrder(gameMessageConsumers.keySet(), nextRound).forEach(id -> {
+            sendToPlayer(id, gameMessageConsumers.get(id), new GameInquireMessage(inquire(nextRound, id)), nextRound);
             log.info("下发询问帧，playerId={}, round={}", id, nextRound);
         });
     }
@@ -1426,7 +1436,20 @@ public class Director {
 
     /** 向当前已登记连接的玩家广播协议消息，并写入服务端审计日志。 */
     private void broadcastToPlayers(Message<?> message, int round) {
-        gameMessageConsumers.forEach((playerId, consumer) -> sendToPlayer(playerId, consumer, message, round));
+        sendToPlayersInResolveOrder(message, round);
+    }
+
+    /** 按公平顺序向当前已登记连接的玩家发送协议消息。 */
+    private void sendToPlayersInResolveOrder(Message<?> message, int round) {
+        playerIdsInResolveOrder(gameMessageConsumers.keySet(), round)
+                .forEach(playerId -> sendToPlayer(playerId, gameMessageConsumers.get(playerId), message, round));
+    }
+
+    /** 获取公平玩家顺序，避免网络广播顺序被 Map/ID 迭代决定。 */
+    private List<Integer> playerIdsInResolveOrder(Iterable<Integer> playerIds, int round) {
+        List<Integer> ids = new ArrayList<>();
+        playerIds.forEach(ids::add);
+        return resolveOrderPolicy.playerIdsInResolveOrder(gameContext, ids, ResolvePhase.MESSAGE_DISPATCH, round);
     }
 
     /** 获取当前对战 ID；未完成开局前返回空字符串，便于注册/超时日志保持统一格式。 */
