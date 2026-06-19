@@ -3248,7 +3248,7 @@ class LycheePhase3RuleTest {
     }
 
     @Test
-    void processNodesOverrideRejectsSameRoundGateReadBarConflict() {
+    void processNodesOverrideArbitratesSameRoundGateReadBarConflict() {
         GameContext context = createContext(defaultConfig(), gateContestMap());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
         ruleSet.getProcess().setVerifyGateRound(6);
@@ -3272,18 +3272,26 @@ class LycheePhase3RuleTest {
 
         assertThat(context.getRequiredBean(LycheeMatchState.class).getNodes().get("S14").isCanWindow()).isFalse();
         assertThat(context.getRequiredBean(LycheeMatchState.class).getActiveContests()).isEmpty();
-        assertThat(red.getCurrentProcessType()).isNull();
-        assertThat(red.getProcessTotalRound()).isZero();
-        assertThat(blue.getCurrentProcessType()).isNull();
-        assertThat(blue.getProcessTotalRound()).isZero();
+        List<LycheeTeamState> verifying = Arrays.asList(red, blue)
+                .stream()
+                .filter(state -> "VERIFY_GATE".equals(state.getCurrentProcessType()))
+                .collect(Collectors.toList());
+        List<LycheeTeamState> idle = Arrays.asList(red, blue)
+                .stream()
+                .filter(state -> state.getCurrentProcessType() == null)
+                .collect(Collectors.toList());
+        assertThat(verifying).hasSize(1);
+        assertThat(verifying.get(0).getProcessTotalRound()).isEqualTo(2);
+        assertThat(idle).hasSize(1);
+        assertThat(idle.get(0).getProcessTotalRound()).isZero();
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
                 .filteredOn(event -> "ACTION_REJECTED".equals(event.getType()))
-                .hasSize(2)
+                .hasSize(1)
                 .allSatisfy(event -> assertThat(event.getPayload())
                         .containsEntry("errorCode", "OBJECT_BUSY")
                         .containsEntry("objectKey", "GATE:S14")
-                        .containsEntry("ownerPlayerId", 0)
-                        .containsEntry("ownerProcessType", "ROUND_CONFLICT"));
+                        .containsEntry("ownerPlayerId", verifying.get(0).getPlayerId())
+                        .containsEntry("ownerProcessType", "VERIFY_GATE"));
     }
 
     @Test
@@ -3799,7 +3807,7 @@ class LycheePhase3RuleTest {
     }
 
     @Test
-    void simultaneousNonWindowTaskClaimRejectsBothPlayersWithoutFirstMoverBias() {
+    void simultaneousNonWindowTaskClaimChoosesOnePlayerByObjectScopedResolveOrder() {
         GameConfig config = defaultConfig();
         config.setSeed(0L);
         GameContext context = createContext(config, phase3Map());
@@ -3825,18 +3833,21 @@ class LycheePhase3RuleTest {
                 .build());
         playRound(context);
 
-        assertThat(red.getCurrentProcessType()).isNull();
-        assertThat(blue.getCurrentProcessType()).isNull();
+        List<LycheeTeamState> processing = Arrays.asList(red, blue)
+                .stream()
+                .filter(state -> "CLAIM_TASK".equals(state.getCurrentProcessType()))
+                .collect(Collectors.toList());
+        assertThat(processing).hasSize(1);
         assertThat(red.getIllegalActionCount()).isZero();
         assertThat(blue.getIllegalActionCount()).isZero();
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
                 .filteredOn(event -> "ACTION_REJECTED".equals(event.getType()))
-                .hasSize(2)
+                .hasSize(1)
                 .allSatisfy(event -> assertThat(event.getPayload())
                         .containsEntry("errorCode", "OBJECT_BUSY")
                         .containsEntry("objectKey", "TASK:" + task.getTaskId())
-                        .containsEntry("ownerPlayerId", 0)
-                        .containsEntry("ownerProcessType", "ROUND_CONFLICT"));
+                        .containsEntry("ownerPlayerId", processing.get(0).getPlayerId())
+                        .containsEntry("ownerProcessType", "CLAIM_TASK"));
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
                 .filteredOn(event -> "INVALID_ACTION".equals(event.getType()))
                 .isEmpty();
@@ -5095,7 +5106,7 @@ class LycheePhase3RuleTest {
     }
 
     @Test
-    void t04ClaimAndClearSameObstacleRejectBothWithoutClearingTarget() {
+    void t04ClaimAndClearSameObstacleArbitratesWithoutClearingTarget() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
         ruleSet.getObstacles().getClearActions().add("CLEAR");
@@ -5123,12 +5134,22 @@ class LycheePhase3RuleTest {
         assertThat(target.isHasObstacle()).isTrue();
         assertThat(task.isActive()).isTrue();
         assertThat(task.isFailed()).isFalse();
+        List<LycheeTeamState> processing = Arrays.asList(
+                        context.getRequiredBean(LycheeTeamState.class, 1001),
+                        context.getRequiredBean(LycheeTeamState.class, 2002))
+                .stream()
+                .filter(state -> "CLAIM_TASK".equals(state.getCurrentProcessType())
+                        || "CLEAR_OBSTACLE".equals(state.getCurrentProcessType()))
+                .collect(Collectors.toList());
+        assertThat(processing).hasSize(1);
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
                 .filteredOn(event -> "ACTION_REJECTED".equals(event.getType()))
-                .hasSize(2)
+                .hasSize(1)
                 .allSatisfy(event -> assertThat(event.getPayload())
                         .containsEntry("errorCode", "OBJECT_BUSY")
-                        .containsEntry("objectKey", "OBSTACLE:S10"));
+                        .containsEntry("objectKey", "OBSTACLE:S10")
+                        .containsEntry("ownerPlayerId", processing.get(0).getPlayerId())
+                        .containsEntry("ownerProcessType", processing.get(0).getCurrentProcessType()));
     }
 
     @Test

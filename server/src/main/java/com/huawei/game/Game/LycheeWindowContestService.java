@@ -33,25 +33,30 @@ class LycheeWindowContestService {
     private final LycheeBountyService bountyService;
     /** 天气与新鲜度服务。 */
     private final LycheeWeatherFreshnessService weatherFreshnessService;
+    /** 公平结算顺序策略。 */
+    private final ResolveOrderPolicy resolveOrderPolicy;
 
     /** 创建对象实例。 */
     LycheeWindowContestService(LycheeGameRoleKeeper keeper,
                                LycheeTaskService taskService,
                                LycheeGuardService guardService,
                                LycheeBountyService bountyService,
-                               LycheeWeatherFreshnessService weatherFreshnessService) {
+                               LycheeWeatherFreshnessService weatherFreshnessService,
+                               ResolveOrderPolicy resolveOrderPolicy) {
         this.keeper = keeper;
         this.taskService = taskService;
         this.guardService = guardService;
         this.bountyService = bountyService;
         this.weatherFreshnessService = weatherFreshnessService;
+        this.resolveOrderPolicy = resolveOrderPolicy;
     }
 
     // 创建资源争夺窗口：同资源同点且多人时进入争夺。
-    Set<Integer> createResourceContests(GameContext gameContext, Map<Integer, GameActions> actionMap,
+    Set<Integer> createResourceContests(GameContext gameContext, RoundActions roundActions,
                                         int round, LycheeRoundEvents roundEvents) {
         Map<String, List<GameActions>> claims = new LinkedHashMap<>();
-        for (GameActions actions : actionMap.values()) {
+        for (GameActions actions : roundActions.inResolveOrder(
+                gameContext, ResolvePhase.RESOURCE_CONTEST, round, resolveOrderPolicy)) {
             RoleAction action = firstAction(actions);
             if (action == null || action.getAction() != ActionType.CLAIM_RESOURCE) {
                 continue;
@@ -159,10 +164,11 @@ class LycheeWindowContestService {
     }
 
     // 创建任务争夺窗口：任务有效且可窗口时才进入。
-    Set<Integer> createTaskContests(GameContext gameContext, Map<Integer, GameActions> actionMap,
+    Set<Integer> createTaskContests(GameContext gameContext, RoundActions roundActions,
                                     int round, LycheeRoundEvents roundEvents) {
         Map<String, List<GameActions>> taskClaims = new LinkedHashMap<>();
-        for (GameActions actions : actionMap.values()) {
+        for (GameActions actions : roundActions.inResolveOrder(
+                gameContext, ResolvePhase.TASK_CONTEST, round, resolveOrderPolicy)) {
             RoleAction action = firstAction(actions);
             if (action == null || action.getAction() != ActionType.CLAIM_TASK) {
                 continue;
@@ -211,10 +217,11 @@ class LycheeWindowContestService {
     }
 
     // 创建障碍争夺窗口：同一障碍点多人清障才开窗。
-    Set<Integer> createObstacleContests(GameContext gameContext, Map<Integer, GameActions> actionMap,
+    Set<Integer> createObstacleContests(GameContext gameContext, RoundActions roundActions,
                                         int round, LycheeRoundEvents roundEvents) {
         Map<String, List<GameActions>> clears = new LinkedHashMap<>();
-        for (GameActions actions : actionMap.values()) {
+        for (GameActions actions : roundActions.inResolveOrder(
+                gameContext, ResolvePhase.OBSTACLE_CONTEST, round, resolveOrderPolicy)) {
             RoleAction action = firstAction(actions);
             if (action == null || action.getAction() != ActionType.CLEAR) {
                 continue;
@@ -257,10 +264,11 @@ class LycheeWindowContestService {
     }
 
     // 创建验宫争夺窗口：未验宫队伍在宫门点重复行动会触发。
-    Set<Integer> createGateContests(GameContext gameContext, Map<Integer, GameActions> actionMap,
+    Set<Integer> createGateContests(GameContext gameContext, RoundActions roundActions,
                                     int round, LycheeRoundEvents roundEvents) {
         Map<String, List<GameActions>> verifies = new LinkedHashMap<>();
-        for (GameActions actions : actionMap.values()) {
+        for (GameActions actions : roundActions.inResolveOrder(
+                gameContext, ResolvePhase.GATE_CONTEST, round, resolveOrderPolicy)) {
             RoleAction action = firstAction(actions);
             if (action == null || action.getAction() != ActionType.VERIFY_GATE) {
                 continue;
@@ -304,10 +312,11 @@ class LycheeWindowContestService {
     }
 
     // 创建码头/处理站争夺窗口：处理动作在可争夺节点时才参与。
-    Set<Integer> createDockContests(GameContext gameContext, Map<Integer, GameActions> actionMap,
+    Set<Integer> createDockContests(GameContext gameContext, RoundActions roundActions,
                                     int round, LycheeRoundEvents roundEvents) {
         Map<String, List<GameActions>> boards = new LinkedHashMap<>();
-        for (GameActions actions : actionMap.values()) {
+        for (GameActions actions : roundActions.inResolveOrder(
+                gameContext, ResolvePhase.DOCK_CONTEST, round, resolveOrderPolicy)) {
             RoleAction action = firstAction(actions);
             if (action == null || !isProcessAction(action.getAction())) {
                 continue;
@@ -354,10 +363,11 @@ class LycheeWindowContestService {
     }
 
     // 创建强行通过窗口：只有被敌军据点封锁、且不重复冲突者可进入。
-    Set<Integer> createPassContests(GameContext gameContext, Map<Integer, GameActions> actionMap,
+    Set<Integer> createPassContests(GameContext gameContext, RoundActions roundActions,
                                     int round, LycheeRoundEvents roundEvents) {
         Set<Integer> contestedPlayers = new HashSet<>();
-        for (GameActions actions : actionMap.values()) {
+        for (GameActions actions : roundActions.inResolveOrder(
+                gameContext, ResolvePhase.PASS_CONTEST, round, resolveOrderPolicy)) {
             RoleAction action = firstAction(actions);
             if (action == null || action.getAction() != ActionType.FORCED_PASS) {
                 continue;
@@ -403,10 +413,10 @@ class LycheeWindowContestService {
     }
 
     // 逐轮结算窗口卡：到截止回合公开出牌/放弃，累计分数与加成。
-    Set<Integer> resolveWindowCards(GameContext gameContext, Map<Integer, GameActions> actionMap, int round,
+    Set<Integer> resolveWindowCards(GameContext gameContext, RoundActions roundActions, int round,
                                      LycheeRoundEvents roundEvents) {
         Set<Integer> resolvedPlayers = new HashSet<>();
-        Set<Integer> conflictPlayers = windowCardConflictPlayers(actionMap);
+        Set<Integer> conflictPlayers = windowCardConflictPlayers(roundActions);
         Set<Integer> reportedConflictPlayers = new HashSet<>();
         // 严格三拍窗口：到 deadline 才揭示本拍，未出牌或成本不足都按 ABSTAIN。
         for (LycheeContestState contest : LycheeGameRoleKeeper.matchState(gameContext).getActiveContests()) {
@@ -415,13 +425,13 @@ class LycheeWindowContestService {
             }
             LycheeTeamState red = gameContext.getBean(LycheeTeamState.class, contest.getRedPlayerId()).orElse(null);
             LycheeTeamState blue = gameContext.getBean(LycheeTeamState.class, contest.getBluePlayerId()).orElse(null);
-            String redCard = consumeWindowCard(gameContext, red, actionMap.get(contest.getRedPlayerId()), contest,
+            String redCard = consumeWindowCard(gameContext, red, roundActions.getOrNull(contest.getRedPlayerId()), contest,
                     roundEvents, round, conflictPlayers, reportedConflictPlayers);
-            String blueCard = consumeWindowCard(gameContext, blue, actionMap.get(contest.getBluePlayerId()), contest,
+            String blueCard = consumeWindowCard(gameContext, blue, roundActions.getOrNull(contest.getBluePlayerId()), contest,
                     roundEvents, round, conflictPlayers, reportedConflictPlayers);
             String winner = cardWinner(gameContext, redCard, blueCard);
-            rejectBreakOrderWindowBinding(gameContext, red, actionMap.get(contest.getRedPlayerId()), contest, roundEvents, round);
-            rejectBreakOrderWindowBinding(gameContext, blue, actionMap.get(contest.getBluePlayerId()), contest, roundEvents, round);
+            rejectBreakOrderWindowBinding(gameContext, red, roundActions.getOrNull(contest.getRedPlayerId()), contest, roundEvents, round);
+            rejectBreakOrderWindowBinding(gameContext, blue, roundActions.getOrNull(contest.getBluePlayerId()), contest, roundEvents, round);
             if ("RED".equals(winner)) {
                 contest.setRedPoint(contest.getRedPoint() + 1);
             } else if ("BLUE".equals(winner)) {
@@ -446,12 +456,12 @@ class LycheeWindowContestService {
         return resolvedPlayers;
     }
 
-    private Set<Integer> windowCardConflictPlayers(Map<Integer, GameActions> actionMap) {
+    private Set<Integer> windowCardConflictPlayers(RoundActions roundActions) {
         Set<Integer> conflictPlayers = new HashSet<>();
-        if (actionMap == null || actionMap.isEmpty()) {
+        if (roundActions == null || roundActions.isEmpty()) {
             return conflictPlayers;
         }
-        for (GameActions actions : actionMap.values()) {
+        for (GameActions actions : roundActions.inIdentityOrderForSnapshot(resolveOrderPolicy)) {
             if (actions == null || actions.getActions() == null) {
                 continue;
             }

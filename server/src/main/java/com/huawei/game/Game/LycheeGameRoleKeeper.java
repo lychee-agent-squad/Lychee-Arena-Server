@@ -53,13 +53,16 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
     /** 关隘设卡服务。 */
     private final LycheeGuardService guardService = new LycheeGuardService(this, bountyService);
 
+    /** 公平结算顺序策略。 */
+    private final ResolveOrderPolicy resolveOrderPolicy = new FairResolveOrderPolicy();
+
     /** 窗口争夺服务。 */
     private final LycheeWindowContestService windowContestService = new LycheeWindowContestService(
-            this, taskService, guardService, bountyService, weatherFreshnessService);
+            this, taskService, guardService, bountyService, weatherFreshnessService, resolveOrderPolicy);
 
     /** 公共对象读条锁服务。 */
     private final LycheeObjectProcessLockService objectProcessLockService =
-            new LycheeObjectProcessLockService(taskService);
+            new LycheeObjectProcessLockService(taskService, resolveOrderPolicy);
 
     static {
         Collections.addAll(MAIN_ACTIONS, ActionType.WAIT, ActionType.MOVE, ActionType.DELIVER,
@@ -119,7 +122,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
     public void action(GameContext gameContext) {
         GameRoundManager roundManager = gameContext.getRequiredBean(GameRoundManager.class);
         int round = roundManager.getRound();
-        Map<Integer, GameActions> actionMap = roundManager.getCurrentRoundActions();
+        RoundActions roundActions = RoundActions.of(roundManager.getCurrentRoundActions());
         LycheeRoundEvents roundEvents = gameContext.getRequiredBean(LycheeRoundEvents.class);
         // Tick 顺序很重要：先结算跨 Tick 状态，再创建新争夺，最后执行本 Tick 主动作。
         weatherFreshnessService.tickBuffs(gameContext);
@@ -131,19 +134,19 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         bountyService.triggerGuardHoldBounties(gameContext, round, roundEvents, preWeatherGuardDefense);
         resolveSquadOrders(gameContext, round, roundEvents);
         Set<Integer> windowHandledPlayers = new HashSet<>(
-                windowContestService.resolveWindowCards(gameContext, actionMap, round, roundEvents));
-        dispatchSquadActions(gameContext, actionMap, round, roundEvents);
-        windowHandledPlayers.addAll(windowContestService.createResourceContests(gameContext, actionMap, round, roundEvents));
-        windowHandledPlayers.addAll(windowContestService.createTaskContests(gameContext, actionMap, round, roundEvents));
-        windowHandledPlayers.addAll(windowContestService.createObstacleContests(gameContext, actionMap, round, roundEvents));
-        windowHandledPlayers.addAll(windowContestService.createGateContests(gameContext, actionMap, round, roundEvents));
-        windowHandledPlayers.addAll(windowContestService.createDockContests(gameContext, actionMap, round, roundEvents));
-        windowHandledPlayers.addAll(windowContestService.createPassContests(gameContext, actionMap, round, roundEvents));
+                windowContestService.resolveWindowCards(gameContext, roundActions, round, roundEvents));
+        dispatchSquadActions(gameContext, roundActions, round, roundEvents);
+        windowHandledPlayers.addAll(windowContestService.createResourceContests(gameContext, roundActions, round, roundEvents));
+        windowHandledPlayers.addAll(windowContestService.createTaskContests(gameContext, roundActions, round, roundEvents));
+        windowHandledPlayers.addAll(windowContestService.createObstacleContests(gameContext, roundActions, round, roundEvents));
+        windowHandledPlayers.addAll(windowContestService.createGateContests(gameContext, roundActions, round, roundEvents));
+        windowHandledPlayers.addAll(windowContestService.createDockContests(gameContext, roundActions, round, roundEvents));
+        windowHandledPlayers.addAll(windowContestService.createPassContests(gameContext, roundActions, round, roundEvents));
         objectProcessLockService.refreshRoundLocks(gameContext);
         windowHandledPlayers.addAll(objectProcessLockService.rejectSameRoundObjectConflicts(
-                gameContext, actionMap, windowHandledPlayers, round, roundEvents, this));
-        for (LycheeTeamState state : mainActionResolveOrder(gameContext, round)) {
-            GameActions playerActions = actionMap.get(state.getPlayerId());
+                gameContext, roundActions, windowHandledPlayers, round, roundEvents, this));
+        for (LycheeTeamState state : resolveOrderPolicy.teamsInResolveOrder(gameContext, ResolvePhase.MAIN_ACTION, round)) {
+            GameActions playerActions = roundActions.getOrNull(state.getPlayerId());
             if (state.isRetired()) {
                 syncPlayerMetadata(gameContext, state);
                 continue;
@@ -172,24 +175,6 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             syncPlayerMetadata(gameContext, state);
         }
         taskService.refreshTasks(gameContext, round, roundEvents);
-    }
-
-    /**
-     * 生成主动作结算顺序。
-     *
-     * <p>公共窗口和窗口卡仍按各自规则独立结算；这里仅处理普通主动作的先后。
-     * 使用对局 seed 决定首回合先手，再按回合轮换，避免长期固定低 playerId 或固定阵营先处理。</p>
-     */
-    private List<LycheeTeamState> mainActionResolveOrder(GameContext gameContext, int round) {
-        List<LycheeTeamState> states = getTeamStates(gameContext);
-        if (states.size() <= 1) {
-            return states;
-        }
-        long seed = gameContext.getBean(GameConfig.class).map(GameConfig::getSeed).orElse(0L);
-        if (Math.floorMod(seed + round, 2L) == 1L) {
-            Collections.reverse(states);
-        }
-        return states;
     }
 
     /**
@@ -1325,9 +1310,10 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
      * 处理所有小队动作：
      * 过滤小队动作列表，检查数量、代价、距离并生成 LycheeSquadOrder。
      */
-    private void dispatchSquadActions(GameContext gameContext, Map<Integer, GameActions> actionMap, int round,
+    private void dispatchSquadActions(GameContext gameContext, RoundActions roundActions, int round,
                                       LycheeRoundEvents roundEvents) {
-        for (GameActions actions : actionMap.values()) {
+        for (GameActions actions : roundActions.inResolveOrder(
+                gameContext, ResolvePhase.SQUAD_ACTION, round, resolveOrderPolicy)) {
             LycheeTeamState state = gameContext.getBean(LycheeTeamState.class, actions.getPlayerId()).orElse(null);
             if (state == null || state.isDelivered() || state.isRetired() || actions.getActions() == null) {
                 continue;
@@ -2037,11 +2023,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
 
     /** 获取所有玩家车队状态。 */
     public static List<LycheeTeamState> getTeamStates(GameContext gameContext) {
-        return gameContext.getBeansOfType(LycheeTeamState.class)
-                .values()
-                .stream()
-                .sorted(Comparator.comparingInt(LycheeTeamState::getPlayerId))
-                .collect(Collectors.toList());
+        return new FairResolveOrderPolicy().teamsInIdentityOrderForSnapshot(gameContext);
     }
 
     /** 查找开始站点。 */
