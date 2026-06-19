@@ -15,15 +15,47 @@ class MessageDecoderTest {
     void decodesMessageByUtf8ByteLengthWhenBodyContainsChineseCharacters() {
         String body = "{\"msg_name\":\"registration\",\"msg_data\":{\"playerId\":1001,"
                 + "\"playerName\":\"岭南贡队\",\"version\":\"1.0\"}}";
-        String framed = String.format(Locale.ENGLISH, "%05d%s",
-                body.getBytes(StandardCharsets.UTF_8).length, body);
 
         MessageDecoder decoder = new MessageDecoder();
-        decoder.receive(framed);
+        decoder.receive(frame(body));
 
         assertThat(decoder.isFinished()).isTrue();
         assertThat(decoder.getMessageName()).isEqualTo("registration");
         assertThat(decoder.getMessageData()).contains("岭南贡队");
+    }
+
+    @Test
+    void waitsForCompleteBodyWhenFrameArrivesInFragments() {
+        String body = "{\"msg_name\":\"ready\",\"msg_data\":{\"playerId\":1001,\"round\":1}}";
+        String framed = frame(body);
+        MessageDecoder decoder = new MessageDecoder();
+
+        decoder.receive(framed.substring(0, 8));
+
+        assertThat(decoder.isFinished()).isFalse();
+
+        decoder.receive(framed.substring(8));
+
+        assertThat(decoder.isFinished()).isTrue();
+        assertThat(decoder.getMessageName()).isEqualTo("ready");
+        assertThat(decoder.getMessageData()).contains("\"round\":1");
+    }
+
+    @Test
+    void keepsBufferedFramesAvailableAfterDecodingFirstFrame() {
+        String firstBody = "{\"msg_name\":\"ready\",\"msg_data\":{\"playerId\":1001,\"round\":1}}";
+        String secondBody = "{\"msg_name\":\"action\",\"msg_data\":{\"playerId\":1001,\"round\":1}}";
+        MessageDecoder decoder = new MessageDecoder();
+
+        decoder.receive(frame(firstBody) + frame(secondBody));
+
+        assertThat(decoder.isFinished()).isTrue();
+        assertThat(decoder.isExpired()).isTrue();
+        assertThat(decoder.getMessageName()).isEqualTo("ready");
+
+        assertThat(decoder.isFinished()).isTrue();
+        assertThat(decoder.isExpired()).isFalse();
+        assertThat(decoder.getMessageName()).isEqualTo("action");
     }
 
     @Test
@@ -40,5 +72,10 @@ class MessageDecoderTest {
         assertThat(Integer.parseInt(framed.substring(0, 5)))
                 .isEqualTo(body.getBytes(StandardCharsets.UTF_8).length);
         assertThat(body).contains("中文错误").doesNotContain("\\u4e2d");
+    }
+
+    private String frame(String body) {
+        return String.format(Locale.ENGLISH, "%05d%s",
+                body.getBytes(StandardCharsets.UTF_8).length, body);
     }
 }

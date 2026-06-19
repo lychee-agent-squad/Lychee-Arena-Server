@@ -44,6 +44,7 @@ class DirectorLifecycleTest {
         System.clearProperty("game.runtimeSettings.roundMaxTimeout");
         System.clearProperty("game.localOpponent");
         System.clearProperty("game.matchId");
+        System.clearProperty("game.seed");
         Director.INSTANCE.getGameContext().clear();
     }
 
@@ -233,6 +234,35 @@ class DirectorLifecycleTest {
         assertThat(redMatchId).isEqualTo(blueMatchId).isEqualTo(configMatchId);
         assertThat(redMatchId).isNotEqualTo("match_001");
         assertThat(redMatchId).matches("match_\\d{8}_\\d{6}_\\d{3}_1001_vs_2002_[0-9a-f]{8}");
+    }
+
+    @Test
+    void startMessageHidesRawSeedWhileReplayAndDebugReplayKeepAuditSeed(@TempDir Path tempDir) throws Exception {
+        System.setProperty("game.output.directory", tempDir.toString());
+        System.setProperty("game.seed", "20260618");
+
+        Director director = Director.INSTANCE;
+        director.reset();
+        List<String> redStart = new ArrayList<>();
+        List<String> blueStart = new ArrayList<>();
+        director.registerPlayer(registration(1001, "red"), redStart::add);
+        director.registerPlayer(registration(2002, "blue"), blueStart::add);
+
+        JSONObject publicStart = frame(redStart.get(0)).getJSONObject("msg_data");
+        assertThat(publicStart.containsKey("seed")).isFalse();
+        assertThat(publicStart.getString("seedHash")).startsWith("sha256:");
+
+        com.huawei.game.config.GameConfig config = director.getGameContext()
+                .getRequiredBean(com.huawei.game.config.GameConfig.class);
+        JSONObject replayStart = JSON.parseObject(Files.readAllLines(
+                Paths.get(config.getOutput().getReplayFilePath()), StandardCharsets.UTF_8).get(0));
+        JSONObject debugStart = JSON.parseObject(Files.readAllLines(
+                Paths.get(config.getOutput().getDebugReplayFilePath()), StandardCharsets.UTF_8).get(0));
+        assertThat(replayStart.getString("type")).isEqualTo("start");
+        assertThat(replayStart.getLongValue("seed")).isEqualTo(20260618L);
+        assertThat(debugStart.getString("type")).isEqualTo("debug_start");
+        assertThat(debugStart.getLongValue("seed")).isEqualTo(20260618L);
+        assertThat(debugStart.getString("seedHash")).isEqualTo(publicStart.getString("seedHash"));
     }
 
     @Test
@@ -497,6 +527,63 @@ class DirectorLifecycleTest {
     }
 
     @Test
+    void resolvingOneRoundPublishesNextInquireAndReplayFrames(@TempDir Path tempDir) throws Exception {
+        System.setProperty("game.output.directory", tempDir.toString());
+
+        Director director = Director.INSTANCE;
+        director.reset();
+        List<String> redMessages = new ArrayList<>();
+        List<String> blueMessages = new ArrayList<>();
+        director.registerPlayer(registration(1001, "red"), redMessages::add);
+        director.registerPlayer(registration(2002, "blue"), blueMessages::add);
+        String matchId = frame(redMessages.get(0)).getJSONObject("msg_data").getString("matchId");
+        director.playerReady(ready(1001, matchId, 1), redMessages::add);
+        director.playerReady(ready(2002, matchId, 1), blueMessages::add);
+
+        GameActions redWait = waitAction(1001, 1);
+        redWait.setMatchId(matchId);
+        GameActions blueWait = waitAction(2002, 1);
+        blueWait.setMatchId(matchId);
+        director.playerAction(redWait, redMessages::add);
+        director.playerAction(blueWait, blueMessages::add);
+
+        directPlay(director);
+
+        assertThat(director.getGameContext().getRequiredBean(GameRoundManager.class).getRound()).isEqualTo(2);
+        JSONObject redRoundTwoInquire = frame(redMessages.get(redMessages.size() - 1)).getJSONObject("msg_data");
+        JSONObject blueRoundTwoInquire = frame(blueMessages.get(blueMessages.size() - 1)).getJSONObject("msg_data");
+        assertThat(redRoundTwoInquire.getIntValue("round")).isEqualTo(2);
+        assertThat(blueRoundTwoInquire.getIntValue("round")).isEqualTo(2);
+        assertThat(redRoundTwoInquire.getJSONArray("actionResults")).hasSize(2);
+        assertThat(redRoundTwoInquire.getJSONArray("actionResults")
+                .stream()
+                .map(JSONObject.class::cast)
+                .map(result -> result.getBooleanValue("accepted")))
+                .containsOnly(true);
+
+        com.huawei.game.config.GameConfig config = director.getGameContext()
+                .getRequiredBean(com.huawei.game.config.GameConfig.class);
+        List<String> replayLines = Files.readAllLines(
+                Paths.get(config.getOutput().getReplayFilePath()), StandardCharsets.UTF_8);
+        List<String> debugReplayLines = Files.readAllLines(
+                Paths.get(config.getOutput().getDebugReplayFilePath()), StandardCharsets.UTF_8);
+        assertThat(replayLines).extracting(line -> JSON.parseObject(line).getString("type"))
+                .containsExactly("start", "round");
+        assertThat(debugReplayLines).extracting(line -> JSON.parseObject(line).getString("type"))
+                .containsExactly("debug_start", "debug_round");
+
+        JSONObject replayRound = JSON.parseObject(replayLines.get(1));
+        assertThat(replayRound.getIntValue("round")).isEqualTo(1);
+        assertThat(replayRound.getJSONArray("players")).hasSize(2);
+        assertThat(replayRound.getJSONArray("nodes")).isNotEmpty();
+        assertThat(replayRound.getJSONObject("weather")).containsKeys("active", "forecast");
+
+        JSONObject debugRound = JSON.parseObject(debugReplayLines.get(1));
+        assertThat(debugRound.getJSONArray("actions")).hasSize(2);
+        assertThat(debugRound.getJSONObject("scorePreview")).containsKeys("RED", "BLUE");
+    }
+
+    @Test
     void gameOverWritesRefereeResultFileFromGameOverData(@TempDir Path tempDir) throws Exception {
         System.setProperty("game.output.directory", tempDir.toString());
 
@@ -522,6 +609,38 @@ class DirectorLifecycleTest {
         assertThat(lines).hasSize(3);
         assertThat(lines.get(0)).isEqualTo(RESULT_CSV_HEADER);
         assertThat(playerIds).containsExactlyInAnyOrder(1001, 2002);
+    }
+
+    @Test
+    void repeatedGameOverKeepsResultFileAndReplayStable(@TempDir Path tempDir) throws Exception {
+        System.setProperty("game.output.directory", tempDir.toString());
+
+        Director director = Director.INSTANCE;
+        director.reset();
+        director.registerPlayer(registration(1001, "red"), ignored -> {
+        });
+        director.registerPlayer(registration(2002, "blue"), ignored -> {
+        });
+        String dataFilePath = director.getGameContext()
+                .getRequiredBean(com.huawei.game.config.GameConfig.class)
+                .getOutput()
+                .getDataFilePath();
+        String replayFilePath = director.getGameContext()
+                .getRequiredBean(com.huawei.game.config.GameConfig.class)
+                .getOutput()
+                .getReplayFilePath();
+
+        director.gameOver();
+        List<String> firstResultLines = Files.readAllLines(Paths.get(dataFilePath), StandardCharsets.UTF_8);
+        List<String> firstReplayLines = Files.readAllLines(Paths.get(replayFilePath), StandardCharsets.UTF_8);
+
+        director.gameOver();
+
+        assertThat(Files.readAllLines(Paths.get(dataFilePath), StandardCharsets.UTF_8))
+                .containsExactlyElementsOf(firstResultLines);
+        assertThat(Files.readAllLines(Paths.get(replayFilePath), StandardCharsets.UTF_8))
+                .containsExactlyElementsOf(firstReplayLines);
+        assertThat(replayFrameCount(firstReplayLines, "over")).isEqualTo(1L);
     }
 
     private GameRegistration registration(int playerId, String name) {
@@ -555,6 +674,13 @@ class DirectorLifecycleTest {
 
     private JSONObject frame(String message) {
         return JSON.parseObject(message.substring(5));
+    }
+
+    private long replayFrameCount(List<String> lines, String frameType) {
+        return lines.stream()
+                .map(JSON::parseObject)
+                .filter(frame -> frameType.equals(frame.getString("type")))
+                .count();
     }
 
     private void directPlay(Director director) throws Exception {
