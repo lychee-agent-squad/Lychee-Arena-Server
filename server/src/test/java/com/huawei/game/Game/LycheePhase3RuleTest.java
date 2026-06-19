@@ -55,6 +55,28 @@ class LycheePhase3RuleTest {
     }
 
     @Test
+    void neutralSameRoundScanOrderAlternatesByRoundToAvoidFixedPlayerIdBias() {
+        GameConfig config = defaultConfig();
+        config.setSeed(0L);
+        GameContext context = createContext(config, phase3Map());
+        Map<Integer, GameActions> actionMap = new LinkedHashMap<>();
+        actionMap.put(1001, orderedWaitAction(1001, 1));
+        actionMap.put(2002, orderedWaitAction(2002, 1));
+
+        List<Integer> roundOneOrder = LycheeActionOrder.orderedActions(context, actionMap, 1, "OBJECT_LOCK")
+                .stream()
+                .map(GameActions::getPlayerId)
+                .collect(Collectors.toList());
+        List<Integer> roundTwoOrder = LycheeActionOrder.orderedActions(context, actionMap, 2, "OBJECT_LOCK")
+                .stream()
+                .map(GameActions::getPlayerId)
+                .collect(Collectors.toList());
+
+        assertThat(roundOneOrder).containsExactly(2002, 1001);
+        assertThat(roundTwoOrder).containsExactly(1001, 2002);
+    }
+
+    @Test
     void claimResourceCompletesAfterReadBarAndIceBoxRestoresFreshness() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         keeper.init(context);
@@ -5656,6 +5678,14 @@ class LycheePhase3RuleTest {
 
     private void appendWait(GameContext context, int round, int playerId) {
         appendMain(context, round, playerId, RoleAction.builder().action(ActionType.WAIT).build());
+    }
+
+    private GameActions orderedWaitAction(int playerId, int round) {
+        GameActions actions = new GameActions();
+        actions.setRound(round);
+        actions.setPlayerId(playerId);
+        actions.getActions().add(RoleAction.builder().action(ActionType.WAIT).build());
+        return actions;
     }
 
     private void appendMain(GameContext context, int round, int playerId, RoleAction action) {

@@ -116,6 +116,9 @@ public class Director {
     /** 蓝方玩家 ID。 */
     private int bluePlayerId = -1;
 
+    /** 允许接入的玩家 ID 白名单；为空表示不限制具体玩家 ID。 */
+    private List<Integer> joinPlayerIds = Collections.emptyList();
+
     /** 创建对象实例。 */
     private Director() {
     }
@@ -181,23 +184,42 @@ public class Director {
         }
     }
 
-    /** 识别预设玩家阵营。 */
+    /** 识别玩家白名单和显式阵营配置。 */
     private void detectedPresetPlayersCamp(PlayerConfig playerConfig) {
-        if (playerConfig == null || playerConfig.getJoinIds() == null || playerConfig.getJoinIds().length != 2) {
+        joinPlayerIds = new ArrayList<>();
+        if (playerConfig != null && playerConfig.getJoinIds() != null) {
+            for (int joinId : playerConfig.getJoinIds()) {
+                if (joinId > 0) {
+                    joinPlayerIds.add(joinId);
+                }
+            }
+        }
+        if (playerConfig == null || playerConfig.getRedPlayerId() <= 0 || playerConfig.getBluePlayerId() <= 0) {
+            if (playerConfig != null && (playerConfig.getRedPlayerId() > 0 || playerConfig.getBluePlayerId() > 0)) {
+                throw new GameException("redPlayerId and bluePlayerId must be configured together.");
+            }
             redPlayerId = -1;
             bluePlayerId = -1;
+            log.info("参赛白名单：{}，阵营由 campPolicy 自动分配。", joinPlayerIds);
             return;
         }
-        redPlayerId = playerConfig.getJoinIds()[0];
-        bluePlayerId = playerConfig.getJoinIds()[1];
-        log.info("预设阵营：RED={}, BLUE={}", redPlayerId, bluePlayerId);
+        redPlayerId = playerConfig.getRedPlayerId();
+        bluePlayerId = playerConfig.getBluePlayerId();
+        if (redPlayerId == bluePlayerId) {
+            throw new GameException("redPlayerId and bluePlayerId must be different.");
+        }
+        if (!joinPlayerIds.isEmpty()
+                && (!joinPlayerIds.contains(redPlayerId) || !joinPlayerIds.contains(bluePlayerId))) {
+            throw new GameException("redPlayerId and bluePlayerId must exist in joinIds whitelist.");
+        }
+        log.info("参赛白名单：{}，显式阵营：RED={}, BLUE={}", joinPlayerIds, redPlayerId, bluePlayerId);
     }
 
     /** 注册玩家配置。 */
     public synchronized void registerPlayer(GameRegistration registration, Consumer<String> startMessageConsumer) {
         int playerId = registration.getPlayerId();
-        if (redPlayerId != -1 && bluePlayerId != -1 && redPlayerId != playerId && bluePlayerId != playerId) {
-            log.error("玩家 {} 不在预设参赛列表 [{}, {}] 中。", playerId, redPlayerId, bluePlayerId);
+        if (!joinPlayerIds.isEmpty() && !joinPlayerIds.contains(playerId)) {
+            log.error("玩家 {} 不在预设参赛白名单 {} 中。", playerId, joinPlayerIds);
             return;
         }
 
@@ -1280,7 +1302,8 @@ public class Director {
 
     /** 创建本局开局数据。 */
     private GameStart startGame() {
-        MapConfig mapConfig = gameContext.getRequiredBean(GameConfig.class).getMap();
+        GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
+        MapConfig mapConfig = gameConfig.getMap();
         GameStartMap gameStartMap = GameMapLoader.load(mapConfig.getPath());
         if (gameStartMap == null) {
             throw new GameException("Failed to load map: " + mapConfig.getPath());
@@ -1295,9 +1318,9 @@ public class Director {
         if (ids.isEmpty()) {
             throw new GameException("Not found any player id.");
         }
-        GameStartPlayer red = bindCampAndCreateStartPlayer(CampType.RED, redPlayerId, ids.get(0));
-        GameStartPlayer blue = bindCampAndCreateStartPlayer(CampType.BLUE, bluePlayerId, ids.get(ids.size() - 1));
-        GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
+        int[] assignedPlayerIds = resolveCampAssignment(gameConfig, ids);
+        GameStartPlayer red = bindCampAndCreateStartPlayer(CampType.RED, assignedPlayerIds[0]);
+        GameStartPlayer blue = bindCampAndCreateStartPlayer(CampType.BLUE, assignedPlayerIds[1]);
         gameConfig.setMatchId(resolveMatchId(gameConfig, red.getPlayerId(), blue.getPlayerId()));
         configureMatchOutputPaths(gameConfig, red.getPlayerId(), blue.getPlayerId());
         GameStart gameStart = GameStart.withPlayers(red, blue).playOnMap(gameStartMap);
@@ -1309,6 +1332,36 @@ public class Director {
                 .ifPresent(gameStart::setDurationRound);
         // 实时 start 只下发地图和公开元数据；资源库存、任务候选、完整天气都留在权威状态/replay 中。
         return gameStart;
+    }
+
+    private int[] resolveCampAssignment(GameConfig gameConfig, List<Integer> ids) {
+        if (redPlayerId > 0 && bluePlayerId > 0) {
+            return new int[]{redPlayerId, bluePlayerId};
+        }
+        int configuredRedPlayerId = redPlayerId == -1 ? ids.get(0) : redPlayerId;
+        int configuredBluePlayerId = bluePlayerId == -1 ? ids.get(ids.size() - 1) : bluePlayerId;
+        if (!shouldSwapCamps(gameConfig)) {
+            return new int[]{configuredRedPlayerId, configuredBluePlayerId};
+        }
+        log.info("camp assignment swapped by seed, seed={}, configuredRed={}, configuredBlue={}",
+                gameConfig.getSeed(), configuredRedPlayerId, configuredBluePlayerId);
+        return new int[]{configuredBluePlayerId, configuredRedPlayerId};
+    }
+
+    private boolean shouldSwapCamps(GameConfig gameConfig) {
+        String campPolicy = Optional.ofNullable(gameConfig.getCampPolicy())
+                .map(String::trim)
+                .filter(value -> !value.isEmpty())
+                .orElse("fixed")
+                .toLowerCase(Locale.ROOT);
+        if ("fixed".equals(campPolicy)) {
+            return false;
+        }
+        if ("swap-by-seed".equals(campPolicy)) {
+            return Math.floorMod(gameConfig.getSeed(), 2L) == 1L;
+        }
+        throw new GameException("Invalid campPolicy: " + gameConfig.getCampPolicy()
+                + ". Allowed values: fixed, swap-by-seed.");
     }
 
     private String resolveMatchId(GameConfig gameConfig, int redPlayerId, int bluePlayerId) {
@@ -1330,8 +1383,7 @@ public class Director {
     }
 
     /** 绑定阵营并创建开局玩家。 */
-    private GameStartPlayer bindCampAndCreateStartPlayer(CampType campType, int presetPlayerId, int defaultPlayerId) {
-        int playerId = presetPlayerId == -1 ? defaultPlayerId : presetPlayerId;
+    private GameStartPlayer bindCampAndCreateStartPlayer(CampType campType, int playerId) {
         GameStartPlayer startPlayer = new GameStartPlayer();
         startPlayer.setCamp(campType.getId());
         startPlayer.setPlayerId(playerId);

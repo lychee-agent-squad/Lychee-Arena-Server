@@ -57,7 +57,7 @@ class LycheeObjectProcessLockService {
         }
         Set<Integer> skippedPlayers = ignoredPlayers == null ? Collections.emptySet() : ignoredPlayers;
         Map<String, List<ObjectClaim>> claimsByObject = new LinkedHashMap<>();
-        for (GameActions actions : actionMap.values()) {
+        for (GameActions actions : LycheeActionOrder.orderedActions(gameContext, actionMap, round, "OBJECT_LOCK")) {
             if (actions == null || skippedPlayers.contains(actions.getPlayerId())) {
                 continue;
             }

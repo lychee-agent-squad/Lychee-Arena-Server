@@ -44,6 +44,11 @@ class DirectorLifecycleTest {
         System.clearProperty("game.runtimeSettings.roundMaxTimeout");
         System.clearProperty("game.localOpponent");
         System.clearProperty("game.matchId");
+        System.clearProperty("game.seed");
+        System.clearProperty("game.campPolicy");
+        System.clearProperty("game.player.joinIds");
+        System.clearProperty("game.player.redPlayerId");
+        System.clearProperty("game.player.bluePlayerId");
         Director.INSTANCE.getGameContext().clear();
     }
 
@@ -73,6 +78,84 @@ class DirectorLifecycleTest {
                 .isEqualTo("debug-001");
         assertThat(frame(blueStart.get(0)).getJSONObject("msg_data").getString("matchId"))
                 .isEqualTo("debug-001");
+    }
+
+    @Test
+    void swapBySeedCampPolicyKeepsConfiguredOrderForEvenSeed(@TempDir Path tempDir) {
+        System.setProperty("game.output.directory", tempDir.toString());
+        System.setProperty("game.seed", "20260618");
+        System.setProperty("game.campPolicy", "swap-by-seed");
+
+        Director director = Director.INSTANCE;
+        director.reset();
+        List<String> redStart = new ArrayList<>();
+        List<String> blueStart = new ArrayList<>();
+
+        director.registerPlayer(registration(1001, "red"), redStart::add);
+        director.registerPlayer(registration(2002, "blue"), blueStart::add);
+
+        JSONObject start = frame(redStart.get(0)).getJSONObject("msg_data");
+        assertThat(playerIdForTeam(start, "RED")).isEqualTo(1001);
+        assertThat(playerIdForTeam(start, "BLUE")).isEqualTo(2002);
+    }
+
+    @Test
+    void swapBySeedCampPolicySwapsConfiguredOrderForOddSeed(@TempDir Path tempDir) {
+        System.setProperty("game.output.directory", tempDir.toString());
+        System.setProperty("game.seed", "20260619");
+        System.setProperty("game.campPolicy", "swap-by-seed");
+
+        Director director = Director.INSTANCE;
+        director.reset();
+        List<String> redStart = new ArrayList<>();
+        List<String> blueStart = new ArrayList<>();
+
+        director.registerPlayer(registration(1001, "red"), redStart::add);
+        director.registerPlayer(registration(2002, "blue"), blueStart::add);
+
+        JSONObject start = frame(redStart.get(0)).getJSONObject("msg_data");
+        assertThat(playerIdForTeam(start, "RED")).isEqualTo(2002);
+        assertThat(playerIdForTeam(start, "BLUE")).isEqualTo(1001);
+    }
+
+    @Test
+    void joinIdsOnlyWhitelistPlayersAndDoNotForceCampOrder(@TempDir Path tempDir) {
+        System.setProperty("game.output.directory", tempDir.toString());
+        System.setProperty("game.campPolicy", "fixed");
+        System.setProperty("game.player.joinIds", "2002,1001");
+
+        Director director = Director.INSTANCE;
+        director.reset();
+        List<String> firstStart = new ArrayList<>();
+        List<String> secondStart = new ArrayList<>();
+
+        director.registerPlayer(registration(2002, "join-first"), firstStart::add);
+        director.registerPlayer(registration(1001, "join-second"), secondStart::add);
+
+        JSONObject start = frame(firstStart.get(0)).getJSONObject("msg_data");
+        assertThat(playerIdForTeam(start, "RED")).isEqualTo(1001);
+        assertThat(playerIdForTeam(start, "BLUE")).isEqualTo(2002);
+    }
+
+    @Test
+    void explicitCampPlayerIdsCanFixMirrorAuditAssignment(@TempDir Path tempDir) {
+        System.setProperty("game.output.directory", tempDir.toString());
+        System.setProperty("game.campPolicy", "fixed");
+        System.setProperty("game.player.joinIds", "1001,2002");
+        System.setProperty("game.player.redPlayerId", "2002");
+        System.setProperty("game.player.bluePlayerId", "1001");
+
+        Director director = Director.INSTANCE;
+        director.reset();
+        List<String> firstStart = new ArrayList<>();
+        List<String> secondStart = new ArrayList<>();
+
+        director.registerPlayer(registration(1001, "blue-slot"), firstStart::add);
+        director.registerPlayer(registration(2002, "red-slot"), secondStart::add);
+
+        JSONObject start = frame(firstStart.get(0)).getJSONObject("msg_data");
+        assertThat(playerIdForTeam(start, "RED")).isEqualTo(2002);
+        assertThat(playerIdForTeam(start, "BLUE")).isEqualTo(1001);
     }
 
     @Test
@@ -555,6 +638,16 @@ class DirectorLifecycleTest {
 
     private JSONObject frame(String message) {
         return JSON.parseObject(message.substring(5));
+    }
+
+    private int playerIdForTeam(JSONObject start, String teamId) {
+        return start.getJSONArray("players")
+                .stream()
+                .map(JSONObject.class::cast)
+                .filter(player -> teamId.equals(player.getString("teamId")))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("missing team: " + teamId))
+                .getIntValue("playerId");
     }
 
     private void directPlay(Director director) throws Exception {

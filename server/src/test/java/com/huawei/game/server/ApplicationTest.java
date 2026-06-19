@@ -145,6 +145,34 @@ class ApplicationTest {
     }
 
     @Test
+    void campPolicyOptionConfiguresCampAssignmentPolicy() throws Exception {
+        String previousPolicy = System.getProperty("game.campPolicy");
+        try {
+            Application.applyCampPolicyOverride(parseRuntimeArgs("--camp-policy", "swap-by-seed"));
+
+            assertThat(System.getProperty("game.campPolicy")).isEqualTo("swap-by-seed");
+        } finally {
+            restoreProperty("game.campPolicy", previousPolicy);
+        }
+    }
+
+    @Test
+    void explicitCampPlayerOptionsConfigureMirrorAuditAssignment() throws Exception {
+        String previousRed = System.getProperty("game.player.redPlayerId");
+        String previousBlue = System.getProperty("game.player.bluePlayerId");
+        try {
+            Application.applyCampPlayerOverride(parseRuntimeArgs("--red-player-id", "2002",
+                    "--blue-player-id", "1001"));
+
+            assertThat(System.getProperty("game.player.redPlayerId")).isEqualTo("2002");
+            assertThat(System.getProperty("game.player.bluePlayerId")).isEqualTo("1001");
+        } finally {
+            restoreProperty("game.player.redPlayerId", previousRed);
+            restoreProperty("game.player.bluePlayerId", previousBlue);
+        }
+    }
+
+    @Test
     void invalidRuntimeDebugOptionsAreRejected() throws Exception {
         assertThatThrownBy(() -> Application.applyStartupModeOverride(parseRuntimeArgs("--mode", "solo")))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -156,6 +184,12 @@ class ApplicationTest {
         assertThatThrownBy(() -> Application.applySeedOverride(parseRuntimeArgs("--seed", "abc")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("seed");
+        assertThatThrownBy(() -> Application.applyCampPolicyOverride(parseRuntimeArgs("--camp-policy", "red-first")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("camp-policy");
+        assertThatThrownBy(() -> Application.applyCampPlayerOverride(parseRuntimeArgs("--red-player-id", "2002")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("red-player-id");
     }
 
     private void assertMapOverride(String option, String mapPath) throws Exception {
@@ -185,6 +219,9 @@ class ApplicationTest {
         options.addOption(Option.builder().longOpt("mode").hasArg(true).build());
         options.addOption(Option.builder().longOpt("debug-visibility").hasArg(true).build());
         options.addOption(Option.builder().longOpt("seed").hasArg(true).build());
+        options.addOption(Option.builder().longOpt("camp-policy").hasArg(true).build());
+        options.addOption(Option.builder().longOpt("red-player-id").hasArg(true).build());
+        options.addOption(Option.builder().longOpt("blue-player-id").hasArg(true).build());
         return new DefaultParser().parse(options, args);
     }
 

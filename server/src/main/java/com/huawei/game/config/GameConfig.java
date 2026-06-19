@@ -38,6 +38,9 @@ public class GameConfig {
     /** Local single-client opponent mode: off, wait or baseline. */
     private String localOpponent = "off";
 
+    /** 阵营分配策略：fixed 或 swap-by-seed。 */
+    private String campPolicy = "swap-by-seed";
+
     /** 玩家配置。 */
     private PlayerConfig player = new PlayerConfig();
 

@@ -17,6 +17,7 @@ import org.apache.logging.log4j.core.config.Configurator;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.Locale;
 
 @Slf4j
 public class Application {
@@ -52,6 +53,8 @@ public class Application {
         applyStartupModeOverride(cmd);
         applyDebugVisibilityOverride(cmd);
         applySeedOverride(cmd);
+        applyCampPolicyOverride(cmd);
+        applyCampPlayerOverride(cmd);
         applyMatchIdOverride(cmd);
         applyLocalOpponentOverride(cmd);
 
@@ -127,6 +130,12 @@ public class Application {
                 .desc("Legacy client debug view alias: self, normal, summary, full").build());
         options.addOption(Option.builder().longOpt("seed").required(false).hasArg(true)
                 .desc("Fixed match random seed").build());
+        options.addOption(Option.builder().longOpt("camp-policy").required(false).hasArg(true)
+                .desc("Camp assignment policy: fixed, swap-by-seed").build());
+        options.addOption(Option.builder().longOpt("red-player-id").required(false).hasArg(true)
+                .desc("Explicit red player id for mirror fairness audit").build());
+        options.addOption(Option.builder().longOpt("blue-player-id").required(false).hasArg(true)
+                .desc("Explicit blue player id for mirror fairness audit").build());
         options.addOption(Option.builder().longOpt("match-id").required(false).hasArg(true)
                 .desc("Fixed match id for local client debugging").build());
         return options;
@@ -196,6 +205,56 @@ public class Application {
             log.info("game seed: {}", parsed);
         } catch (NumberFormatException ex) {
             throw new IllegalArgumentException("Invalid seed: " + seed + ". Seed must be a long integer.", ex);
+        }
+    }
+
+    /** Applies camp assignment policy for mirror fairness audits. */
+    static void applyCampPolicyOverride(CommandLine cmd) {
+        String campPolicy = cmd.getOptionValue("camp-policy");
+        if (campPolicy == null || campPolicy.trim().isEmpty()) {
+            return;
+        }
+        String normalizedCampPolicy = campPolicy.trim().toLowerCase(Locale.ROOT);
+        if (!"fixed".equals(normalizedCampPolicy) && !"swap-by-seed".equals(normalizedCampPolicy)) {
+            throw new IllegalArgumentException("Invalid camp-policy: " + campPolicy
+                    + ". Allowed values: fixed, swap-by-seed.");
+        }
+        System.setProperty("game.campPolicy", normalizedCampPolicy);
+        log.info("game campPolicy: {}", normalizedCampPolicy);
+    }
+
+    /** Applies explicit red/blue player ids for mirror fairness audits. */
+    static void applyCampPlayerOverride(CommandLine cmd) {
+        String redPlayerId = cmd.getOptionValue("red-player-id");
+        String bluePlayerId = cmd.getOptionValue("blue-player-id");
+        boolean hasRed = redPlayerId != null && !redPlayerId.trim().isEmpty();
+        boolean hasBlue = bluePlayerId != null && !bluePlayerId.trim().isEmpty();
+        if (!hasRed && !hasBlue) {
+            return;
+        }
+        if (!hasRed || !hasBlue) {
+            throw new IllegalArgumentException("red-player-id and blue-player-id must be configured together.");
+        }
+        int red = parsePositivePlayerId("red-player-id", redPlayerId);
+        int blue = parsePositivePlayerId("blue-player-id", bluePlayerId);
+        if (red == blue) {
+            throw new IllegalArgumentException("red-player-id and blue-player-id must be different.");
+        }
+        System.setProperty("game.player.redPlayerId", Integer.toString(red));
+        System.setProperty("game.player.bluePlayerId", Integer.toString(blue));
+        log.info("game explicit camps: redPlayerId={}, bluePlayerId={}", red, blue);
+    }
+
+    private static int parsePositivePlayerId(String optionName, String value) {
+        try {
+            int playerId = Integer.parseInt(value.trim());
+            if (playerId <= 0) {
+                throw new NumberFormatException("non-positive");
+            }
+            return playerId;
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException("Invalid " + optionName + ": " + value
+                    + ". Player id must be a positive integer.", ex);
         }
     }
 

@@ -2,12 +2,15 @@ game:
   matchId: ""
   rulesVersion: "4.1"
   seedHash: sha256_dev_seed
+  campPolicy: swap-by-seed
   debugWithViewRange: false
   debugWithoutPlayers: false
   player:
     number: 2
     heroNumber: 0
     joinIds:
+    redPlayerId: 0
+    bluePlayerId: 0
   runtimeSettings:
     maxGameRound: 600
     maxTime: 600

@@ -18,4 +18,10 @@ public class PlayerConfig {
 
     /** 指定接入玩家 ID 列表。 */
     private int[] joinIds;
+
+    /** 显式指定红方玩家 ID；为 0 时按阵营策略自动分配。 */
+    private int redPlayerId;
+
+    /** 显式指定蓝方玩家 ID；为 0 时按阵营策略自动分配。 */
+    private int bluePlayerId;
 }
