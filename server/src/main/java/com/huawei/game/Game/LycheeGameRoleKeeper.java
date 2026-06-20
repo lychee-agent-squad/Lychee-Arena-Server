@@ -181,15 +181,8 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
      * 使用对局 seed 决定首回合先手，再按回合轮换，避免长期固定低 playerId 或固定阵营先处理。</p>
      */
     private List<LycheeTeamState> mainActionResolveOrder(GameContext gameContext, int round) {
-        List<LycheeTeamState> states = getTeamStates(gameContext);
-        if (states.size() <= 1) {
-            return states;
-        }
-        long seed = gameContext.getBean(GameConfig.class).map(GameConfig::getSeed).orElse(0L);
-        if (Math.floorMod(seed + round, 2L) == 1L) {
-            Collections.reverse(states);
-        }
-        return states;
+        return resolveOrderPolicy(gameContext)
+                .teamsInResolveOrder(gameContext, ResolvePhase.MAIN_ACTION, round);
     }
 
     /**
@@ -1327,7 +1320,8 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
      */
     private void dispatchSquadActions(GameContext gameContext, Map<Integer, GameActions> actionMap, int round,
                                       LycheeRoundEvents roundEvents) {
-        for (GameActions actions : LycheeActionOrder.orderedActions(gameContext, actionMap, round, "SQUAD_ACTION")) {
+        for (GameActions actions : resolveOrderPolicy(gameContext)
+                .actionsInResolveOrder(gameContext, actionMap, ResolvePhase.SQUAD_ACTION, round)) {
             LycheeTeamState state = gameContext.getBean(LycheeTeamState.class, actions.getPlayerId()).orElse(null);
             if (state == null || state.isDelivered() || state.isRetired() || actions.getActions() == null) {
                 continue;
@@ -2037,11 +2031,12 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
 
     /** 获取所有玩家车队状态。 */
     public static List<LycheeTeamState> getTeamStates(GameContext gameContext) {
-        return gameContext.getBeansOfType(LycheeTeamState.class)
-                .values()
-                .stream()
-                .sorted(Comparator.comparingInt(LycheeTeamState::getPlayerId))
-                .collect(Collectors.toList());
+        return resolveOrderPolicy(gameContext).teamsInIdentityOrderForSnapshot(gameContext);
+    }
+
+    /** 获取当前对局的公平结算顺序策略；测试上下文未注册时使用默认策略。 */
+    static ResolveOrderPolicy resolveOrderPolicy(GameContext gameContext) {
+        return gameContext.getBean(ResolveOrderPolicy.class).orElseGet(FairResolveOrderPolicy::new);
     }
 
     /** 查找开始站点。 */

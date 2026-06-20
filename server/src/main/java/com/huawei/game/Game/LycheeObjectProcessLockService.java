@@ -47,7 +47,7 @@ class LycheeObjectProcessLockService {
      * 拦截同一 Tick 内双方同时启动的同对象读条。
      *
      * <p>可窗口化对象仍优先由窗口争夺处理；这里只兜底非窗口对象或未进入窗口的公共对象。
-     * 命中后双方都收到 OBJECT_BUSY，不按玩家处理顺序让任一方先占用对象。</p>
+     * 命中后使用对象级公平顺序选出读条方，其余玩家收到 OBJECT_BUSY，避免固定红蓝、连接顺序或低 playerId 获得长期先手。</p>
      */
     Set<Integer> rejectSameRoundObjectConflicts(GameContext gameContext, Map<Integer, GameActions> actionMap,
                                                 Set<Integer> ignoredPlayers, int round,
@@ -57,7 +57,8 @@ class LycheeObjectProcessLockService {
         }
         Set<Integer> skippedPlayers = ignoredPlayers == null ? Collections.emptySet() : ignoredPlayers;
         Map<String, List<ObjectClaim>> claimsByObject = new LinkedHashMap<>();
-        for (GameActions actions : LycheeActionOrder.orderedActions(gameContext, actionMap, round, "OBJECT_LOCK")) {
+        ResolveOrderPolicy policy = LycheeGameRoleKeeper.resolveOrderPolicy(gameContext);
+        for (GameActions actions : policy.actionsInResolveOrder(gameContext, actionMap, ResolvePhase.OBJECT_LOCK, round)) {
             if (actions == null || skippedPlayers.contains(actions.getPlayerId())) {
                 continue;
             }
@@ -78,9 +79,15 @@ class LycheeObjectProcessLockService {
             if (claims.size() < 2) {
                 continue;
             }
-            LycheeObjectProcessLock conflictLock = roundConflictLock(claims.get(0).lock);
+            ObjectClaim owner = winnerClaim(gameContext, claims, round);
+            if (owner == null) {
+                continue;
+            }
             for (ObjectClaim claim : claims) {
-                keeper.addActionRejectedEvent(roundEvents, round, claim.state, "OBJECT_BUSY", conflictLock);
+                if (claim.state.getPlayerId() == owner.state.getPlayerId()) {
+                    continue;
+                }
+                keeper.addActionRejectedEvent(roundEvents, round, claim.state, "OBJECT_BUSY", owner.lock);
                 rejectedPlayers.add(claim.state.getPlayerId());
             }
         }
@@ -287,18 +294,6 @@ class LycheeObjectProcessLockService {
         return Optional.of(lock);
     }
 
-    /** 用 ownerPlayerId=0 表示本回合同步冲突，不偏向任意玩家。 */
-    private LycheeObjectProcessLock roundConflictLock(LycheeObjectProcessLock source) {
-        LycheeObjectProcessLock lock = new LycheeObjectProcessLock();
-        lock.setObjectKey(source.getObjectKey());
-        lock.setOwnerPlayerId(0);
-        lock.setOwnerProcessType("ROUND_CONFLICT");
-        lock.setTargetNodeId(source.getTargetNodeId());
-        lock.setResourceType(source.getResourceType());
-        lock.setTaskId(source.getTaskId());
-        return lock;
-    }
-
     /**
      * 如果对象已被对手占用，则写入可解释拒绝事件，且不按非法动作处理。
      */
@@ -373,6 +368,28 @@ class LycheeObjectProcessLockService {
         lock.setResourceType(state.getProcessResourceType());
         lock.setTaskId(state.getProcessTaskId());
         return Optional.of(lock);
+    }
+
+    /** 按对象级公平顺序选出本 Tick 允许启动读条的一方。 */
+    private ObjectClaim winnerClaim(GameContext gameContext, List<ObjectClaim> claims, int round) {
+        if (claims == null || claims.isEmpty()) {
+            return null;
+        }
+        List<Integer> playerIds = new ArrayList<>();
+        for (ObjectClaim claim : claims) {
+            playerIds.add(claim.state.getPlayerId());
+        }
+        String objectKey = claims.get(0).lock.getObjectKey();
+        List<Integer> orderedPlayerIds = LycheeGameRoleKeeper.resolveOrderPolicy(gameContext)
+                .playerIdsInResolveOrder(gameContext, playerIds, ResolvePhase.OBJECT_LOCK, round, objectKey);
+        for (Integer playerId : orderedPlayerIds) {
+            for (ObjectClaim claim : claims) {
+                if (Objects.equals(playerId, claim.state.getPlayerId())) {
+                    return claim;
+                }
+            }
+        }
+        return claims.get(0);
     }
 
     /** 本回合同对象读条候选。 */

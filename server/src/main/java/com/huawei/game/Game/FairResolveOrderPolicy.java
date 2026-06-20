@@ -79,9 +79,12 @@ public class FairResolveOrderPolicy implements ResolveOrderPolicy {
     @Override
     public List<GameActions> actionsInResolveOrder(GameContext gameContext, Map<Integer, GameActions> actionsByPlayerId,
                                                    ResolvePhase phase, int round, String objectKey) {
-        return teamsInResolveOrder(gameContext, phase, round, objectKey)
+        if (actionsByPlayerId == null || actionsByPlayerId.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return playerIdsInResolveOrder(gameContext, actionsByPlayerId.keySet(), phase, round, objectKey)
                 .stream()
-                .map(state -> actionsByPlayerId.get(state.getPlayerId()))
+                .map(actionsByPlayerId::get)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toList());
     }

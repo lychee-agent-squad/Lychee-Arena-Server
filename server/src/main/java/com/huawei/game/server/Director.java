@@ -141,6 +141,7 @@ public class Director {
         resolveMatchSeed(gameConfig);
         requireTwoPlayers(gameConfig);
         gameContext.putBean(gameConfig);
+        gameContext.putBean("resolveOrderPolicy", resolveOrderPolicy);
         gameContext.putBean(new GameBattlefield());
         gameContext.putBean(new GameRoundManager());
         detectedPresetPlayersCamp(gameConfig.getPlayer());

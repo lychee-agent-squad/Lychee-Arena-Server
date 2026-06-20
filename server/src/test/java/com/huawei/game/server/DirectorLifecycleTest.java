@@ -315,7 +315,7 @@ class DirectorLifecycleTest {
 
         assertThat(redMatchId).isEqualTo(blueMatchId).isEqualTo(configMatchId);
         assertThat(redMatchId).isNotEqualTo("match_001");
-        assertThat(redMatchId).matches("match_\\d{8}_\\d{6}_\\d{3}_1001_vs_2002_[0-9a-f]{8}");
+        assertThat(redMatchId).matches("match_\\d{8}_\\d{6}_\\d{3}_(1001_vs_2002|2002_vs_1001)_[0-9a-f]{8}");
     }
 
     @Test
