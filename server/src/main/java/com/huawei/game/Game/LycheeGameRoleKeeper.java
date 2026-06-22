@@ -178,7 +178,8 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
      * 生成主动作结算顺序。
      *
      * <p>公共窗口和窗口卡仍按各自规则独立结算；这里仅处理普通主动作的先后。
-     * 使用对局 seed 决定首回合先手，再按回合轮换，避免长期固定低 playerId 或固定阵营先处理。</p>
+     * 使用对局 seed、回合、阶段和玩家身份盐生成稳定哈希顺序，避免长期固定低 playerId、
+     * 高 playerId 或固定阵营先处理。</p>
      */
     private List<LycheeTeamState> mainActionResolveOrder(GameContext gameContext, int round) {
         return resolveOrderPolicy(gameContext)
@@ -1412,15 +1413,80 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
      * 按全局解析顺序统一处理侦察、清障、守卫变更。
      */
     private void resolveSquadOrders(GameContext gameContext, int round, LycheeRoundEvents roundEvents) {
+        List<LycheeSquadOrder> dueOrders = dueSquadOrdersInResolveOrder(gameContext, round);
+        Map<String, List<Integer>> conflictPlayersByKey = squadConflictPlayersByKey(gameContext, dueOrders);
+        for (LycheeSquadOrder order : dueOrders) {
+            boolean applied = resolveSquadOrder(gameContext, order, round, roundEvents);
+            recordSquadFairConflictIfNeeded(gameContext, order, round, applied, conflictPlayersByKey);
+        }
+        matchState(gameContext).getSquadOrders().removeAll(dueOrders);
+    }
+
+    /** 按效果类型、目标对象和公平账本顺序排列本回合到期小分队指令。 */
+    private List<LycheeSquadOrder> dueSquadOrdersInResolveOrder(GameContext gameContext, int round) {
         List<LycheeSquadOrder> dueOrders = matchState(gameContext).getSquadOrders()
                 .stream()
                 .filter(order -> order.getCompleteRound() <= round)
-                .sorted(Comparator.comparingInt(order -> squadResolveOrder(gameContext, order.getActionType())))
                 .collect(Collectors.toList());
-        for (LycheeSquadOrder order : dueOrders) {
-            resolveSquadOrder(gameContext, order, round, roundEvents);
+        Map<String, Map<Integer, Integer>> ranksByObjectKey = squadFairRanksByObjectKey(gameContext, dueOrders, round);
+        dueOrders.sort(Comparator
+                .comparingInt((LycheeSquadOrder order) -> squadResolveOrder(gameContext, order.getActionType()))
+                .thenComparing(order -> Objects.toString(squadFairObjectKey(gameContext, order), ""))
+                .thenComparingInt(order -> squadFairRank(gameContext, order, ranksByObjectKey))
+                .thenComparingInt(LycheeSquadOrder::getCompleteRound)
+                .thenComparing(order -> Objects.toString(order.getOrderId(), "")));
+        return dueOrders;
+    }
+
+    /** 为同目标、同效果的小分队独占效果生成本轮公平排序名次。 */
+    private Map<String, Map<Integer, Integer>> squadFairRanksByObjectKey(GameContext gameContext,
+                                                                         List<LycheeSquadOrder> dueOrders,
+                                                                         int round) {
+        Map<String, List<Integer>> conflictPlayersByKey = squadConflictPlayersByKey(gameContext, dueOrders);
+        Map<String, Map<Integer, Integer>> ranksByObjectKey = new LinkedHashMap<>();
+        ResolveOrderPolicy policy = resolveOrderPolicy(gameContext);
+        for (Map.Entry<String, List<Integer>> entry : conflictPlayersByKey.entrySet()) {
+            List<Integer> orderedPlayerIds = policy.playerIdsInFairConflictOrder(
+                    gameContext, entry.getValue(), ResolvePhase.SQUAD_ACTION, round, entry.getKey());
+            Map<Integer, Integer> ranks = new LinkedHashMap<>();
+            for (int index = 0; index < orderedPlayerIds.size(); index++) {
+                ranks.put(orderedPlayerIds.get(index), index);
+            }
+            ranksByObjectKey.put(entry.getKey(), ranks);
         }
-        matchState(gameContext).getSquadOrders().removeAll(dueOrders);
+        return ranksByObjectKey;
+    }
+
+    /** 统计本轮同一小分队对象上发生争用的玩家集合。 */
+    private Map<String, List<Integer>> squadConflictPlayersByKey(GameContext gameContext,
+                                                                 List<LycheeSquadOrder> dueOrders) {
+        Map<String, List<Integer>> playersByObjectKey = new LinkedHashMap<>();
+        for (LycheeSquadOrder order : dueOrders) {
+            String objectKey = squadFairObjectKey(gameContext, order);
+            if (objectKey == null) {
+                continue;
+            }
+            List<Integer> playerIds = playersByObjectKey.computeIfAbsent(objectKey, ignored -> new ArrayList<>());
+            if (!playerIds.contains(order.getPlayerId())) {
+                playerIds.add(order.getPlayerId());
+            }
+        }
+        playersByObjectKey.entrySet().removeIf(entry -> entry.getValue().size() <= 1);
+        return playersByObjectKey;
+    }
+
+    /** 查询小分队指令在同对象争用中的公平名次；非争用对象保持靠后稳定顺序。 */
+    private int squadFairRank(GameContext gameContext, LycheeSquadOrder order,
+                              Map<String, Map<Integer, Integer>> ranksByObjectKey) {
+        String objectKey = squadFairObjectKey(gameContext, order);
+        if (objectKey == null) {
+            return Integer.MAX_VALUE;
+        }
+        Map<Integer, Integer> ranks = ranksByObjectKey.get(objectKey);
+        if (ranks == null) {
+            return Integer.MAX_VALUE;
+        }
+        return ranks.getOrDefault(order.getPlayerId(), Integer.MAX_VALUE);
     }
 
     /** 处理小分队结算顺序逻辑。 */
@@ -1431,8 +1497,8 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
     }
 
     /** 结算小分队顺序。 */
-    private void resolveSquadOrder(GameContext gameContext, LycheeSquadOrder order, int round,
-                                   LycheeRoundEvents roundEvents) {
+    private boolean resolveSquadOrder(GameContext gameContext, LycheeSquadOrder order, int round,
+                                      LycheeRoundEvents roundEvents) {
         LycheeTeamState state = gameContext.getBean(LycheeTeamState.class, order.getPlayerId()).orElse(null);
         if (state != null) {
             state.setSquadInFlight(Math.max(0, state.getSquadInFlight() - order.getManpowerCost()));
@@ -1445,13 +1511,12 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                     .put("orderId", order.getOrderId())
                     .put("action", order.getActionType())
                     .put("targetNodeId", order.getTargetNodeId());
-            return;
+            return false;
         }
         String effectType = squadEffectType(order.getActionType(), tactic);
         if ("GUARD_DEFENSE_DELTA".equals(effectType)) {
-            resolveSquadGuardDelta(gameContext, order, target, tactic, round, roundEvents,
+            return resolveSquadGuardDelta(gameContext, order, target, tactic, round, roundEvents,
                     tactic.getDefenseDelta() >= 0);
-            return;
         }
         if ("CLEAR_OBSTACLE".equals(effectType)) {
             if (target.isHasObstacle()) {
@@ -1463,13 +1528,14 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                         .put("orderId", order.getOrderId())
                         .put("playerId", order.getPlayerId())
                         .put("targetNodeId", order.getTargetNodeId());
+                return true;
             } else {
                 addEvent(roundEvents, round, "SQUAD_FAILED")
                         .put("orderId", order.getOrderId())
                         .put("action", order.getActionType())
                         .put("targetNodeId", order.getTargetNodeId());
             }
-            return;
+            return false;
         }
         if ("SCOUT".equals(effectType)) {
             if (state != null) {
@@ -1483,6 +1549,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                     .put("resourceStock", target.getResourceStock())
                     .put("guard", target.getGuard());
         }
+        return false;
     }
 
     /** 处理小分队效果类型逻辑。 */
@@ -1503,9 +1570,9 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
     }
 
     /** 结算小分队设卡变化值。 */
-    private void resolveSquadGuardDelta(GameContext gameContext, LycheeSquadOrder order, LycheeNodeState target,
-                                        LycheeRuleSet.SquadTacticRule tactic, int round,
-                                        LycheeRoundEvents roundEvents, boolean ownGuardRequired) {
+    private boolean resolveSquadGuardDelta(GameContext gameContext, LycheeSquadOrder order, LycheeNodeState target,
+                                           LycheeRuleSet.SquadTacticRule tactic, int round,
+                                           LycheeRoundEvents roundEvents, boolean ownGuardRequired) {
         LycheeGuardState guard = target.getGuard();
         boolean validGuard = guard != null && guard.isActive()
                 && (ownGuardRequired == Objects.equals(guard.getOwnerTeamId(), order.getTeamId()));
@@ -1514,7 +1581,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                     .put("orderId", order.getOrderId())
                     .put("action", order.getActionType())
                     .put("targetNodeId", order.getTargetNodeId());
-            return;
+            return false;
         }
         int before = guard.getDefense();
         int after = before + tactic.getDefenseDelta();
@@ -1528,6 +1595,39 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 .put("targetNodeId", order.getTargetNodeId())
                 .put("before", before)
                 .put("after", guard.getDefense());
+        return true;
+    }
+
+    /** 对同目标小分队独占效果记录真实胜者，用于后续同对象争用拉平节奏。 */
+    private void recordSquadFairConflictIfNeeded(GameContext gameContext, LycheeSquadOrder order, int round,
+                                                 boolean applied, Map<String, List<Integer>> conflictPlayersByKey) {
+        if (!applied || conflictPlayersByKey == null || conflictPlayersByKey.isEmpty()) {
+            return;
+        }
+        String objectKey = squadFairObjectKey(gameContext, order);
+        List<Integer> playerIds = conflictPlayersByKey.get(objectKey);
+        if (playerIds == null || playerIds.size() <= 1) {
+            return;
+        }
+        resolveOrderPolicy(gameContext).recordFairConflictWinner(
+                gameContext, playerIds, ResolvePhase.SQUAD_ACTION, round, objectKey, order.getPlayerId());
+    }
+
+    /** 生成小分队独占效果的公平对象 key；侦察等非独占动作不进入账本。 */
+    private String squadFairObjectKey(GameContext gameContext, LycheeSquadOrder order) {
+        if (order == null || order.getTargetNodeId() == null || order.getTargetNodeId().trim().isEmpty()) {
+            return null;
+        }
+        LycheeRuleSet.SquadTacticRule tactic = ruleSet(gameContext).getSquad().getTactics()
+                .get(order.getActionType());
+        String effectType = squadEffectType(order.getActionType(), tactic);
+        if ("CLEAR_OBSTACLE".equals(effectType)) {
+            return "SQUAD:CLEAR_OBSTACLE:" + order.getTargetNodeId();
+        }
+        if ("GUARD_DEFENSE_DELTA".equals(effectType)) {
+            return "SQUAD:GUARD_DEFENSE_DELTA:" + order.getTargetNodeId();
+        }
+        return null;
     }
 
     /** 处理处理回合数逻辑。 */

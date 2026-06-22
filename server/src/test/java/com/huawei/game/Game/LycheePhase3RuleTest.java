@@ -25,11 +25,12 @@ class LycheePhase3RuleTest {
     private final LycheeGameRoleKeeper keeper = new LycheeGameRoleKeeper();
 
     @Test
-    void mainActionResolveOrderAlternatesByRoundToAvoidFixedPlayerIdFirstMover() {
+    void mainActionResolveOrderUsesPolicyInsteadOfFixedPlayerIdFirstMover() {
         GameConfig config = defaultConfig();
         config.setSeed(0L);
         GameContext context = createContext(config, phase3Map());
         keeper.init(context);
+        ResolveOrderPolicy policy = LycheeGameRoleKeeper.resolveOrderPolicy(context);
 
         appendWait(context, 1, 1001);
         appendWait(context, 1, 2002);
@@ -50,12 +51,16 @@ class LycheePhase3RuleTest {
                 .map(event -> ((Number) event.getPayload().get("playerId")).intValue())
                 .collect(Collectors.toList());
 
-        assertThat(roundOneOrder).containsExactly(2002, 1001);
-        assertThat(roundTwoOrder).containsExactly(1001, 2002);
+        assertThat(roundOneOrder).containsExactlyElementsOf(
+                policy.playerIdsInResolveOrder(context, Arrays.asList(1001, 2002),
+                        ResolvePhase.MAIN_ACTION, 1));
+        assertThat(roundTwoOrder).containsExactlyElementsOf(
+                policy.playerIdsInResolveOrder(context, Arrays.asList(1001, 2002),
+                        ResolvePhase.MAIN_ACTION, 2));
     }
 
     @Test
-    void neutralSameRoundScanOrderAlternatesByRoundToAvoidFixedPlayerIdBias() {
+    void neutralSameRoundScanOrderIgnoresInputOrderAndPlayerIdMagnitude() {
         GameConfig config = defaultConfig();
         config.setSeed(0L);
         GameContext context = createContext(config, phase3Map());
@@ -64,13 +69,13 @@ class LycheePhase3RuleTest {
         actionMap.put(2002, orderedWaitAction(2002, 1));
 
         ResolveOrderPolicy policy = LycheeGameRoleKeeper.resolveOrderPolicy(context);
-        List<Integer> roundOneOrder = policy.playerIdsInResolveOrder(
+        List<Integer> inputOrder = policy.playerIdsInResolveOrder(
                 context, actionMap.keySet(), ResolvePhase.OBJECT_LOCK, 1, "OBJECT_LOCK");
-        List<Integer> roundTwoOrder = policy.playerIdsInResolveOrder(
-                context, actionMap.keySet(), ResolvePhase.OBJECT_LOCK, 2, "OBJECT_LOCK");
+        List<Integer> reversedInputOrder = policy.playerIdsInResolveOrder(
+                context, Arrays.asList(2002, 1001), ResolvePhase.OBJECT_LOCK, 1, "OBJECT_LOCK");
 
-        assertThat(roundOneOrder).containsExactly(2002, 1001);
-        assertThat(roundTwoOrder).containsExactly(1001, 2002);
+        assertThat(inputOrder).containsExactlyInAnyOrder(1001, 2002);
+        assertThat(inputOrder).containsExactlyElementsOf(reversedInputOrder);
     }
 
     @Test

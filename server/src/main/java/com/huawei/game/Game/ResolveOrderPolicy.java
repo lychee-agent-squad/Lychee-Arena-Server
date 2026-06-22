@@ -30,6 +30,14 @@ public interface ResolveOrderPolicy {
     List<Integer> playerIdsInResolveOrder(GameContext gameContext, Collection<Integer> playerIds,
                                           ResolvePhase phase, int round, String objectKey);
 
+    /** 按同对象冲突账本输出公平玩家顺序，仅用于真实争用对象的先手裁决。 */
+    List<Integer> playerIdsInFairConflictOrder(GameContext gameContext, Collection<Integer> playerIds,
+                                               ResolvePhase phase, int round, String objectKey);
+
+    /** 记录同对象真实冲突胜者，用于后续重复争用时抵消固定节奏偏置。 */
+    void recordFairConflictWinner(GameContext gameContext, Collection<Integer> playerIds,
+                                  ResolvePhase phase, int round, String objectKey, int winnerPlayerId);
+
     /** 按玩家 ID 输出稳定动作快照顺序，仅用于展示、日志、回放和 diff。 */
     List<GameActions> actionsInIdentityOrderForSnapshot(Map<Integer, GameActions> actionsByPlayerId);
 

@@ -383,16 +383,22 @@ class LycheeObjectProcessLockService {
             playerIds.add(claim.state.getPlayerId());
         }
         String objectKey = claims.get(0).lock.getObjectKey();
-        List<Integer> orderedPlayerIds = LycheeGameRoleKeeper.resolveOrderPolicy(gameContext)
-                .playerIdsInResolveOrder(gameContext, playerIds, ResolvePhase.OBJECT_LOCK, round, objectKey);
+        ResolveOrderPolicy policy = LycheeGameRoleKeeper.resolveOrderPolicy(gameContext);
+        List<Integer> orderedPlayerIds = policy.playerIdsInFairConflictOrder(
+                gameContext, playerIds, ResolvePhase.OBJECT_LOCK, round, objectKey);
         for (Integer playerId : orderedPlayerIds) {
             for (ObjectClaim claim : claims) {
                 if (Objects.equals(playerId, claim.state.getPlayerId())) {
+                    policy.recordFairConflictWinner(gameContext, playerIds,
+                            ResolvePhase.OBJECT_LOCK, round, objectKey, claim.state.getPlayerId());
                     return claim;
                 }
             }
         }
-        return claims.get(0);
+        ObjectClaim fallback = claims.get(0);
+        policy.recordFairConflictWinner(gameContext, playerIds,
+                ResolvePhase.OBJECT_LOCK, round, objectKey, fallback.state.getPlayerId());
+        return fallback;
     }
 
     /** 本回合同对象读条候选。 */

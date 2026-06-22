@@ -375,7 +375,7 @@ TASK 窗口胜方会启动任务处理；若窗口结束时任务已经超过原
 
 `BOAT_RIGHT` 通过 `resourceEffects.BOAT_RIGHT.effectType=DOCK_MARKER` 作为水路换运任务资源标记，不提供窗口点数加成，也不作为主动 `USE_RESOURCE` 生效。
 
-同对象读条锁：若一方已经在对某个任务或资源读条，另一方后续再提交同一对象动作，服务端返回 `ACTION_REJECTED/OBJECT_BUSY`，不启动新读条，也不计入 `INVALID_ACTION`。同 Tick 双方同时抢同一对象时，可窗口化对象仍优先进入窗口争夺；不可窗口化或未进入窗口的公共对象会同时拒绝双方，避免按 playerId 或阵营处理顺序让一方先占用对象。
+同对象读条锁：若一方已经在对某个任务或资源读条，另一方后续再提交同一对象动作，服务端返回 `ACTION_REJECTED/OBJECT_BUSY`，不启动新读条，也不计入 `INVALID_ACTION`。同 Tick 双方同时抢同一对象时，可窗口化对象仍优先进入窗口争夺；不可窗口化或未进入窗口的公共对象由三层公平账本选出一方启动读条，另一方返回 `OBJECT_BUSY`，避免按 playerId、阵营或连接顺序长期偏向一方。
 
 任务刷新规则：
 
@@ -694,16 +694,26 @@ team_id,online,round,good_fruit_number,freshness,total_score,score_delivery,scor
 
 回放中曾出现双方先后对同一任务或资源进入读条的情况。先完成的一方会完成任务或扣减资源库存，后完成的一方随后被服务端判为 `TASK_NOT_FOUND` 或 `RESOURCE_NOT_ENOUGH`。这会让客户端看起来像提交了非法动作，但实际原因是同一公共对象缺少读条占用保护。
 
+同策略镜像对战中还曾出现只改变 `playerId` 后高编号玩家稳定获得节奏先手的问题。根因是旧结算顺序以 `playerId` 升序为基准，再按回合奇偶整体翻转；在固定节奏、重复同帧争用的对局里，关键争用会持续落到同一侧。
+
 ### 16.2 服务端策略
 
 - 每个 Tick 在窗口争夺创建完成后、普通主动作执行前，服务端刷新一次公共对象读条锁快照。
+- 普通排序使用 `seed + round + phase + objectKey + 玩家身份盐` 生成稳定哈希裁决分；`playerId` 只作为身份盐输入，不按编号大小排序。
+- 对真实独占冲突，服务端使用三层公平账本：全局玩家对、同阶段玩家对、同对象玩家对。排序时先比较全局历史胜出次数，再比较同阶段胜出次数，再比较同对象胜出次数；仍相同时再使用稳定哈希裁决分。账本 key 不包含阵营、连接顺序或玩家编号大小。
 - 当前锁定对象包括：
   - `TASK:{taskId}`：某个皇榜任务。
   - `RESOURCE:{targetNodeId}:{resourceType}`：某个站点上的某类资源库存。
+  - `PROCESS:{targetNodeId}:{processType}`：公共处理点，例如登船、换运、交接。
+  - `GATE:{targetNodeId}`：宫门验核对象。
+  - `GUARD:{targetNodeId}`：设卡、攻坚公共对象。
+  - `OBSTACLE:{targetNodeId}`：障碍清理对象。
+  - `PASS:{targetNodeId}`：强制通行对象。
 - 如果对象已被对手读条占用，后续抢同一对象的一方收到 `ACTION_REJECTED/OBJECT_BUSY`。
 - `OBJECT_BUSY` 不计入非法动作，不增加 `illegalActionCount`，不扣 `penaltyScore`，也不消耗任务启动成本。
 - 同 Tick 双方同时抢同一任务或资源时，可窗口化对象仍由窗口争夺优先处理，不会被读条锁提前拦截。
-- 同 Tick 双方同时抢同一不可窗口化任务或资源时，服务端返回双方 `ACTION_REJECTED/OBJECT_BUSY`，事件中 `ownerPlayerId=0`、`ownerProcessType=ROUND_CONFLICT`，表示本回合同步冲突，不偏向任意玩家。
+- 同 Tick 双方同时抢同一不可窗口化对象，或该对象未被窗口争夺接管时，服务端按三层公平账本选出一方启动读条；另一方收到 `ACTION_REJECTED/OBJECT_BUSY`。即使后续换成别的任务、设卡或处理点，历史先手较少的一方也会优先获得节奏补偿，避免镜像策略胜负长期跟随 `playerId`。
+- 小分队同一到期帧争抢同一独占效果时也使用同一账本：`SQUAD:CLEAR_OBSTACLE:{nodeId}` 用于清障，`SQUAD:GUARD_DEFENSE_DELTA:{nodeId}` 用于增援 / 削弱。侦察是非独占信息动作，不写入账本。
 - 任务窗口胜方保护期仍优先返回 `TASK_PROTECTED`，避免把已明确归属胜方的保护读条误解释为普通忙碌。
 
 ### 16.3 事件字段说明
@@ -717,8 +727,8 @@ team_id,online,round,good_fruit_number,freshness,total_score,score_delivery,scor
 | `playerId` | 被拒绝动作的玩家 ID。 |
 | `errorCode` | 拒绝原因；同对象读条占用时为 `OBJECT_BUSY`。 |
 | `objectKey` | 被占用的公共对象标识，例如 `TASK:T_001` 或 `RESOURCE:S07:FAST_HORSE`。 |
-| `ownerPlayerId` | 当前正在占用该对象读条的玩家 ID；为 `0` 时表示本回合同步冲突。 |
-| `ownerProcessType` | 占用方当前读条类型，例如 `CLAIM_TASK` 或 `CLAIM_RESOURCE`；为 `ROUND_CONFLICT` 时表示双方同 Tick 抢同一非窗口公共对象。 |
+| `ownerPlayerId` | 当前正在占用该对象读条，或本帧被对象级公平账本选为处理方的玩家 ID。 |
+| `ownerProcessType` | 占用方当前读条类型，例如 `CLAIM_TASK`、`CLAIM_RESOURCE`、`SET_GUARD`、`CLEAR_OBSTACLE` 或 `VERIFY_GATE`。 |
 | `targetNodeId` | 该对象所在站点 ID。 |
 | `resourceType` | 资源类型；非资源对象为空。 |
 | `taskId` | 皇榜任务 ID；非任务对象为空。 |

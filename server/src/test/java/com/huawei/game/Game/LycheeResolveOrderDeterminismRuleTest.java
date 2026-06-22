@@ -23,11 +23,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class LycheeResolveOrderDeterminismRuleTest extends LycheeGameplayRuleTestSupport {
     @Test
-    void mainActionResolveOrderAlternatesByRoundToAvoidFixedPlayerIdFirstMover() {
+    void mainActionResolveOrderUsesPolicyInsteadOfFixedPlayerIdFirstMover() {
         GameConfig config = defaultConfig();
         config.setSeed(0L);
         GameContext context = createContext(config, phase3Map());
         keeper.init(context);
+        ResolveOrderPolicy policy = LycheeGameRoleKeeper.resolveOrderPolicy(context);
 
         appendWait(context, 1, 1001);
         appendWait(context, 1, 2002);
@@ -48,8 +49,12 @@ class LycheeResolveOrderDeterminismRuleTest extends LycheeGameplayRuleTestSuppor
                 .map(event -> ((Number) event.getPayload().get("playerId")).intValue())
                 .collect(Collectors.toList());
 
-        assertThat(roundOneOrder).containsExactly(2002, 1001);
-        assertThat(roundTwoOrder).containsExactly(1001, 2002);
+        assertThat(roundOneOrder).containsExactlyElementsOf(
+                policy.playerIdsInResolveOrder(context, Arrays.asList(1001, 2002),
+                        ResolvePhase.MAIN_ACTION, 1));
+        assertThat(roundTwoOrder).containsExactlyElementsOf(
+                policy.playerIdsInResolveOrder(context, Arrays.asList(1001, 2002),
+                        ResolvePhase.MAIN_ACTION, 2));
     }
     @Test
     void sameSeedAndActionsProduceSameRuleSnapshot() {

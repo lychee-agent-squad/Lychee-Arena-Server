@@ -32,6 +32,9 @@ public class LycheeMatchState {
     /** 本回合公共对象读条锁快照，key 为任务或资源对象标识。 */
     private Map<String, LycheeObjectProcessLock> objectProcessLocks = new LinkedHashMap<>();
 
+    /** 独占冲突公平账本，包含全局玩家对、阶段玩家对和对象玩家对三层 key。 */
+    private Map<String, LycheeFairResolveRecord> fairResolveRecords = new LinkedHashMap<>();
+
     /** 小分队指令列表。 */
     private List<LycheeSquadOrder> squadOrders = new ArrayList<>();
 
