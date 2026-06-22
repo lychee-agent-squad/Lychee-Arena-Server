@@ -27,6 +27,7 @@ public class Application {
     /** 服务端启动入口。 */
     public static void main(String[] args) throws ParseException, IOException {
         Path logFilePath = LogFileConfigurer.configureProjectRootLogFile();
+        log.info("服务端启动日志文件已启用，logFilePath={}", logFilePath);
         Options options = buildOptions();
 
         CommandLineParser parser = new DefaultParser();

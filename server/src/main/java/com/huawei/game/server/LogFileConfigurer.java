@@ -3,6 +3,7 @@ package com.huawei.game.server;
 import com.huawei.game.config.OutputDirectoryResolver;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.Appender;
 import org.apache.logging.log4j.core.LoggerContext;
 import org.apache.logging.log4j.core.appender.FileAppender;
 import org.apache.logging.log4j.core.config.Configuration;
@@ -76,10 +77,12 @@ public final class LogFileConfigurer {
     }
 
     private static void removeProjectRootLogFileAppender(Configuration configuration, LoggerConfig rootLogger) {
-        if (configuration.getAppender(APPENDER_NAME) == null) {
+        Appender appender = configuration.getAppender(APPENDER_NAME);
+        if (appender == null) {
             return;
         }
         rootLogger.removeAppender(APPENDER_NAME);
-        configuration.getAppender(APPENDER_NAME).stop();
+        configuration.getAppenders().remove(APPENDER_NAME);
+        appender.stop();
     }
 }

@@ -28,4 +28,26 @@ class LogFileConfigurerTest {
             LogFileConfigurer.removeProjectRootLogFileAppender();
         }
     }
+
+    @Test
+    void writesApplicationStartupLogsBeforeWaitingForPlayers(@TempDir Path projectRoot) throws Exception {
+        Path logFile = LogFileConfigurer.configureProjectRootLogFile(projectRoot);
+
+        try {
+            Logger applicationLogger = LogManager.getLogger(Application.class);
+            Logger directorLogger = LogManager.getLogger(Director.class);
+            applicationLogger.info("game joinIds: 1001,2002");
+            applicationLogger.info("game playerNum: 2");
+            directorLogger.info("等待玩家接入，playerNumber=2");
+
+            String logText = new String(Files.readAllBytes(logFile), StandardCharsets.UTF_8);
+            assertThat(logText).contains("game joinIds: 1001,2002")
+                    .contains("game playerNum: 2")
+                    .contains("等待玩家接入，playerNumber=2");
+            assertThat(logText.indexOf("game joinIds: 1001,2002"))
+                    .isLessThan(logText.indexOf("等待玩家接入，playerNumber=2"));
+        } finally {
+            LogFileConfigurer.removeProjectRootLogFileAppender();
+        }
+    }
 }
