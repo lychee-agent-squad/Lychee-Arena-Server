@@ -439,6 +439,44 @@ class LycheeGameRoleKeeperTest {
     }
 
     @Test
+    void freshnessReachingZeroScrapsRemainingGoodFruit() {
+        GameContext context = createContext(defaultConfig(), simpleMap(1));
+        LycheeRuleSet ruleSet = new LycheeRuleSet();
+        ruleSet.getRouteFreshnessLoss().put("WAITING", 0.2D);
+        context.putBean(ruleSet);
+        keeper.init(context);
+
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.setFreshness(0.1D);
+        red.setGoodFruit(12);
+        red.setBadFruit(3);
+        red.setFrozenGoodFruit(2);
+        red.setCurrentProcessType("SET_GUARD");
+        red.setProcessTargetNodeId("S01");
+        red.setProcessRemainingRound(3);
+
+        appendWait(context, 1, 1001);
+        appendWait(context, 1, 2002);
+        keeper.beforeAction(context);
+        keeper.action(context);
+
+        assertThat(red.getFreshness()).isZero();
+        assertThat(red.getGoodFruit()).isZero();
+        assertThat(red.getFrozenGoodFruit()).isZero();
+        assertThat(red.getBadFruit()).isEqualTo(12);
+        assertThat(red.getState()).isEqualTo("COST_BANKRUPT");
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("GOOD_FRUIT_SCRAP");
+                    assertThat(event.getPayload())
+                            .containsEntry("playerId", 1001)
+                            .containsEntry("scrappedGoodFruit", 3)
+                            .containsEntry("scrappedFrozenGoodFruit", 2);
+                })
+                .anySatisfy(event -> assertThat(event.getType()).isEqualTo("COST_BANKRUPT"));
+    }
+
+    @Test
     void deliverAtTerminalCalculatesBaseScore() {
         GameContext context = createContext(defaultConfig(), simpleMap(1));
         LycheeRuleSet ruleSet = new LycheeRuleSet();

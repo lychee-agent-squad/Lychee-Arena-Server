@@ -190,6 +190,30 @@ class LycheeWeatherFreshnessService {
             log.info("鲜度衰减导致果实变坏，playerId={}, threshold={}, good={}, bad={}",
                     state.getPlayerId(), threshold, state.getGoodFruit(), state.getBadFruit());
         }
+        scrapRemainingGoodFruitIfFreshnessZero(state, round, roundEvents);
+    }
+
+    /**
+     * 鲜度归零表示荔枝已经完全腐坏，剩余好果直接报废，不再转为坏果。
+     */
+    private void scrapRemainingGoodFruitIfFreshnessZero(LycheeTeamState state, int round,
+                                                        LycheeRoundEvents roundEvents) {
+        if (state.getFreshness() > 0.0D || state.getGoodFruit() <= 0) {
+            return;
+        }
+        int scrappedGoodFruit = state.getGoodFruit();
+        int scrappedFrozenGoodFruit = Math.min(state.getFrozenGoodFruit(), scrappedGoodFruit);
+        state.setGoodFruit(0);
+        state.setFrozenGoodFruit(0);
+        addEvent(roundEvents, round, "GOOD_FRUIT_SCRAP")
+                .put("playerId", state.getPlayerId())
+                .put("scrappedGoodFruit", scrappedGoodFruit)
+                .put("scrappedFrozenGoodFruit", scrappedFrozenGoodFruit);
+        if (scrappedFrozenGoodFruit > 0) {
+            bankruptFrozenProcess(state, 0, round, roundEvents);
+        }
+        log.info("鲜度归零导致剩余好果报废，playerId={}, scrappedGood={}, scrappedFrozen={}",
+                state.getPlayerId(), scrappedGoodFruit, scrappedFrozenGoodFruit);
     }
 
     /**
