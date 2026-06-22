@@ -56,6 +56,12 @@ public class ReplayStart {
     /**
      * Reply v2 使用 weatherSchedule；weatherEvents 保留给既有测试和老回放工具。
      */
+    /** 本局资源初始投放配置。 */
+    private List<Object> resources = new ArrayList<>();
+
+    /** 本局任务模板配置。 */
+    private List<Object> taskTemplates = new ArrayList<>();
+
     private List<LycheeWeatherEvent> weatherSchedule = new ArrayList<>();
 
     /** 天气事件列表。 */

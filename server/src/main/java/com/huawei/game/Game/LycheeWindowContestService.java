@@ -265,6 +265,9 @@ class LycheeWindowContestService {
             if (action == null || action.getAction() != ActionType.VERIFY_GATE) {
                 continue;
             }
+            if (!LycheeGameRoleKeeper.isRushPhase(gameContext, round)) {
+                continue;
+            }
             LycheeTeamState state = gameContext.getBean(LycheeTeamState.class, actions.getPlayerId()).orElse(null);
             if (!canStartWindowAction(state)) {
                 continue;

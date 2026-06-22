@@ -310,6 +310,8 @@ public class Director {
             replayStart.setNodes(gameStart.getNodes());
             replayStart.setEdges(gameStart.getEdges());
             replayStart.setRoutePaths(gameStart.getRoutePaths());
+            replayStart.setResources(gameStart.getResources());
+            replayStart.setTaskTemplates(gameStart.getTaskTemplates());
             replayStart.setPlayers(LycheeGameRoleKeeper.toReplayPlayers(gameContext));
             gameContext.getBean(LycheeMatchState.class)
                     .ifPresent(matchState -> {
@@ -876,10 +878,7 @@ public class Director {
         gameInquire.setWeather(generateWeather(round));
         gameInquire.setTasks(matchState.getTasks());
         gameInquire.setBounties(generateBountyView(matchState));
-        gameInquire.setContests(matchState.getActiveContests()
-                .stream()
-                .filter(contest -> !contest.isResolved())
-                .collect(Collectors.toList()));
+        gameInquire.setContests(generateContestView(matchState, round));
         gameInquire.setEvents(gameContext.getBean(LycheeRoundEvents.class)
                 .map(events -> generateEventView(events.getEvents()))
                 .orElse(Collections.emptyList()));
@@ -890,6 +889,76 @@ public class Director {
     }
 
     /** 生成玩家可见的站点视图。 */
+    /** 生成窗口争夺视图，包含进行中的窗口和处于平局冷却的对象。 */
+    private List<Object> generateContestView(LycheeMatchState matchState, int round) {
+        List<Object> contests = new ArrayList<>();
+        contests.addAll(matchState.getActiveContests()
+                .stream()
+                .filter(contest -> !contest.isResolved())
+                .collect(Collectors.toList()));
+        matchState.getWindowDrawSuppressUntilRound().entrySet()
+                .stream()
+                .filter(entry -> entry.getValue() != null && entry.getValue() > round)
+                .map(entry -> suppressedContestView(entry.getKey(), entry.getValue(), round))
+                .filter(Objects::nonNull)
+                .forEach(contests::add);
+        return contests;
+    }
+
+    /** 将平局冷却键转换为协议层 SUPPRESSED 窗口对象。 */
+    private Map<String, Object> suppressedContestView(String suppressKey, int untilRound, int round) {
+        String[] parts = suppressKey == null ? new String[0] : suppressKey.split(":", -1);
+        if (parts.length < 4) {
+            return null;
+        }
+        String contestType = parts[0];
+        String targetNodeId = emptyToNull(parts[1]);
+        String resourceType = emptyToNull(parts[2]);
+        String taskId = emptyToNull(parts[3]);
+        String objectKey = suppressedObjectKey(contestType, targetNodeId, resourceType, taskId);
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("contestId", "SUPPRESSED:" + objectKey);
+        view.put("contestType", contestType);
+        view.put("status", "SUPPRESSED");
+        view.put("targetNodeId", targetNodeId);
+        view.put("resourceType", resourceType);
+        view.put("taskId", taskId);
+        view.put("objectKey", objectKey);
+        view.put("suppressUntilRound", untilRound);
+        view.put("remainRound", Math.max(0, untilRound - round));
+        view.put("redPlayerId", playerIdFromSuppressKey(parts, "RED"));
+        view.put("bluePlayerId", playerIdFromSuppressKey(parts, "BLUE"));
+        return view;
+    }
+
+    private String suppressedObjectKey(String contestType, String targetNodeId, String resourceType, String taskId) {
+        if ("TASK".equals(contestType)) {
+            return "TASK:" + String.valueOf(taskId);
+        }
+        if ("RESOURCE".equals(contestType)) {
+            return "RESOURCE:" + String.valueOf(targetNodeId) + ":" + String.valueOf(resourceType);
+        }
+        return String.valueOf(contestType) + ":" + String.valueOf(targetNodeId);
+    }
+
+    private Integer playerIdFromSuppressKey(String[] parts, String teamId) {
+        String prefix = teamId + "=";
+        for (String part : parts) {
+            if (part != null && part.startsWith(prefix)) {
+                try {
+                    return Integer.parseInt(part.substring(prefix.length()));
+                } catch (NumberFormatException ignored) {
+                    return null;
+                }
+            }
+        }
+        return null;
+    }
+
+    private String emptyToNull(String value) {
+        return value == null || value.trim().isEmpty() || "null".equals(value) ? null : value;
+    }
+
     private Map<String, Object> generateClientDebugView(GameConfig gameConfig, LycheeMatchState matchState,
                                                          GameInquire gameInquire, Integer viewerPlayerId) {
         Map<String, Object> debug = new LinkedHashMap<>();
@@ -1226,6 +1295,7 @@ public class Director {
         inquire.setNextNodeId(state.getNextNodeId());
         inquire.setRouteEdgeId(state.getRouteEdgeId());
         inquire.setRouteType(state.getRouteType());
+        inquire.setMoveDirection(moveDirection(state));
         inquire.setMoveProgress(state.getMoveProgress());
         inquire.setMoveProgressRound(state.getMoveProgressRound());
         inquire.setCurrentEdgeCost(state.getCurrentEdgeCost());
@@ -1258,6 +1328,17 @@ public class Director {
         inquire.setSupplies(state.getTotalScore());
         inquire.setMorale(state.getGoodFruit());
         return inquire;
+    }
+
+    /** 生成主车队在当前路线边上的推进方向。 */
+    private String moveDirection(LycheeTeamState state) {
+        if (state.getRouteEdgeId() == null || state.getNextNodeId() == null || state.getEdgeTotalMs() <= 0) {
+            return "NONE";
+        }
+        if ("MOVING".equals(state.getState())) {
+            return "FORWARD";
+        }
+        return "PAUSED";
     }
 
     /** 转换处理询问。 */

@@ -41,7 +41,7 @@ class LycheeWeatherRuleTest extends LycheeGameplayRuleTestSupport {
                 .anySatisfy(bounty -> assertThat(bounty.getTriggerReason()).isEqualTo("FULL_DEFENSE_HOLD"));
     }
     @Test
-    void heavyRainIncreasesWaterTravelCostAndHotWeatherIncreasesFreshnessLoss() {
+    void heavyRainSlowsCurrentWaterTickAndHotWeatherIncreasesFreshnessLoss() {
         GameContext rainContext = createContext(defaultConfig(), phase3Map());
         rainContext.putBean(testRuleSet("HEAVY_RAIN"));
         keeper.init(rainContext);
@@ -53,7 +53,8 @@ class LycheeWeatherRuleTest extends LycheeGameplayRuleTestSupport {
         appendWait(rainContext, 1, 2002);
         playRound(rainContext);
         LycheeTeamState rainRed = rainContext.getRequiredBean(LycheeTeamState.class, 1001);
-        assertThat(rainRed.getCurrentEdgeCost()).isEqualTo(17);
+        assertThat(rainRed.getCurrentEdgeCost()).isEqualTo(12);
+        assertThat(rainRed.getEdgeProgressMs()).isEqualTo(740);
 
         GameContext hotContext = createContext(defaultConfig(), phase3Map());
         hotContext.putBean(testRuleSet("HOT"));

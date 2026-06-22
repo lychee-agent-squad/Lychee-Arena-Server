@@ -45,6 +45,9 @@ public class ReplayPlayer {
     private String routeEdgeId;
 
     /** 路线进度千分比。 */
+    /** 主车队在当前路线边上的推进方向。 */
+    private String moveDirection = "NONE";
+
     private int edgeProgressPermille;
 
     /** 路线已推进毫秒数。 */

@@ -183,6 +183,34 @@ class LycheeRushRuleTest extends LycheeGameplayRuleTestSupport {
                         .containsEntry("errorCode", "INVALID_ACTION_TYPE"));
     }
     @Test
+    void verifyGateIsRejectedBeforeRushPhase() {
+        GameContext context = createContext(defaultConfig(), gateContestMap());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getRush().getTrigger().setMinRound(390);
+        ruleSet.getRush().getTrigger().setForceRound(450);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.setCurrentNodeId("S14");
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.VERIFY_GATE)
+                .targetNodeId("S14")
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        assertThat(red.getCurrentProcessType()).isNull();
+        assertThat(red.isVerified()).isFalse();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("INVALID_ACTION");
+                    assertThat(event.getPayload())
+                            .containsEntry("playerId", 1001)
+                            .containsEntry("errorCode", "INVALID_ACTION_TYPE");
+                });
+    }
+    @Test
     void breakOrderReducesNextVerifyGateRoundFromRuleSet() {
         GameContext context = createContext(defaultConfig(), gateContestMap());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");

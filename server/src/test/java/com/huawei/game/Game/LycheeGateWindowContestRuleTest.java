@@ -23,8 +23,44 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class LycheeGateWindowContestRuleTest extends LycheeGameplayRuleTestSupport {
     @Test
+    void sameRoundVerifyGateBeforeRushDoesNotCreateGateContest() {
+        GameContext context = createContext(defaultConfig(), gateContestMap());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getRush().getTrigger().setMinRound(390);
+        ruleSet.getRush().getTrigger().setForceRound(450);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        red.setCurrentNodeId("S14");
+        blue.setCurrentNodeId("S14");
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.VERIFY_GATE)
+                .targetNodeId("S14")
+                .build());
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.VERIFY_GATE)
+                .targetNodeId("S14")
+                .build());
+        playRound(context);
+
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getActiveContests()).isEmpty();
+        assertThat(red.getCurrentProcessType()).isNull();
+        assertThat(blue.getCurrentProcessType()).isNull();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .filteredOn(event -> "INVALID_ACTION".equals(event.getType()))
+                .hasSize(2)
+                .allSatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "INVALID_ACTION_TYPE"));
+    }
+    @Test
     void verifyGateBusyRejectsOpponentStartingSameGateReadBar() {
         GameContext context = createContext(defaultConfig(), gateContestMap());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getRush().getTrigger().setMinRound(1);
+        ruleSet.getRush().getTrigger().setForceRound(1);
+        context.putBean(ruleSet);
         keeper.init(context);
         LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
         LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
@@ -141,7 +177,10 @@ class LycheeGateWindowContestRuleTest extends LycheeGameplayRuleTestSupport {
     @Test
     void gateContestWinnerStartsVerifyGateProcessAfterThreeWindowCards() {
         GameContext context = createContext(defaultConfig(), gateContestMap());
-        context.putBean(testRuleSet("CLEAR"));
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getRush().getTrigger().setMinRound(1);
+        ruleSet.getRush().getTrigger().setForceRound(1);
+        context.putBean(ruleSet);
         keeper.init(context);
         LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
         LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
@@ -179,6 +218,8 @@ class LycheeGateWindowContestRuleTest extends LycheeGameplayRuleTestSupport {
     void processNodesOverrideArbitratesSameRoundGateReadBarConflict() {
         GameContext context = createContext(defaultConfig(), gateContestMap());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getRush().getTrigger().setMinRound(1);
+        ruleSet.getRush().getTrigger().setForceRound(1);
         ruleSet.getProcess().setVerifyGateRound(6);
         ruleSet.getProcessNodes().add(processNode("S14", "VERIFY", 2, false));
         context.putBean(ruleSet);
@@ -224,7 +265,10 @@ class LycheeGateWindowContestRuleTest extends LycheeGameplayRuleTestSupport {
     @Test
     void gateWindowDrawCancelsVerifyAndRestsBothTeams() {
         GameContext context = createContext(defaultConfig(), gateContestMap());
-        context.putBean(testRuleSet("CLEAR"));
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getRush().getTrigger().setMinRound(1);
+        ruleSet.getRush().getTrigger().setForceRound(1);
+        context.putBean(ruleSet);
         keeper.init(context);
         LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
         LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
@@ -261,6 +305,8 @@ class LycheeGateWindowContestRuleTest extends LycheeGameplayRuleTestSupport {
     void gateDrawRetrySuppressionUsesShortCooldownAndAllowsRetryAfterSixRounds() {
         GameContext context = createContext(defaultConfig(), gateContestMap());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getRush().getTrigger().setMinRound(1);
+        ruleSet.getRush().getTrigger().setForceRound(1);
         ruleSet.getWindow().setDrawRepeatSuppressRound(18);
         context.putBean(ruleSet);
         keeper.init(context);

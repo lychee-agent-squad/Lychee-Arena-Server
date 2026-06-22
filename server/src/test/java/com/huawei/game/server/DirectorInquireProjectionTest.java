@@ -358,12 +358,31 @@ class DirectorInquireProjectionTest {
         ReplayMachine.INSTANCE.setReplayFilePath(replayPath.toString());
         ReplayMachine.INSTANCE.reset();
 
+        GameStart gameStart = new GameStart().playOnMap(map());
+        LycheeRuleSet.ResourceStock resource = new LycheeRuleSet.ResourceStock();
+        resource.setNodeId("S03");
+        resource.setResourceType("ICE_BOX");
+        resource.setCount(1);
+        gameStart.getResources().add(resource);
+        LycheeRuleSet.TaskTemplateRule taskTemplate = new LycheeRuleSet.TaskTemplateRule();
+        taskTemplate.setTaskTemplateId("T_TEST");
+        taskTemplate.setScore(20);
+        gameStart.getTaskTemplates().add(taskTemplate);
+
         Method replayStartMethod = Director.class.getDeclaredMethod("replayStart", GameStart.class);
         replayStartMethod.setAccessible(true);
-        replayStartMethod.invoke(director, new GameStart().playOnMap(map()));
+        replayStartMethod.invoke(director, gameStart);
 
         JSONObject startFrame = JSON.parseObject(readUtf8(replayPath));
         assertThat(startFrame.getLongValue("seed")).isEqualTo(123456789L);
+        assertThat(startFrame.getJSONArray("resources")).hasSize(1);
+        assertThat(startFrame.getJSONArray("resources").getJSONObject(0))
+                .containsEntry("nodeId", "S03")
+                .containsEntry("resourceType", "ICE_BOX");
+        assertThat(startFrame.getJSONArray("taskTemplates")).hasSize(1);
+        assertThat(startFrame.getJSONArray("taskTemplates").getJSONObject(0))
+                .containsEntry("taskTemplateId", "T_TEST")
+                .containsEntry("score", 20);
         assertThat(startFrame.getJSONArray("weatherEvents")).hasSize(1);
         assertThat(startFrame.getJSONArray("weatherEvents").getJSONObject(0))
                 .containsEntry("weatherId", "W_TEST")
@@ -623,6 +642,7 @@ class DirectorInquireProjectionTest {
         LycheeTeamState red = new LycheeTeamState();
         red.setPlayerId(1001);
         red.setCamp(CampType.RED);
+        red.setState("MOVING");
         red.setCurrentNodeId("S01");
         context.putBean(red.getPlayerId(), red);
 
@@ -710,6 +730,7 @@ class DirectorInquireProjectionTest {
         LycheeTeamState red = new LycheeTeamState();
         red.setPlayerId(1001);
         red.setCamp(CampType.RED);
+        red.setState("MOVING");
         red.setCurrentNodeId("S01");
         context.putBean(red.getPlayerId(), red);
 
@@ -785,6 +806,7 @@ class DirectorInquireProjectionTest {
         LycheeTeamState red = new LycheeTeamState();
         red.setPlayerId(1001);
         red.setCamp(CampType.RED);
+        red.setState("MOVING");
         red.setCurrentNodeId("S01");
         red.setNextNodeId("S14");
         red.setRouteEdgeId("E01");
@@ -798,9 +820,43 @@ class DirectorInquireProjectionTest {
         GameInquire inquire = (GameInquire) inquireMethod.invoke(director, 1, 1001);
 
         PlayerInquire player = inquire.getPlayers().get(0);
+        assertThat(player.getMoveDirection()).isEqualTo("FORWARD");
         assertThat(player.getEdgeProgressMs()).isEqualTo(1000);
         assertThat(player.getEdgeTotalMs()).isEqualTo(1400);
         assertThat(player.getEdgeProgressPermille()).isEqualTo(714);
+    }
+
+    @Test
+    void inquireProjectsSuppressedWindowCooldownAsContestView() throws Exception {
+        Director director = Director.INSTANCE;
+        GameContext context = director.getGameContext();
+        context.clear();
+
+        GameConfig config = new GameConfig();
+        config.setMatchId("match_suppressed_contest");
+        context.putBean(config);
+        context.putBean(new GameBattlefield());
+        context.putBean(new GameRoundManager());
+        context.getRequiredBean(GameBattlefield.class).getGameMap().loadMap(map());
+
+        LycheeMatchState matchState = new LycheeMatchState();
+        matchState.getWindowDrawSuppressUntilRound()
+                .put("TASK:S09:null:T_001:RED=1001:BLUE=2002", 24);
+        context.putBean(matchState);
+
+        Method inquireMethod = Director.class.getDeclaredMethod("inquire", int.class, Integer.class);
+        inquireMethod.setAccessible(true);
+        GameInquire inquire = (GameInquire) inquireMethod.invoke(director, 10, 1001);
+
+        assertThat(inquire.getContests()).hasSize(1);
+        JSONObject contest = (JSONObject) JSON.toJSON(inquire.getContests().get(0));
+        assertThat(contest)
+                .containsEntry("contestType", "TASK")
+                .containsEntry("status", "SUPPRESSED")
+                .containsEntry("taskId", "T_001")
+                .containsEntry("suppressUntilRound", 24)
+                .containsEntry("remainRound", 14)
+                .containsEntry("objectKey", "TASK:T_001");
     }
 
     @Test

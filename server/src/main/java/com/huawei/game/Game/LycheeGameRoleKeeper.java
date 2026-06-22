@@ -541,7 +541,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         if (!Objects.equals(state.getNextNodeId(), targetNodeId)) {
             // 改道或新出发时，未完成移动进度清零。
             int residualTaxRound = residualPassTaxRound(targetNodeState, state, round);
-            int edgeTotalMs = travelCostMs(gameContext, edge, round) + residualTaxRound * 1000;
+            int edgeTotalMs = travelCostMs(gameContext, edge) + residualTaxRound * 1000;
             state.setNextNodeId(targetNodeId);
             state.setRouteEdgeId(edge.getEdgeId());
             state.setRouteType(edge.getRouteType());
@@ -566,7 +566,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         state.setFreshnessRouteTypeThisRound(edge.getRouteType());
         recordRouteProgress(state, edge.getRouteType());
         state.setEdgeProgressMs(Math.min(state.getEdgeTotalMs(),
-                state.getEdgeProgressMs() + tickProgressMs(state)));
+                state.getEdgeProgressMs() + tickProgressMs(gameContext, state, edge.getRouteType(), round)));
         state.setMoveProgressRound((int) Math.ceil(state.getEdgeProgressMs() / 1000.0D));
         state.setEdgeProgressPermille(edgeProgressPermille(state));
         state.setMoveProgress(state.getEdgeTotalMs() <= 0 ? 0.0D
@@ -638,17 +638,17 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 || "S14".equals(state.getCurrentNodeId());
     }
 
-    private int travelCostMs(GameContext gameContext, GameMapEdge edge, int round) {
+    private int travelCostMs(GameContext gameContext, GameMapEdge edge) {
         double routeCostSeconds = LycheeWeatherFreshnessService.routeCostMultiplier(gameContext, edge.getRouteType());
-        double weatherMultiplier = weatherFreshnessService.weatherMoveMultiplier(gameContext, edge.getRouteType(), round);
-        return Math.max(1, (int) Math.ceil(edge.getDistance() * routeCostSeconds * 1000.0D * weatherMultiplier));
+        return Math.max(1, (int) Math.ceil(edge.getDistance() * routeCostSeconds * 1000.0D));
     }
 
     int forcedPassTotalRound(GameContext gameContext, LycheeTeamState state, String targetNodeId,
                              int timeTaxRound, int round) {
         Optional<GameMapEdge> edgeOpt = findEdge(getStartMap(gameContext), state.getCurrentNodeId(), targetNodeId);
         int routeRound = edgeOpt
-                .map(edge -> (int) Math.ceil(travelCostMs(gameContext, edge, round) / (double) tickProgressMs(state)))
+                .map(edge -> (int) Math.ceil(travelCostMs(gameContext, edge)
+                        / (double) tickProgressMs(gameContext, state, edge.getRouteType(), round)))
                 .orElse(0);
         return Math.max(1, routeRound + Math.max(0, timeTaxRound));
     }
@@ -721,7 +721,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
     }
 
     /** 计算当前 Tick 推进毫秒数。 */
-    private int tickProgressMs(LycheeTeamState state) {
+    private int tickProgressMs(GameContext gameContext, LycheeTeamState state, String routeType, int round) {
         int progress = 1000;
         for (LycheeBuffState buff : state.getBuffs()) {
             if ("RUSH_SPEED".equals(buff.getType())) {
@@ -732,7 +732,8 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 progress = Math.max(progress, 1150);
             }
         }
-        return progress;
+        double weatherMultiplier = weatherFreshnessService.weatherMoveMultiplier(gameContext, routeType, round);
+        return Math.max(1, (int) Math.floor(progress / Math.max(1.0D, weatherMultiplier)));
     }
 
     /** 处理路线进度千分比逻辑。 */
@@ -2214,6 +2215,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             replayPlayer.setCurrentNodeId(state.getCurrentNodeId());
             replayPlayer.setNextNodeId(state.getNextNodeId());
             replayPlayer.setRouteEdgeId(state.getRouteEdgeId());
+            replayPlayer.setMoveDirection(moveDirection(state));
             replayPlayer.setEdgeProgressPermille(state.getEdgeProgressPermille());
             replayPlayer.setEdgeProgressMs(state.getEdgeProgressMs());
             replayPlayer.setEdgeTotalMs(state.getEdgeTotalMs());
@@ -2246,6 +2248,17 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
     }
 
     /** 获取当前规则配置。 */
+    /** 生成主车队在当前路线边上的推进方向。 */
+    private static String moveDirection(LycheeTeamState state) {
+        if (state.getRouteEdgeId() == null || state.getNextNodeId() == null || state.getEdgeTotalMs() <= 0) {
+            return "NONE";
+        }
+        if ("MOVING".equals(state.getState())) {
+            return "FORWARD";
+        }
+        return "PAUSED";
+    }
+
     public static LycheeRuleConfig ruleConfig(GameContext gameContext) {
         return gameContext.getBean(GameConfig.class)
                 .map(GameConfig::getLychee)

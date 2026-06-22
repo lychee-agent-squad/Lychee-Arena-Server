@@ -49,6 +49,9 @@ public class PlayerInquire {
     private String routeType;
 
     /** 移动进度比例。 */
+    /** 主车队在当前路线边上的推进方向：NONE、FORWARD、PAUSED。 */
+    private String moveDirection = "NONE";
+
     private double moveProgress;
 
     /** 移动进度回合数。 */

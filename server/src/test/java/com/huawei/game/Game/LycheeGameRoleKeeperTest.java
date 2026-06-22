@@ -397,6 +397,33 @@ class LycheeGameRoleKeeperTest {
     }
 
     @Test
+    void weatherChangesOnlyCurrentTickProgressAndKeepsEdgeTotalMsStable() {
+        GameContext context = createContext(defaultConfig(), waterMap(10));
+        LycheeRuleSet ruleSet = new LycheeRuleSet();
+        ruleSet.getRouteCost().put("WATER", 1.2D);
+        LycheeRuleSet.WeatherRule rain = new LycheeRuleSet.WeatherRule();
+        rain.setWeatherId("W_RAIN");
+        rain.setType("HEAVY_RAIN");
+        rain.setStartRound(1);
+        rain.setDurationRound(60);
+        rain.getRouteCostMultiplier().put("WATER", 1.35D);
+        ruleSet.getWeatherEvents().add(rain);
+        context.putBean(ruleSet);
+        keeper.init(context);
+
+        appendMove(context, 1, 1001, "S02");
+        appendWait(context, 1, 2002);
+        keeper.beforeAction(context);
+        keeper.action(context);
+
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        assertThat(red.getRouteEdgeId()).isEqualTo("E01");
+        assertThat(red.getEdgeTotalMs()).isEqualTo(12000);
+        assertThat(red.getEdgeProgressMs()).isEqualTo(740);
+        assertThat(red.getEdgeProgressPermille()).isEqualTo(61);
+    }
+
+    @Test
     void freshnessCrossingThresholdTurnsGoodFruitToBadFruit() {
         GameContext context = createContext(defaultConfig(), simpleMap(2));
         LycheeRuleSet ruleSet = new LycheeRuleSet();
@@ -768,6 +795,12 @@ class LycheeGameRoleKeeperTest {
         return map;
     }
 
+    private GameStartMap waterMap(int distance) {
+        GameStartMap map = simpleMap(distance);
+        map.getEdges().get(0).setRouteType("WATER");
+        return map;
+    }
+
     private GameStartMap gameplayMap() {
         GameStartMap map = new GameStartMap();
         map.setMaxX(5);
@@ -890,6 +923,8 @@ class LycheeGameRoleKeeperTest {
     private LycheeRuleSet ruleSetWithGateVerifyRound(int gateVerifyRound) {
         LycheeRuleSet ruleSet = new LycheeRuleSet();
         ruleSet.getProcess().setVerifyGateRound(gateVerifyRound);
+        ruleSet.getRush().getTrigger().setMinRound(1);
+        ruleSet.getRush().getTrigger().setForceRound(1);
         ruleSet.getRouteFreshnessLoss().put("WAITING", 0.2D);
         return ruleSet;
     }

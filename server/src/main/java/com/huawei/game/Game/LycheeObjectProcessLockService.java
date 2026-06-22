@@ -155,6 +155,9 @@ class LycheeObjectProcessLockService {
             return resourceClaimLock(gameContext, state, action);
         }
         if (action.getAction() == ActionType.VERIFY_GATE) {
+            if (!LycheeGameRoleKeeper.isRushPhase(gameContext, round)) {
+                return Optional.empty();
+            }
             return gateClaimLock(gameContext, state, action);
         }
         if (action.getAction() == ActionType.PROCESS || action.getAction() == ActionType.dock) {

@@ -227,6 +227,10 @@ class LycheeGuardService {
     // 处理 VERIFY_GATE：目标必须为宫门节点并未验收，支持诡计减少读条。
     void verifyGate(GameContext gameContext, LycheeTeamState state, RoleAction action, int round,
                     LycheeRoundEvents roundEvents) {
+        if (!LycheeGameRoleKeeper.isRushPhase(gameContext, round)) {
+            keeper.addInvalidEvent(gameContext, roundEvents, round, state, "INVALID_ACTION_TYPE");
+            return;
+        }
         GameMapNode node = LycheeGameRoleKeeper.findNode(LycheeGameRoleKeeper.getStartMap(gameContext),
                 state.getCurrentNodeId()).orElse(null);
         String targetNodeId = action == null ? null : action.getTargetNodeId();

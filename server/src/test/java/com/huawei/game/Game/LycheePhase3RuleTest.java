@@ -371,7 +371,7 @@ class LycheePhase3RuleTest {
     }
 
     @Test
-    void heavyRainIncreasesWaterTravelCostAndHotWeatherIncreasesFreshnessLoss() {
+    void heavyRainSlowsCurrentWaterTickAndHotWeatherIncreasesFreshnessLoss() {
         GameContext rainContext = createContext(defaultConfig(), phase3Map());
         rainContext.putBean(testRuleSet("HEAVY_RAIN"));
         keeper.init(rainContext);
@@ -383,7 +383,8 @@ class LycheePhase3RuleTest {
         appendWait(rainContext, 1, 2002);
         playRound(rainContext);
         LycheeTeamState rainRed = rainContext.getRequiredBean(LycheeTeamState.class, 1001);
-        assertThat(rainRed.getCurrentEdgeCost()).isEqualTo(17);
+        assertThat(rainRed.getCurrentEdgeCost()).isEqualTo(12);
+        assertThat(rainRed.getEdgeProgressMs()).isEqualTo(740);
 
         GameContext hotContext = createContext(defaultConfig(), phase3Map());
         hotContext.putBean(testRuleSet("HOT"));
@@ -3231,7 +3232,10 @@ class LycheePhase3RuleTest {
     @Test
     void gateContestWinnerStartsVerifyGateProcessAfterThreeWindowCards() {
         GameContext context = createContext(defaultConfig(), gateContestMap());
-        context.putBean(testRuleSet("CLEAR"));
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getRush().getTrigger().setMinRound(1);
+        ruleSet.getRush().getTrigger().setForceRound(1);
+        context.putBean(ruleSet);
         keeper.init(context);
         LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
         LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
@@ -3270,6 +3274,8 @@ class LycheePhase3RuleTest {
     void processNodesOverrideRejectsSameRoundGateReadBarConflict() {
         GameContext context = createContext(defaultConfig(), gateContestMap());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getRush().getTrigger().setMinRound(1);
+        ruleSet.getRush().getTrigger().setForceRound(1);
         ruleSet.getProcess().setVerifyGateRound(6);
         ruleSet.getProcessNodes().add(processNode("S14", "VERIFY", 2, false));
         context.putBean(ruleSet);
@@ -3316,7 +3322,10 @@ class LycheePhase3RuleTest {
     @Test
     void gateWindowDrawCancelsVerifyAndRestsBothTeams() {
         GameContext context = createContext(defaultConfig(), gateContestMap());
-        context.putBean(testRuleSet("CLEAR"));
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getRush().getTrigger().setMinRound(1);
+        ruleSet.getRush().getTrigger().setForceRound(1);
+        context.putBean(ruleSet);
         keeper.init(context);
         LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
         LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
@@ -3354,6 +3363,8 @@ class LycheePhase3RuleTest {
     void gateDrawRetrySuppressionUsesShortCooldownAndAllowsRetryAfterSixRounds() {
         GameContext context = createContext(defaultConfig(), gateContestMap());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getRush().getTrigger().setMinRound(1);
+        ruleSet.getRush().getTrigger().setForceRound(1);
         ruleSet.getWindow().setDrawRepeatSuppressRound(18);
         context.putBean(ruleSet);
         keeper.init(context);
@@ -4355,6 +4366,10 @@ class LycheePhase3RuleTest {
     @Test
     void verifyGateBusyRejectsOpponentStartingSameGateReadBar() {
         GameContext context = createContext(defaultConfig(), gateContestMap());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getRush().getTrigger().setMinRound(1);
+        ruleSet.getRush().getTrigger().setForceRound(1);
+        context.putBean(ruleSet);
         keeper.init(context);
         LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
         LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
