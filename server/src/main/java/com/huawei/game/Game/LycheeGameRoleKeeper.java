@@ -1780,6 +1780,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
      * 每回合递减剩余轮次，归零时触发不同类型完成回调。
      */
     private void advanceProcess(GameContext gameContext, LycheeTeamState state, int round, LycheeRoundEvents roundEvents) {
+        recalculateForcedPassProcess(gameContext, state, round, roundEvents);
         state.setState(processStateName(state.getCurrentProcessType()));
         state.setProcessRemainingRound(Math.max(0, state.getProcessRemainingRound() - 1));
         addEvent(roundEvents, round, "PROCESS_PROGRESS")
@@ -2000,6 +2001,38 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
     /**
      * 启动并立即推进一个主流程读条。
      */
+    private void recalculateForcedPassProcess(GameContext gameContext, LycheeTeamState state, int round,
+                                              LycheeRoundEvents roundEvents) {
+        if (!"FORCED_PASS".equals(state.getCurrentProcessType()) || state.getProcessRemainingRound() <= 0) {
+            return;
+        }
+        String targetNodeId = state.getProcessTargetNodeId();
+        LycheeNodeState nodeState = matchState(gameContext).getNodes().get(targetNodeId);
+        if (nodeState == null) {
+            return;
+        }
+        int oldTotalRound = Math.max(1, state.getProcessTotalRound());
+        int oldRemainingRound = Math.max(1, state.getProcessRemainingRound());
+        int elapsedRound = Math.max(0, oldTotalRound - oldRemainingRound);
+        int timeTax = guardService.activeForcedPassTax(gameContext, state, nodeState);
+        int newTotalRound = forcedPassTotalRound(gameContext, state, targetNodeId, timeTax, round);
+        int newRemainingRound = Math.max(1, newTotalRound - elapsedRound);
+        if (newTotalRound == oldTotalRound && newRemainingRound == oldRemainingRound) {
+            return;
+        }
+        state.setProcessTotalRound(newTotalRound);
+        state.setProcessRemainingRound(newRemainingRound);
+        addEvent(roundEvents, round, "FORCED_PASS_RECALCULATE")
+                .put("playerId", state.getPlayerId())
+                .put("targetNodeId", targetNodeId)
+                .put("timeTax", timeTax)
+                .put("blockType", guardService.activeForcedPassBlockType(gameContext, state, nodeState))
+                .put("oldTotalRound", oldTotalRound)
+                .put("newTotalRound", newTotalRound)
+                .put("oldRemainingRound", oldRemainingRound)
+                .put("newRemainingRound", newRemainingRound);
+    }
+
     void startProcess(GameContext gameContext, LycheeTeamState state, String processType,
                       String targetNodeId, int totalRound, int round, LycheeRoundEvents roundEvents) {
         int safeTotalRound = Math.max(1, totalRound);

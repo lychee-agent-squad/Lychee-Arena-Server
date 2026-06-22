@@ -171,7 +171,7 @@ class LycheeGuardService {
             keeper.addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_FOUND");
             return;
         }
-        int tax = forcedPassTax(gameContext, nodeState);
+        int tax = activeForcedPassTax(gameContext, state, nodeState);
         int totalRound = keeper.forcedPassTotalRound(gameContext, state, targetNodeId, tax, round);
         keeper.startProcess(gameContext, state, "FORCED_PASS", targetNodeId, totalRound, round, roundEvents);
         addEvent(roundEvents, round, "FORCED_PASS_START")
@@ -179,7 +179,7 @@ class LycheeGuardService {
                 .put("targetNodeId", targetNodeId)
                 .put("timeTax", tax)
                 .put("totalRound", totalRound)
-                .put("blockType", forcedPassBlockType(gameContext, nodeState));
+                .put("blockType", activeForcedPassBlockType(gameContext, state, nodeState));
     }
 
     // 强行通过消耗回合：按节点类型+防御计算并受税率上限限制。
@@ -194,6 +194,16 @@ class LycheeGuardService {
         return tax <= 0 ? 1 : tax;
     }
 
+    int activeForcedPassTax(GameContext gameContext, LycheeTeamState state, LycheeNodeState nodeState) {
+        if (nodeState == null) {
+            return 0;
+        }
+        int guardTax = isActiveEnemyGuard(state, nodeState) ? forcedPassTaxByNodeType(gameContext,
+                forcedPassGuardNodeType(gameContext, nodeState), nodeState.getGuard().getDefense()) : 0;
+        int obstacleTax = nodeState.isHasObstacle() ? forcedPassTaxByNodeType(gameContext, "OBSTACLE", 0) : 0;
+        return Math.max(guardTax, obstacleTax);
+    }
+
     /** 计算强闯时间税；障碍强闯按 OBSTACLE 税率，不叠加设卡防御值。 */
     String forcedPassBlockType(GameContext gameContext, LycheeNodeState nodeState) {
         if (nodeState == null) {
@@ -203,6 +213,26 @@ class LycheeGuardService {
                 forcedPassGuardNodeType(gameContext, nodeState), nodeState.getGuard().getDefense()) : 0;
         int obstacleTax = nodeState.isHasObstacle() ? forcedPassTaxByNodeType(gameContext, "OBSTACLE", 0) : 0;
         return obstacleTax > guardTax ? "OBSTACLE" : "GUARD";
+    }
+
+    String activeForcedPassBlockType(GameContext gameContext, LycheeTeamState state, LycheeNodeState nodeState) {
+        if (nodeState == null) {
+            return "NONE";
+        }
+        int guardTax = isActiveEnemyGuard(state, nodeState) ? forcedPassTaxByNodeType(gameContext,
+                forcedPassGuardNodeType(gameContext, nodeState), nodeState.getGuard().getDefense()) : 0;
+        int obstacleTax = nodeState.isHasObstacle() ? forcedPassTaxByNodeType(gameContext, "OBSTACLE", 0) : 0;
+        if (guardTax <= 0 && obstacleTax <= 0) {
+            return "NONE";
+        }
+        return obstacleTax > guardTax ? "OBSTACLE" : "GUARD";
+    }
+
+    private boolean isActiveEnemyGuard(LycheeTeamState state, LycheeNodeState nodeState) {
+        LycheeGuardState guard = nodeState == null ? null : nodeState.getGuard();
+        return guard != null && guard.isActive()
+                && state != null && state.getCamp() != null
+                && !Objects.equals(guard.getOwnerTeamId(), state.getCamp().name());
     }
 
     private int forcedPassTaxByNodeType(GameContext gameContext, String nodeType, int defense) {
