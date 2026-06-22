@@ -500,7 +500,7 @@ class LycheeWindowContestService {
             applyWindowDrawRest(contest, red, blue, round, roundEvents);
             if ("TASK".equals(contest.getContestType())) {
                 LycheeTaskState task = taskService.findTask(gameContext, contest.getTaskId()).orElse(null);
-                taskService.expireTaskAfterWindowDrawIfNeeded(gameContext, task, round, roundEvents);
+                taskService.freezeTaskExpiryAfterWindowDraw(task, WINDOW_DRAW_REST_ROUND);
             }
         }
         if (!"DRAW".equals(contest.getWinnerTeamId()) && "RESOURCE".equals(contest.getContestType())) {

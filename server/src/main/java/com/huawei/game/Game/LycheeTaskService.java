@@ -80,6 +80,9 @@ class LycheeTaskService {
             if (isTaskInActiveContest(gameContext, task)) {
                 continue;
             }
+            if (isTaskInDrawRestFreeze(gameContext, task)) {
+                continue;
+            }
             if (isTaskProtected(task)) {
                 if (isProtectionOwnerProcessing(gameContext, task)) {
                     continue;
@@ -323,12 +326,12 @@ class LycheeTaskService {
                 .put("expireRound", task.getExpireRound());
     }
 
-    // 平局后若任务原过期时间已到，立即失效，不再恢复自然倒计时。
-    void expireTaskAfterWindowDrawIfNeeded(GameContext gameContext, LycheeTaskState task, int round,
-                                           LycheeRoundEvents roundEvents) {
-        if (task != null && task.isActive() && !task.isCompleted() && isTaskPastExpire(task, round)) {
-            expireTask(task, round, roundEvents, "WINDOW_DRAW_AFTER_EXPIRE", true);
+    // TASK 窗口平局后，只冻结双方休整期，不延长重复争夺抑制期。
+    void freezeTaskExpiryAfterWindowDraw(LycheeTaskState task, int freezeRound) {
+        if (task == null || !task.isActive() || task.isCompleted() || task.getExpireRound() <= 0 || freezeRound <= 0) {
+            return;
         }
+        task.setExpireRound(task.getExpireRound() + freezeRound);
     }
 
     // 胜方保护机会无法启动或中断时，任务进入保护失败过期。
@@ -652,6 +655,30 @@ class LycheeTaskService {
                         && entry.getKey() != null
                         && entry.getKey().startsWith("TASK:")
                         && entry.getKey().contains(taskMarker));
+    }
+
+    private boolean isTaskInDrawRestFreeze(GameContext gameContext, LycheeTaskState task) {
+        if (task == null || task.getTaskId() == null) {
+            return false;
+        }
+        return LycheeGameRoleKeeper.matchState(gameContext).getActiveContests()
+                .stream()
+                .filter(contest -> contest.isResolved()
+                        && "TASK".equals(contest.getContestType())
+                        && "DRAW".equals(contest.getWinnerTeamId())
+                        && Objects.equals(contest.getTaskId(), task.getTaskId()))
+                .anyMatch(contest -> isContestParticipantInDrawRest(gameContext, contest, contest.getRedPlayerId())
+                        || isContestParticipantInDrawRest(gameContext, contest, contest.getBluePlayerId()));
+    }
+
+    private boolean isContestParticipantInDrawRest(GameContext gameContext, LycheeContestState contest,
+                                                   int playerId) {
+        LycheeTeamState state = gameContext.getBean(LycheeTeamState.class, playerId).orElse(null);
+        return state != null
+                && "RESTING".equals(state.getCurrentProcessType())
+                && state.getProcessRemainingRound() > 0
+                && state.getProcessStartedRound() == contest.getDeadlineRound()
+                && Objects.equals(state.getProcessTargetNodeId(), contest.getTargetNodeId());
     }
 
     // 是否处于胜方保护期。

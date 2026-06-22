@@ -12,7 +12,7 @@ import lombok.Setter;
 @Setter
 public class RuntimeSettings {
     /** 最大游戏回合数。 */
-    private int maxGameRound = 1600;
+    private int maxGameRound = 600;
 
     /** 单回合最大等待时间。 */
     private long roundMaxTimeout = 1000;

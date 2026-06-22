@@ -428,10 +428,10 @@ public class LycheeRuleSet {
     @Setter
     public static class TaskRules {
         /** 皇榜任务最大实例数。 */
-        private int maxInstances = 14;
+        private int maxInstances = 15;
 
         /** 最大激活数量。 */
-        private int maxActive = 8;
+        private int maxActive = 9;
 
         /** 最小理论到达回合。 */
         private int minTheoreticalArrivalRound = 10;
@@ -607,7 +607,7 @@ public class LycheeRuleSet {
         private List<String> candidateNodeIds = new ArrayList<>();
 
         /** 主车队清障回合。 */
-        private int mainClearRound = 3;
+        private int mainClearRound = 6;
 
         /** 主车队清障好果消耗。 */
         private int mainClearGoodFruitCost = 1;

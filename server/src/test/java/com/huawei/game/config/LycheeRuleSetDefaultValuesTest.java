@@ -8,6 +8,13 @@ class LycheeRuleSetDefaultValuesTest {
     @Test
     void defaultsMatchDesignDocumentAndRuleSetConfig() {
         LycheeRuleSet ruleSet = new LycheeRuleSet();
+        RuntimeSettings runtimeSettings = new RuntimeSettings();
+
+        assertThat(runtimeSettings.getMaxGameRound()).isEqualTo(600);
+        assertThat(runtimeSettings.getMaxTime()).isEqualTo(600);
+        assertThat(runtimeSettings.getRoundMaxTimeout()).isEqualTo(1000);
+        assertThat(runtimeSettings.getMaxRegisterTimeout()).isEqualTo(30000);
+        assertThat(runtimeSettings.getMaxReadyTimeout()).isEqualTo(30000);
 
         assertThat(ruleSet.getScoring().getDeliveryScore()).isEqualTo(240);
         assertThat(ruleSet.getScoring().getDeliveryScoreFullTaskScore()).isEqualTo(180);
@@ -28,8 +35,9 @@ class LycheeRuleSetDefaultValuesTest {
         assertThat(ruleSet.getWindow().getDrawRepeatSuppressRound()).isEqualTo(18);
         assertThat(ruleSet.getSquad().getMountainFogScoutExtraRound()).isEqualTo(2);
         assertThat(ruleSet.getSquad().getScoutMarkerProcessReduceRound()).isEqualTo(3);
-        assertThat(ruleSet.getTasks().getMaxInstances()).isEqualTo(14);
-        assertThat(ruleSet.getTasks().getMaxActive()).isEqualTo(8);
+        assertThat(ruleSet.getTasks().getMaxInstances()).isEqualTo(15);
+        assertThat(ruleSet.getTasks().getMaxActive()).isEqualTo(9);
+        assertThat(ruleSet.getObstacles().getMainClearRound()).isEqualTo(6);
 
         LycheeRuleSet.ResourceStock resourceStock = new LycheeRuleSet.ResourceStock();
         assertThat(resourceStock.getClaimRound()).isEqualTo(2);

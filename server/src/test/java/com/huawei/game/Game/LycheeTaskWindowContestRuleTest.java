@@ -224,7 +224,7 @@ class LycheeTaskWindowContestRuleTest extends LycheeGameplayRuleTestSupport {
                 .isEmpty();
     }
     @Test
-    void expiredTaskWindowDrawExpiresImmediatelyAfterContest() {
+    void taskWindowDrawFreezesExpiryUntilRestingEnds() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
         LycheeRuleSet.TaskTemplateRule template = taskTemplate("T_STATION", "STATION_PROCESS", "S07", 2, 15);
@@ -238,13 +238,27 @@ class LycheeTaskWindowContestRuleTest extends LycheeGameplayRuleTestSupport {
         LycheeContestState contest = playTaskDrawContest(context, 1, task.getTaskId());
 
         assertThat(contest.getWinnerTeamId()).isEqualTo("DRAW");
+        assertThat(task.isActive()).isTrue();
+        assertThat(task.isFailed()).isFalse();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .filteredOn(event -> "TASK_EXPIRE".equals(event.getType()))
+                .isEmpty();
+
+        playWaitRounds(context, 5, 7);
+        assertThat(task.isActive()).isTrue();
+        assertThat(task.isFailed()).isFalse();
+
+        appendWait(context, 8, 1001);
+        appendWait(context, 8, 2002);
+        playRound(context);
+
         assertThat(task.isActive()).isFalse();
-        assertThat(task.isFailed()).isTrue();
+        assertThat(task.isFailed()).isFalse();
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
                 .anySatisfy(event -> {
                     assertThat(event.getType()).isEqualTo("TASK_EXPIRE");
                     assertThat(event.getPayload()).containsEntry("taskId", task.getTaskId())
-                            .containsEntry("reason", "WINDOW_DRAW_AFTER_EXPIRE");
+                            .containsEntry("reason", "EXPIRED");
                 });
     }
     @Test
