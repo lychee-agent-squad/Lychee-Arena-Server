@@ -663,6 +663,42 @@ class DirectorInquireProjectionTest {
     }
 
     @Test
+    void matchModeRealtimeDebugExposesOnlySeedHashEvenWhenFullDebugIsEnabled() throws Exception {
+        Director director = Director.INSTANCE;
+        GameContext context = director.getGameContext();
+        context.clear();
+
+        GameConfig config = new GameConfig();
+        config.setMatchId("match_debug_seed_hidden");
+        config.setStartupMode("match");
+        config.setDebugVisibility("full");
+        config.setSeed(20260618L);
+        Director.resolveMatchSeed(config);
+        context.putBean(config);
+        context.putBean(new GameBattlefield());
+        context.putBean(new GameRoundManager());
+        context.getRequiredBean(GameBattlefield.class).getGameMap().loadMap(map());
+        context.putBean(new LycheeMatchState());
+
+        LycheeTeamState red = new LycheeTeamState();
+        red.setPlayerId(1001);
+        red.setCamp(CampType.RED);
+        red.setState("IDLE");
+        red.setCurrentNodeId("S01");
+        context.putBean(red.getPlayerId(), red);
+
+        Method inquireMethod = Director.class.getDeclaredMethod("inquire", int.class, Integer.class);
+        inquireMethod.setAccessible(true);
+        GameInquire inquire = (GameInquire) inquireMethod.invoke(director, 1, 1001);
+
+        Map<String, Object> debug = inquire.getDebug();
+        assertThat(debug).containsEntry("startupMode", "match")
+                .containsEntry("debugVisibility", "full")
+                .containsKey("seedHash");
+        assertThat(debug).doesNotContainKey("seed");
+    }
+
+    @Test
     void clientDebugInquireFullVisibilityIncludesAuthorityDump() throws Exception {
         Director director = Director.INSTANCE;
         GameContext context = director.getGameContext();

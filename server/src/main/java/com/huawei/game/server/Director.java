@@ -991,10 +991,13 @@ public class Director {
 
     private Map<String, Object> debugRuntimeMetadata(GameConfig gameConfig, Integer viewerPlayerId) {
         Map<String, Object> debug = new LinkedHashMap<>();
-        debug.put("startupMode", startupMode(gameConfig).cliValue());
+        ServerStartupMode startupMode = startupMode(gameConfig);
+        debug.put("startupMode", startupMode.cliValue());
         debug.put("debugVisibility", debugVisibilityLevel(gameConfig).cliValue());
         debug.put("localOpponent", LocalOpponentMode.from(gameConfig.getLocalOpponent()).cliValue());
-        debug.put("seed", gameConfig.getSeed());
+        if (startupMode.clientDebug()) {
+            debug.put("seed", gameConfig.getSeed());
+        }
         debug.put("seedHash", gameConfig.getSeedHash());
         if (viewerPlayerId != null) {
             debug.put("viewerPlayerId", viewerPlayerId);
