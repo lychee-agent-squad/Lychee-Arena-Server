@@ -412,6 +412,7 @@ class LycheeWindowContestService {
             addContestPlayer(gameContext, contest, attacker.getPlayerId());
             addContestPlayer(gameContext, contest, defender.getPlayerId());
             LycheeGameRoleKeeper.matchState(gameContext).getActiveContests().add(contest);
+            bountyService.recordKeyPassWindowStart(gameContext, nodeState, round, roundEvents);
             contestedPlayers.add(attacker.getPlayerId());
             addEvent(roundEvents, round, "WINDOW_CONTEST_START")
                     .put("contestId", contest.getContestId())
@@ -511,6 +512,7 @@ class LycheeWindowContestService {
             }
             recordEffectiveWindowSignals(gameContext, contest, round, roundEvents);
         }
+        recordPassWindowResultSignals(gameContext, contest, round, roundEvents);
         if ("DRAW".equals(contest.getWinnerTeamId())) {
             releaseBreakOrderReservations(gameContext, contest, null);
             boolean drawSuppressed = registerDrawRepeatSuppression(gameContext, contest, round);
@@ -1303,12 +1305,24 @@ class LycheeWindowContestService {
             return;
         }
         // 有效窗口定义为双方都非弃权且都实际付出成本；KEY_PASS 要纳入破关悬赏交火计数。
-        bountyService.recordKeyPassCombat(gameContext, nodeState, round, roundEvents);
+        if ("PASS".equals(contest.getContestType())) {
+            bountyService.recordEffectiveCombat(gameContext, nodeState);
+        } else {
+            bountyService.recordKeyPassCombat(gameContext, nodeState, round, roundEvents);
+        }
         addEvent(roundEvents, round, "WINDOW_EFFECTIVE_COMBAT")
                 .put("contestId", contest.getContestId())
                 .put("contestType", contest.getContestType())
                 .put("targetNodeId", contest.getTargetNodeId());
+    }
+
+    private void recordPassWindowResultSignals(GameContext gameContext, LycheeContestState contest, int round,
+                                               LycheeRoundEvents roundEvents) {
         if (!"PASS".equals(contest.getContestType())) {
+            return;
+        }
+        LycheeNodeState nodeState = LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(contest.getTargetNodeId());
+        if (nodeState == null) {
             return;
         }
         LycheeTeamState attacker = gameContext.getBean(LycheeTeamState.class, contest.getInitiatorPlayerId()).orElse(null);

@@ -94,10 +94,29 @@ class LycheeBountyService {
      */
     void recordKeyPassCombat(GameContext gameContext, LycheeNodeState nodeState, int round,
                              LycheeRoundEvents roundEvents) {
+        recordKeyPassCombat(gameContext, nodeState, round, roundEvents, true);
+    }
+
+    void recordKeyPassWindowStart(GameContext gameContext, LycheeNodeState nodeState, int round,
+                                  LycheeRoundEvents roundEvents) {
+        recordKeyPassCombat(gameContext, nodeState, round, roundEvents, false);
+    }
+
+    void recordEffectiveCombat(GameContext gameContext, LycheeNodeState nodeState) {
         if (nodeState == null || !"KEY_PASS".equals(nodeState.getNodeType())) {
             return;
         }
         nodeState.setEffectiveCombatCount(nodeState.getEffectiveCombatCount() + 1);
+    }
+
+    private void recordKeyPassCombat(GameContext gameContext, LycheeNodeState nodeState, int round,
+                                     LycheeRoundEvents roundEvents, boolean includeEffectiveCombat) {
+        if (nodeState == null || !"KEY_PASS".equals(nodeState.getNodeType())) {
+            return;
+        }
+        if (includeEffectiveCombat) {
+            nodeState.setEffectiveCombatCount(nodeState.getEffectiveCombatCount() + 1);
+        }
         nodeState.setKeyPassCombatCount(nodeState.getKeyPassCombatCount() + 1);
         int threshold = Math.max(1, LycheeGameRoleKeeper.ruleSet(gameContext).getBounty().getKeyPassCombatTriggerCount());
         if (nodeState.getKeyPassCombatCount() >= threshold) {
@@ -238,7 +257,10 @@ class LycheeBountyService {
         if (state == null) {
             return 0;
         }
-        return Math.max(0, state.getTotalScore());
+        if (state.isDelivered()) {
+            return Math.max(0, state.getTotalScore());
+        }
+        return Math.max(0, state.getTaskScore() + state.getBountyScore() - state.getPenaltyScore());
     }
 
     /**

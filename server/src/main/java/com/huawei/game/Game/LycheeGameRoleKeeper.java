@@ -131,6 +131,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         bountyService.expireInvalidBounties(gameContext, round, roundEvents);
         bountyService.triggerGuardHoldBounties(gameContext, round, roundEvents, preWeatherGuardDefense);
         resolveSquadOrders(gameContext, round, roundEvents);
+        bountyService.expireInvalidBounties(gameContext, round, roundEvents);
         Set<Integer> windowHandledPlayers = new HashSet<>(
                 windowContestService.resolveWindowCards(gameContext, actionMap, round, roundEvents));
         dispatchSquadActions(gameContext, actionMap, round, roundEvents);
@@ -154,6 +155,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 continue;
             }
             if (state.isDelivered()) {
+                rejectRepeatedDeliver(playerActions, state, round, roundEvents);
                 scoringService.applyPostDeliverPenalty(gameContext, state, playerActions, round, roundEvents);
                 syncPlayerMetadata(gameContext, state);
                 continue;
@@ -172,6 +174,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             weatherFreshnessService.applyFreshnessLoss(gameContext, state, movingThisRound, round, roundEvents);
             syncPlayerMetadata(gameContext, state);
         }
+        bountyService.expireInvalidBounties(gameContext, round, roundEvents);
         taskService.refreshTasks(gameContext, round, roundEvents);
     }
 
@@ -185,6 +188,20 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
     private List<LycheeTeamState> mainActionResolveOrder(GameContext gameContext, int round) {
         return resolveOrderPolicy(gameContext)
                 .teamsInResolveOrder(gameContext, ResolvePhase.MAIN_ACTION, round);
+    }
+
+    private void rejectRepeatedDeliver(GameActions actions, LycheeTeamState state, int round,
+                                       LycheeRoundEvents roundEvents) {
+        if (actions == null || actions.getActions() == null) {
+            return;
+        }
+        boolean hasDeliver = actions.getActions()
+                .stream()
+                .filter(Objects::nonNull)
+                .anyMatch(action -> action.getAction() == ActionType.DELIVER);
+        if (hasDeliver) {
+            addActionRejectedEvent(roundEvents, round, state, "ALREADY_DELIVERED");
+        }
     }
 
     /**

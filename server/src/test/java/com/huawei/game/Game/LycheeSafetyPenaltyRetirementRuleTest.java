@@ -225,6 +225,38 @@ class LycheeSafetyPenaltyRetirementRuleTest extends LycheeGameplayRuleTestSuppor
                 .anySatisfy(event -> assertThat(event.getType()).isEqualTo("POST_DELIVER_PENALTY"));
     }
     @Test
+    void repeatedDeliverAfterDeliveryReturnsRejectedEventWithoutPenalty() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getPenalty().setPostDeliverPenaltyPerAction(7);
+        ruleSet.getPenalty().setPostDeliverPenaltyCap(10);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.setCurrentNodeId("S10");
+        red.setVerified(true);
+
+        appendMain(context, 1, 1001, RoleAction.builder().action(ActionType.DELIVER).build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+        int deliveredScore = red.getTotalScore();
+        nextRound(context);
+
+        appendMain(context, 2, 1001, RoleAction.builder().action(ActionType.DELIVER).build());
+        appendWait(context, 2, 2002);
+        playRound(context);
+
+        assertThat(red.getPenaltyScore()).isZero();
+        assertThat(red.getTotalScore()).isEqualTo(deliveredScore);
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("ACTION_REJECTED");
+                    assertThat(event.getPayload()).containsEntry("playerId", 1001)
+                            .containsEntry("errorCode", "ALREADY_DELIVERED");
+                })
+                .noneSatisfy(event -> assertThat(event.getType()).isEqualTo("POST_DELIVER_PENALTY"));
+    }
+    @Test
     void postDeliverSquadActionAppliesPenaltyAndDoesNotDispatch() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");

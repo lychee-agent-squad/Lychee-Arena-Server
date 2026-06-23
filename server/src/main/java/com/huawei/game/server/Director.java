@@ -1263,7 +1263,7 @@ public class Director {
         result.setRound(round);
         result.setPlayerId(actions.getPlayerId());
         result.setAction(firstActionName(actions));
-        result.setAccepted(rejectedEvent == null || "ACTION_REJECTED".equals(rejectedEvent.getType()));
+        result.setAccepted(rejectedEvent == null);
         if (rejectedEvent == null) {
             result.setResult("ACCEPTED");
         } else {

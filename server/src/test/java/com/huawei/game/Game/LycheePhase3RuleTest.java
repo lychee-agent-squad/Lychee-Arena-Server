@@ -987,7 +987,7 @@ class LycheePhase3RuleTest {
     }
 
     @Test
-    void bountyTrailingCheckUsesPublicTotalScorePreview() {
+    void bountyTrailingCheckUsesUnfinishedComparableScore() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
         context.putBean(ruleSet);
@@ -1018,11 +1018,11 @@ class LycheePhase3RuleTest {
         playRound(context);
 
         assertThat(bounty.isCompleted()).isTrue();
-        assertThat(blue.getBountyScore()).isEqualTo(15);
+        assertThat(blue.getBountyScore()).isZero();
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
                 .anySatisfy(event -> {
                     assertThat(event.getType()).isEqualTo("BOUNTY_CLAIM");
-                    assertThat(event.getPayload()).containsEntry("scoreGranted", true);
+                    assertThat(event.getPayload()).containsEntry("scoreGranted", false);
                 });
     }
 

@@ -322,7 +322,7 @@ class DirectorInquireProjectionTest {
         GameInquire inquire = (GameInquire) inquireMethod.invoke(director, 2);
 
         assertThat(inquire.getActionResults()).hasSize(1);
-        assertThat(inquire.getActionResults().get(0).isAccepted()).isTrue();
+        assertThat(inquire.getActionResults().get(0).isAccepted()).isFalse();
         assertThat(inquire.getActionResults().get(0).getAction()).isEqualTo("MOVE");
         assertThat(inquire.getActionResults().get(0).getResult()).isEqualTo("ACTION_REJECTED");
         assertThat(inquire.getActionResults().get(0).getErrorCode()).isEqualTo("VERIFY_REQUIRED");
