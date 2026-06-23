@@ -55,9 +55,9 @@ class LycheeRouteBalanceConfigTest {
                     assertThat(weather.getRouteCostMultiplier()).containsEntry("WATER", 1.35D);
                     assertThat(weather.getProcessRoundAdd()).containsEntry("BOARD", 4)
                             .containsEntry("WATER_TRANSFER", 4);
-                });
+        });
         assertThat(map.getEdges()).filteredOn(edge -> "WATER".equals(edge.getRouteType())).hasSize(2);
-        assertThat(map.getEdges()).filteredOn(edge -> "BRANCH".equals(edge.getRouteType())).hasSize(5);
+        assertThat(map.getEdges()).filteredOn(edge -> "BRANCH".equals(edge.getRouteType())).hasSize(10);
         assertThat(map.getEdges())
                 .filteredOn(edge -> "E13".equals(edge.getEdgeId()))
                 .singleElement()

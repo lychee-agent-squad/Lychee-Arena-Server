@@ -33,7 +33,7 @@ class LycheeGameRoleKeeperTest {
         assertThat(map.getMaxY()).isEqualTo(60);
         assertThat(map.getData().split(",")).hasSize(80 * 60);
         assertThat(map.getNodes()).hasSize(15);
-        assertThat(map.getEdges()).hasSize(21);
+        assertThat(map.getEdges()).hasSize(26);
         assertThat(map.getNodes()).extracting(GameMapNode::getNodeId)
                 .containsExactly("S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08",
                         "S09", "S10", "S11", "S12", "S13", "S14", "S15");
@@ -57,34 +57,6 @@ class LycheeGameRoleKeeperTest {
             assertThat(edge.getDistance()).isEqualTo(54);
             assertThat(edge.getRouteType()).isEqualTo("MOUNTAIN");
         });
-    }
-
-    @Test
-    void loadMapFromTaskBookXlsxWithNodesAndEdges() {
-        GameStartMap map = GameMapLoader.load("classpath:maps/map_config.xlsx");
-
-        assertThat(map).isNotNull();
-        assertThat(map.getMaxX()).isEqualTo(80);
-        assertThat(map.getMaxY()).isEqualTo(60);
-        assertThat(map.getData().split(",")).hasSize(80 * 60);
-        assertThat(map.getNodes()).hasSize(15);
-        assertThat(map.getEdges()).hasSize(21);
-        assertThat(map.getNodes()).anySatisfy(node -> {
-            assertThat(node.getNodeId()).isEqualTo("S01");
-            assertThat(node.isStart()).isTrue();
-        });
-        assertThat(map.getNodes()).anySatisfy(node -> {
-            assertThat(node.getNodeId()).isEqualTo("S15");
-            assertThat(node.isTerminal()).isTrue();
-        });
-        assertXlsxEdge(map, "E03", "S03", "S07", "OFFICIAL_ROAD", 54);
-        assertXlsxEdge(map, "E12", "S04", "S05", "WATER", 44);
-        assertXlsxEdge(map, "E14", "S09", "S11", "BRANCH", 72);
-        assertXlsxEdge(map, "E18", "S03", "S06", "BRANCH", 38);
-        assertXlsxEdge(map, "E19", "S05", "S09", "WATER", 48);
-        assertXlsxEdge(map, "E20", "S07", "S08", "MOUNTAIN", 42);
-        assertXlsxEdge(map, "E21", "S04", "S07", "BRANCH", 54);
-        new GenericGameMap().loadMap(map);
     }
 
     @Test

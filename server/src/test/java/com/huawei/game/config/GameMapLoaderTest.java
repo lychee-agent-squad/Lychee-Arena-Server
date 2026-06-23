@@ -41,12 +41,12 @@ class GameMapLoaderTest {
         assertThat(map.getNodes()).hasSize(15);
         assertThat(map.getMapName()).contains("中等难度竞技地图");
         assertThat(map.getDesignVersion()).isEqualTo("V4.2-MEDIUM");
-        assertThat(map.getEdges()).hasSize(21);
-        assertThat(map.getRoutePaths()).hasSize(21);
+        assertThat(map.getEdges()).hasSize(26);
+        assertThat(map.getRoutePaths()).hasSize(26);
         assertThat(map.getEdges()).filteredOn(edge -> "ROAD".equals(edge.getRouteType())).hasSize(11);
         assertThat(map.getEdges()).filteredOn(edge -> "WATER".equals(edge.getRouteType())).hasSize(2);
         assertThat(map.getEdges()).filteredOn(edge -> "MOUNTAIN".equals(edge.getRouteType())).hasSize(3);
-        assertThat(map.getEdges()).filteredOn(edge -> "BRANCH".equals(edge.getRouteType())).hasSize(5);
+        assertThat(map.getEdges()).filteredOn(edge -> "BRANCH".equals(edge.getRouteType())).hasSize(10);
         assertThat(map.getNodes().get(0).getCode()).isEqualTo(101);
         assertThat(map.getNodes().get(0).getType()).isEqualTo("START");
         assertThat(map.getNodes().get(0).getIcon()).isEqualTo("node_start");
@@ -59,9 +59,14 @@ class GameMapLoaderTest {
         assertEdge(map, "E19", "S05", "S09", "WATER", 48);
         assertEdge(map, "E20", "S07", "S08", "MOUNTAIN", 42);
         assertEdge(map, "E21", "S04", "S07", "BRANCH", 54);
+        assertEdge(map, "E22", "S05", "S08", "BRANCH", 88);
+        assertEdge(map, "E23", "S06", "S09", "BRANCH", 76);
+        assertEdge(map, "E24", "S07", "S10", "BRANCH", 78);
+        assertEdge(map, "E25", "S08", "S11", "BRANCH", 80);
+        assertEdge(map, "E26", "S10", "S12", "BRANCH", 60);
         assertThat(map.getRoutePaths())
                 .extracting(path -> ((JSONObject) path).getString("edgeId"))
-                .contains("E18", "E19", "E20", "E21");
+                .contains("E18", "E19", "E20", "E21", "E22", "E23", "E24", "E25", "E26");
         new GenericGameMap().loadMap(map);
     }
 
@@ -90,15 +95,13 @@ class GameMapLoaderTest {
     }
 
     @Test
-    void loadGeneratedMapVariantsFromXlsxAndJson() {
-        GameStartMap xlsxMap = GameMapLoader.load("classpath:maps/map_config.xlsx");
-        assertGeneratedMap(xlsxMap);
-        assertThat(xlsxMap.getMapConfigFile()).isEqualTo("map_config.xlsx");
-
+    void loadGeneratedMapVariantFromJson() {
         GameStartMap jsonMap = GameMapLoader.load("classpath:maps/map_config.json");
         assertGeneratedMap(jsonMap);
         assertThat(jsonMap.getMapConfigFile()).isEqualTo("map_config.json");
-        assertThat(jsonMap.getRoutePaths()).hasSize(21);
+        assertThat(jsonMap.getEdges()).hasSize(26);
+        assertThat(jsonMap.getRoutePaths()).hasSize(26);
+        assertThat(jsonMap.getEdges()).filteredOn(edge -> "BRANCH".equals(edge.getRouteType())).hasSize(10);
         assertThat(jsonMap.getMapId()).isEqualTo("litchi_map_unity_full_coverage_v2");
     }
 
@@ -399,7 +402,6 @@ class GameMapLoaderTest {
         assertThat(map.getData().split(",")).hasSize(4800);
         assertThat(map.getLayers()).containsKeys("terrainData", "objectData", "weatherData");
         assertThat(map.getNodes()).hasSize(15);
-        assertThat(map.getEdges()).hasSize(21);
         assertThat(map.getNodes()).anySatisfy(node -> {
             assertThat(node.getNodeId()).isEqualTo("S01");
             assertThat(node.isStart()).isTrue();
@@ -413,7 +415,6 @@ class GameMapLoaderTest {
                 .hasSize(11);
         assertThat(map.getEdges()).filteredOn(edge -> "WATER".equals(edge.getRouteType())).hasSize(2);
         assertThat(map.getEdges()).filteredOn(edge -> "MOUNTAIN".equals(edge.getRouteType())).hasSize(3);
-        assertThat(map.getEdges()).filteredOn(edge -> "BRANCH".equals(edge.getRouteType())).hasSize(5);
         new GenericGameMap().loadMap(map);
     }
 

@@ -149,23 +149,62 @@ public class FairResolveOrderPolicy implements ResolveOrderPolicy {
             return;
         }
         long seed = gameContext.getBean(GameConfig.class).map(GameConfig::getSeed).orElse(0L);
-        ordered.sort((left, right) -> compareResolveScore(seed, phase, round, objectKey, left, right));
+        Map<Integer, Integer> ranks = resolveRanks(seed, phase, round, objectKey, ordered);
+        ordered.sort((left, right) -> {
+            int result = Integer.compare(rankOf(ranks, playerIdOf(left)), rankOf(ranks, playerIdOf(right)));
+            if (result != 0) {
+                return result;
+            }
+            return Long.compare(stableItemTieHash(left), stableItemTieHash(right));
+        });
     }
 
     /** 比较两个候选人的公平结算分，分值越小越先结算。 */
-    private <T> int compareResolveScore(long seed, ResolvePhase phase, int round, String objectKey, T left, T right) {
-        int leftPlayerId = playerIdOf(left);
-        int rightPlayerId = playerIdOf(right);
-        int result = Long.compare(resolveScore(seed, phase, round, objectKey, leftPlayerId),
-                resolveScore(seed, phase, round, objectKey, rightPlayerId));
-        if (result != 0) {
-            return result;
+    private <T> Map<Integer, Integer> resolveRanks(long seed, ResolvePhase phase, int round, String objectKey,
+                                                   List<T> ordered) {
+        List<Integer> playerIds = ordered.stream()
+                .map(this::playerIdOf)
+                .collect(Collectors.toList());
+        List<Integer> neutralOrder = neutralResolvePlayerIds(seed, phase, round, objectKey, playerIds);
+        Map<Integer, Integer> ranks = new LinkedHashMap<>();
+        for (int index = 0; index < neutralOrder.size(); index++) {
+            ranks.put(neutralOrder.get(index), index);
         }
-        result = Long.compare(playerIdentitySalt(leftPlayerId), playerIdentitySalt(rightPlayerId));
-        if (result != 0) {
-            return result;
+        return ranks;
+    }
+
+    private List<Integer> neutralResolvePlayerIds(long seed, ResolvePhase phase, int round, String objectKey,
+                                                  Collection<Integer> playerIds) {
+        List<Integer> normalizedPlayerIds = fairPlayerIds(playerIds);
+        if (normalizedPlayerIds.size() <= 1) {
+            return normalizedPlayerIds;
         }
-        return Integer.compare(leftPlayerId, rightPlayerId);
+        int startIndex = neutralStartIndex(seed, phase, round, objectKey, normalizedPlayerIds);
+        List<Integer> result = new ArrayList<>();
+        for (int index = 0; index < normalizedPlayerIds.size(); index++) {
+            result.add(normalizedPlayerIds.get((startIndex + index) % normalizedPlayerIds.size()));
+        }
+        return result;
+    }
+
+    private int neutralStartIndex(long seed, ResolvePhase phase, int round, String objectKey,
+                                  List<Integer> normalizedPlayerIds) {
+        long base = 0x9E3779B97F4A7C15L;
+        base = mix64(base ^ seed);
+        base = mix64(base ^ ((long) phase.orderSalt() * 0x100000001B3L));
+        base = mix64(base ^ stableObjectHash(objectKey));
+        base += stableTextOffset(objectKey);
+        base = mix64(base ^ stableTextHash(fairPlayersKey(normalizedPlayerIds)));
+        long tempoSlot = round <= 0 ? 0L : round / 2L;
+        return (int) Math.floorMod(base + tempoSlot, normalizedPlayerIds.size());
+    }
+
+    private int rankOf(Map<Integer, Integer> ranks, int playerId) {
+        return ranks.getOrDefault(playerId, Integer.MAX_VALUE);
+    }
+
+    private long stableItemTieHash(Object item) {
+        return stableTextHash(item == null ? "" : item.getClass().getName() + "#" + playerIdOf(item));
     }
 
     /** 汇总一次真实冲突需要写入的账本 key：全局、阶段、对象三层。 */
@@ -288,32 +327,32 @@ public class FairResolveOrderPolicy implements ResolveOrderPolicy {
     }
 
     /** 生成单个玩家在指定回合、阶段、对象下的稳定裁决分。 */
-    private long resolveScore(long seed, ResolvePhase phase, int round, String objectKey, int playerId) {
-        long score = 0x9E3779B97F4A7C15L;
-        score = mix64(score ^ seed);
-        score = mix64(score ^ ((long) phase.orderSalt() * 0x100000001B3L));
-        score = mix64(score ^ ((long) round * 0xBF58476D1CE4E5B9L));
-        score = mix64(score ^ stableObjectHash(objectKey));
-        score = mix64(score ^ playerIdentitySalt(playerId));
-        return score;
-    }
-
     /** 将玩家编号转换为无大小语义的身份盐。 */
-    private long playerIdentitySalt(int playerId) {
-        return mix64(((long) playerId) ^ 0xD1B54A32D192ED03L);
-    }
-
     /** 对争用对象生成稳定哈希，避免直接依赖 JVM 或集合遍历顺序。 */
     private long stableObjectHash(String objectKey) {
-        if (objectKey == null || objectKey.trim().isEmpty()) {
+        return stableTextHash(objectKey);
+    }
+
+    private long stableTextHash(String value) {
+        String text = value == null ? "" : value;
+        if (text.trim().isEmpty()) {
             return 0L;
         }
         long hash = 0xCBF29CE484222325L;
-        for (int index = 0; index < objectKey.length(); index++) {
-            hash ^= objectKey.charAt(index);
+        for (int index = 0; index < text.length(); index++) {
+            hash ^= text.charAt(index);
             hash *= 0x100000001B3L;
         }
         return mix64(hash);
+    }
+
+    private long stableTextOffset(String value) {
+        String text = value == null ? "" : value;
+        long offset = 0L;
+        for (int index = 0; index < text.length(); index++) {
+            offset += (long) (index + 1) * text.charAt(index);
+        }
+        return offset;
     }
 
     /** SplitMix64 雪崩混合函数，用于打散连续编号和连续回合。 */

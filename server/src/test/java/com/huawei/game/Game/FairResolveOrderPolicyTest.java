@@ -128,6 +128,30 @@ class FairResolveOrderPolicyTest {
     }
 
     @Test
+    void repeatedSameObjectOddRoundResolveOrderIsBalancedExactly() {
+        GameContext context = contextWithTeams(5, 25, 20260622L);
+        Map<Integer, Integer> firstPlayerCounts = new LinkedHashMap<>();
+        Integer previousFirstPlayerId = null;
+
+        for (int round = 1; round <= 23; round += 2) {
+            int firstPlayerId = policy.playerIdsInResolveOrder(context, java.util.Arrays.asList(5, 25),
+                    ResolvePhase.OBJECT_LOCK, round, "PROCESS:S14:VERIFY").get(0);
+            if (previousFirstPlayerId != null) {
+                assertThat(firstPlayerId)
+                        .as("same object odd-round mirror conflicts should not give consecutive tempo to one player")
+                        .isNotEqualTo(previousFirstPlayerId);
+            }
+            previousFirstPlayerId = firstPlayerId;
+            firstPlayerCounts.merge(firstPlayerId, 1, Integer::sum);
+        }
+
+        assertThat(firstPlayerCounts)
+                .as("same object repeated odd-round ordering should rotate slots instead of tracking playerId size")
+                .containsEntry(5, 6)
+                .containsEntry(25, 6);
+    }
+
+    @Test
     void repeatedConflictOrderUsesObjectLedgerBeforeStableHashTieBreak() {
         GameContext context = contextWithTeams(5, 25, 20260622L);
         context.putBean(new LycheeMatchState());
