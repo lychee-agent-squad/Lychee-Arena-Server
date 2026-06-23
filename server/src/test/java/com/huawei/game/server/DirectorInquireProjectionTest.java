@@ -1142,6 +1142,7 @@ class DirectorInquireProjectionTest {
         context.putBean(state.getPlayerId(), state);
 
         GameOverMessage message = director.gameOverMessage();
+        assertThat(message.getMsg_data().getOverReason()).isEqualTo("TIME_LIMIT");
         GameOverPlayer player = message.getMsg_data().getPlayers().get(0);
         LycheeScoreDetail scoreDetail = (LycheeScoreDetail) player.getScoreDetail();
 
@@ -1263,7 +1264,7 @@ class DirectorInquireProjectionTest {
         assertThat(overFrame.getString("type")).isEqualTo("over");
         assertThat(overFrame.getString("matchId")).isEqualTo("match_replay_over");
         assertThat(overFrame.getString("resultType")).isEqualTo("NORMAL");
-        assertThat(overFrame.getString("overReason")).isEqualTo("TIME_LIMIT");
+        assertThat(overFrame.getString("overReason")).isEqualTo("ALL_DELIVERED");
         assertThat(overFrame.getIntValue("winnerPlayerId")).isEqualTo(1001);
         assertThat(overFrame.getJSONArray("players")).hasSize(2);
         JSONObject redFrame = overFrame.getJSONArray("players")

@@ -819,7 +819,7 @@ public class Director {
             return;
         }
         gameOver.setResultType("NORMAL");
-        gameOver.setOverReason("TIME_LIMIT");
+        gameOver.setOverReason(allPlayersDelivered(gameOver) ? "ALL_DELIVERED" : "TIME_LIMIT");
         gameOver.getPlayers()
                 .stream()
                 .filter(player -> player.getTotalScore() == topScore)
@@ -828,6 +828,11 @@ public class Director {
     }
 
     /** 应用未完成分数。 */
+    private boolean allPlayersDelivered(GameOver gameOver) {
+        return !gameOver.getPlayers().isEmpty()
+                && gameOver.getPlayers().stream().allMatch(GameOverPlayer::isDelivered);
+    }
+
     private void applyUnfinishedScore(LycheeTeamState state) {
         LycheeRuleSet.ScoringRules scoring = LycheeGameRoleKeeper.ruleSet(gameContext).getScoring();
         int taskScore = Math.min(Math.max(0, scoring.getUnfinishedTaskScoreCap()),
