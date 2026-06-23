@@ -243,7 +243,9 @@ class LycheeMatchInitializer {
     }
 
     private String weatherRegion(LycheeRuleSet.WeatherRule weatherRule) {
-        if (weatherRule.getRegion() != null && !weatherRule.getRegion().trim().isEmpty()) {
+        String region = weatherRule.getRegion();
+        if (region != null && !region.trim().isEmpty()
+                && (!"ALL".equals(region) || "HOT".equals(weatherRule.getType()))) {
             return weatherRule.getRegion();
         }
         return defaultWeatherRegion(weatherRule.getType());

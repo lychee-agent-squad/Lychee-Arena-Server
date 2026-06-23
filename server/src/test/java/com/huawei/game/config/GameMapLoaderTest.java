@@ -38,6 +38,11 @@ class GameMapLoaderTest {
         assertThat(map.getMaxY()).isEqualTo(60);
         assertThat(map.getData().split(",")).hasSize(4800);
         assertThat(map.getLayers()).containsKeys("terrainData", "objectData", "weatherData");
+        assertThat(map.getWeatherRegionRule()).containsKeys("HOT", "HEAVY_RAIN", "MOUNTAIN_FOG");
+        assertThat(map.getWeatherRegionRule().get("HOT").getWeatherRegionCode()).isEqualTo(1);
+        assertThat(map.getWeatherRegionRule().get("HOT").getRenderMode()).isEqualTo("FULLSCREEN_OVERLAY");
+        assertThat(map.getWeatherRegionRule().get("HEAVY_RAIN").getWeatherRegionCode()).isEqualTo(2);
+        assertThat(map.getWeatherRegionRule().get("MOUNTAIN_FOG").getWeatherRegionCode()).isEqualTo(3);
         assertThat(map.getNodes()).hasSize(15);
         assertThat(map.getMapName()).contains("中等难度竞技地图");
         assertThat(map.getDesignVersion()).isEqualTo("V4.2-MEDIUM");

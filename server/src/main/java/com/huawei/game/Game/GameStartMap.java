@@ -60,6 +60,9 @@ public class GameStartMap {
      */
     private List<Object> routePaths = new ArrayList<>();
 
+    /** 天气类型到地图天气区域编码、渲染方式的映射。 */
+    private Map<String, WeatherRegionRule> weatherRegionRule = new LinkedHashMap<>();
+
     /**
      * 可选玩法绑定。存在时，地图相关点位从 map_config.json 派生；不存在时兼容旧 rule-set 配置。
      */
@@ -107,5 +110,14 @@ public class GameStartMap {
 
         /** 宫宴冲刺提前触发排除点位。 */
         private List<String> rushExcludedNodeIds = new ArrayList<>();
+    }
+    @Getter
+    @Setter
+    public static class WeatherRegionRule {
+        /** 天气区域格子中的编码值。 */
+        private int weatherRegionCode;
+
+        /** 前端渲染方式，例如 FULLSCREEN_OVERLAY 或 REGION_OVERLAY。 */
+        private String renderMode;
     }
 }

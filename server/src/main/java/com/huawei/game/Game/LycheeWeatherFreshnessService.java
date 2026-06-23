@@ -11,6 +11,8 @@ import java.util.stream.Collectors;
  */
 @Slf4j
 class LycheeWeatherFreshnessService {
+    private final LycheeWeatherRegionService weatherRegionService = new LycheeWeatherRegionService();
+
 
     /**
      * 获取初始鲜度阈值。
@@ -93,10 +95,11 @@ class LycheeWeatherFreshnessService {
     /**
      * 根据当前天气叠加路线移动代价乘数。
      */
-    double weatherMoveMultiplier(GameContext gameContext, String routeType, int round) {
-        String safeRouteType = Objects.toString(routeType, "");
+    double weatherMoveMultiplier(GameContext gameContext, LycheeTeamState state, GameMapEdge edge, int round) {
+        String safeRouteType = edge == null ? "" : Objects.toString(edge.getRouteType(), "");
         return activeWeather(gameContext, round)
                 .stream()
+                .filter(weather -> weatherRegionService.appliesToMovement(gameContext, state, edge, weather))
                 .mapToDouble(weather -> weather.getRouteCostMultiplier().getOrDefault(safeRouteType, 1.0D))
                 .reduce(1.0D, (left, right) -> left * right);
     }
@@ -104,14 +107,21 @@ class LycheeWeatherFreshnessService {
     /**
      * 按天气叠加处理类动作耗时修正值，返回本次回合所有生效天气的增量和。
      */
-    int processRoundAdd(GameContext gameContext, String processType, int round) {
+    int processRoundAdd(GameContext gameContext, String processType, String nodeId, int round) {
         if (round <= 0 || processType == null) {
             return 0;
         }
         return activeWeather(gameContext, round)
                 .stream()
+                .filter(weather -> weatherRegionService.appliesToProcess(gameContext, weather, processType, nodeId))
                 .mapToInt(weather -> weather.getProcessRoundAdd().getOrDefault(processType, 0))
                 .sum();
+    }
+
+    /** 判断目标节点是否命中当前生效的指定天气。 */
+    boolean activeWeatherTypeAtNode(GameContext gameContext, String weatherType, String nodeId, int round) {
+        return weatherRegionService.activeWeatherTypeAtNode(gameContext, weatherType, nodeId, round,
+                activeWeather(gameContext, round));
     }
 
     /**
@@ -273,28 +283,7 @@ class LycheeWeatherFreshnessService {
 
     private boolean weatherAppliesToState(GameContext gameContext, LycheeTeamState state,
                                           boolean movingThisRound, LycheeWeatherEvent weather) {
-        String region = Objects.toString(weather.getRegion(), "ALL");
-        if ("ALL".equals(region) || region.trim().isEmpty()) {
-            return true;
-        }
-        if ("WATER".equals(region)) {
-            if (movingThisRound && "WATER".equals(state.getRouteType())) {
-                return true;
-            }
-            LycheeNodeState node = LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(state.getCurrentNodeId());
-            return node != null && ("DOCK".equals(node.getNodeType())
-                    || "BOARD".equals(node.getProcessType())
-                    || "WATER_TRANSFER".equals(node.getProcessType()));
-        }
-        if ("MOUNTAIN".equals(region)) {
-            if (movingThisRound && "MOUNTAIN".equals(state.getRouteType())) {
-                return true;
-            }
-            LycheeNodeState node = LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(state.getCurrentNodeId());
-            return node != null && ("MOUNTAIN".equals(node.getNodeType())
-                    || "MOUNTAIN_PASS".equals(node.getNodeType()));
-        }
-        return false;
+        return weatherRegionService.appliesToFreshness(gameContext, state, movingThisRound, weather);
     }
 
     /**

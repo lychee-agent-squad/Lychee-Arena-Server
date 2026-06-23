@@ -151,6 +151,7 @@ public final class GameMapLoader {
         map.setNodes(readUnityNodes(root.getJSONArray("nodes")));
         map.setEdges(readUnityEdges(root.getJSONArray("edges")));
         map.setRoutePaths(rawList(root.getJSONArray("routePaths")));
+        map.setWeatherRegionRule(readWeatherRegionRule(root.getJSONObject("weatherRegionRule")));
         map.setGameplay(root.getObject("gameplay", GameStartMap.GameplayConfig.class));
         return map;
     }
@@ -224,6 +225,25 @@ public final class GameMapLoader {
     }
 
     /** 规范化地图节点和路线别名。 */
+    /** 读取天气区域编码与渲染方式配置。 */
+    private static Map<String, GameStartMap.WeatherRegionRule> readWeatherRegionRule(JSONObject object) {
+        Map<String, GameStartMap.WeatherRegionRule> rules = new LinkedHashMap<>();
+        if (object == null) {
+            return rules;
+        }
+        for (String weatherType : object.keySet()) {
+            JSONObject item = object.getJSONObject(weatherType);
+            if (item == null) {
+                continue;
+            }
+            GameStartMap.WeatherRegionRule rule = new GameStartMap.WeatherRegionRule();
+            rule.setWeatherRegionCode(item.getIntValue("weatherRegionCode"));
+            rule.setRenderMode(item.getString("renderMode"));
+            rules.put(weatherType, rule);
+        }
+        return rules;
+    }
+
     private static void normalizeAliases(GameStartMap map) {
         if (map == null) {
             throw new GameException("Map json can't be empty.");

@@ -567,7 +567,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         state.setFreshnessRouteTypeThisRound(edge.getRouteType());
         recordRouteProgress(state, edge.getRouteType());
         state.setEdgeProgressMs(Math.min(state.getEdgeTotalMs(),
-                state.getEdgeProgressMs() + tickProgressMs(gameContext, state, edge.getRouteType(), round)));
+                state.getEdgeProgressMs() + tickProgressMs(gameContext, state, edge, round)));
         state.setMoveProgressRound((int) Math.ceil(state.getEdgeProgressMs() / 1000.0D));
         state.setEdgeProgressPermille(edgeProgressPermille(state));
         state.setMoveProgress(state.getEdgeTotalMs() <= 0 ? 0.0D
@@ -649,7 +649,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         Optional<GameMapEdge> edgeOpt = findEdge(getStartMap(gameContext), state.getCurrentNodeId(), targetNodeId);
         int routeRound = edgeOpt
                 .map(edge -> (int) Math.ceil(travelCostMs(gameContext, edge)
-                        / (double) tickProgressMs(gameContext, state, edge.getRouteType(), round)))
+                        / (double) tickProgressMs(gameContext, state, edge, round)))
                 .orElse(0);
         return Math.max(1, routeRound + Math.max(0, timeTaxRound));
     }
@@ -722,7 +722,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
     }
 
     /** 计算当前 Tick 推进毫秒数。 */
-    private int tickProgressMs(GameContext gameContext, LycheeTeamState state, String routeType, int round) {
+    private int tickProgressMs(GameContext gameContext, LycheeTeamState state, GameMapEdge edge, int round) {
         int progress = 1000;
         for (LycheeBuffState buff : state.getBuffs()) {
             if ("RUSH_SPEED".equals(buff.getType())) {
@@ -733,7 +733,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 progress = Math.max(progress, 1150);
             }
         }
-        double weatherMultiplier = weatherFreshnessService.weatherMoveMultiplier(gameContext, routeType, round);
+        double weatherMultiplier = weatherFreshnessService.weatherMoveMultiplier(gameContext, state, edge, round);
         return Math.max(1, (int) Math.floor(progress / Math.max(1.0D, weatherMultiplier)));
     }
 
@@ -1400,9 +1400,9 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         LycheeRuleSet.SquadRules squadRules = ruleSet(gameContext).getSquad();
         int delay = Math.max(squadRules.getDelayMinRound(),
                 (int) Math.ceil(distance / (double) Math.max(1, squadRules.getDelayDivisor())));
-        if ("SCOUT".equals(squadEffectType(actionType.name(), tactic)) && weatherFreshnessService.activeWeather(gameContext, round)
-                .stream()
-                .anyMatch(weather -> "MOUNTAIN_FOG".equals(weather.getType()))) {
+        if ("SCOUT".equals(squadEffectType(actionType.name(), tactic))
+                && weatherFreshnessService.activeWeatherTypeAtNode(gameContext, "MOUNTAIN_FOG",
+                target.getNodeId(), round)) {
             delay += squadRules.getMountainFogScoutExtraRound();
         }
         return Math.min(squadRules.getDelayMaxRound(), delay);
@@ -1654,7 +1654,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         if (round <= 0 || processType == null) {
             return baseRound;
         }
-        int weatherAdd = weatherFreshnessService.processRoundAdd(gameContext, processType, round);
+        int weatherAdd = weatherFreshnessService.processRoundAdd(gameContext, processType, nodeId, round);
         // 处理站点的天气加时来自配置，主要覆盖暴雨下码头/水驿处理 +3 秒。
         int totalRound = Math.max(1, baseRound + weatherAdd);
         return applyScoutMarkerToProcess(gameContext, state, nodeId, processType, totalRound, round, roundEvents);

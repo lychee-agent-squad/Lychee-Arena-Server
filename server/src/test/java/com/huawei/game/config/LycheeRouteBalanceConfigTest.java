@@ -28,6 +28,7 @@ class LycheeRouteBalanceConfigTest {
                 .filteredOn(weather -> "MOUNTAIN_FOG".equals(weather.getType()))
                 .singleElement()
                 .satisfies(weather -> {
+                    assertThat(weather.getRegion()).isEqualTo("MOUNTAIN");
                     assertThat(weather.getFreshnessMultiplier()).isEqualTo(1.0D);
                     assertThat(weather.getRouteCostMultiplier()).containsEntry("MOUNTAIN", 1.10D);
                 });
@@ -52,6 +53,7 @@ class LycheeRouteBalanceConfigTest {
                 .filteredOn(weather -> "HEAVY_RAIN".equals(weather.getType()))
                 .singleElement()
                 .satisfies(weather -> {
+                    assertThat(weather.getRegion()).isEqualTo("WATER");
                     assertThat(weather.getRouteCostMultiplier()).containsEntry("WATER", 1.35D);
                     assertThat(weather.getProcessRoundAdd()).containsEntry("BOARD", 4)
                             .containsEntry("WATER_TRANSFER", 4);

@@ -1021,7 +1021,7 @@
   "weatherRegionRule": {
     "HOT": {
       "weatherRegionCode": 1,
-      "renderMode": "FULLSCREEN_OR_HEAT_OVERLAY"
+      "renderMode": "FULLSCREEN_OVERLAY"
     },
     "HEAVY_RAIN": {
       "weatherRegionCode": 2,

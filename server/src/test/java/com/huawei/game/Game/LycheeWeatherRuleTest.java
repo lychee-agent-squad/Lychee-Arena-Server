@@ -69,6 +69,85 @@ class LycheeWeatherRuleTest extends LycheeGameplayRuleTestSupport {
         LycheeTeamState hotRed = hotContext.getRequiredBean(LycheeTeamState.class, 1001);
         assertThat(hotRed.getFreshness()).isEqualTo(99.91D);
     }
+
+    @Test
+    void heavyRainProcessAddRequiresTargetNodeInsideWeatherRegionGrid() {
+        GameStartMap map = phase3Map();
+        map.getLayers().put("weatherData", "0,0,0,0,0,0");
+        GameContext context = createContext(defaultConfig(), map);
+        LycheeRuleSet ruleSet = testRuleSet("HEAVY_RAIN");
+        ruleSet.getWeatherEvents().get(0).setRegion("WATER");
+        ruleSet.getWeatherEvents().get(0).getProcessRoundAdd().put("BOARD", 3);
+        ruleSet.getProcessNodes().add(processNode("S04", "BOARD", 6, true));
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.setCurrentNodeId("S04");
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.PROCESS)
+                .targetNodeId("S04")
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        assertThat(red.getCurrentProcessType()).isEqualTo("BOARD");
+        assertThat(red.getProcessTotalRound()).isEqualTo(6);
+        assertThat(red.getProcessRemainingRound()).isEqualTo(5);
+    }
+
+    @Test
+    void mountainFogScoutDelayRequiresTargetNodeInsideWeatherRegionGrid() {
+        GameStartMap map = phase3Map();
+        map.getLayers().put("weatherData", "0,0,0,0,0,0");
+        GameContext context = createContext(defaultConfig(), map);
+        LycheeRuleSet ruleSet = testRuleSet("MOUNTAIN_FOG");
+        ruleSet.getWeatherEvents().get(0).setRegion("MOUNTAIN");
+        ruleSet.getSquad().setDelayMinRound(1);
+        ruleSet.getSquad().setDelayDivisor(99);
+        ruleSet.getSquad().setMountainFogScoutExtraRound(2);
+        context.putBean(ruleSet);
+        keeper.init(context);
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.SQUAD_SCOUT)
+                .targetNodeId("S03")
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getSquadOrders())
+                .singleElement()
+                .extracting(LycheeSquadOrder::getCompleteRound)
+                .isEqualTo(2);
+    }
+
+    @Test
+    void mountainFogScoutDelayAppliesWhenTargetNodeInsideWeatherRegionGrid() {
+        GameStartMap map = phase3Map();
+        map.getLayers().put("weatherData", "0,0,3,0,0,0");
+        GameContext context = createContext(defaultConfig(), map);
+        LycheeRuleSet ruleSet = testRuleSet("MOUNTAIN_FOG");
+        ruleSet.getWeatherEvents().get(0).setRegion("MOUNTAIN");
+        ruleSet.getSquad().setDelayMinRound(1);
+        ruleSet.getSquad().setDelayDivisor(99);
+        ruleSet.getSquad().setMountainFogScoutExtraRound(2);
+        context.putBean(ruleSet);
+        keeper.init(context);
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.SQUAD_SCOUT)
+                .targetNodeId("S03")
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getSquadOrders())
+                .singleElement()
+                .extracting(LycheeSquadOrder::getCompleteRound)
+                .isEqualTo(4);
+    }
+
     @Test
     void weatherFreshnessMultiplierOnlyAppliesInsideWeatherRegion() {
         GameContext rainRoadContext = createContext(defaultConfig(), phase3Map());

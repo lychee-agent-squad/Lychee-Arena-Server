@@ -77,8 +77,8 @@
   ],
   "weatherEvents": [
     {"weatherId": "W_01", "type": "HOT", "startRound": 80, "durationRound": 60, "freshnessMultiplier": 1.5},
-    {"weatherId": "W_02", "type": "HEAVY_RAIN", "startRound": 200, "durationRound": 60, "freshnessMultiplier": 1.3, "routeCostMultiplier": {"WATER": 1.35}, "processRoundAdd": {"BOARD": 4, "WATER_TRANSFER": 4}},
-    {"weatherId": "W_03", "type": "MOUNTAIN_FOG", "startRound": 320, "durationRound": 60, "freshnessMultiplier": 1.0, "routeCostMultiplier": {"MOUNTAIN": 1.10}},
+    {"weatherId": "W_02", "type": "HEAVY_RAIN", "region": "WATER", "startRound": 200, "durationRound": 60, "freshnessMultiplier": 1.3, "routeCostMultiplier": {"WATER": 1.35}, "processRoundAdd": {"BOARD": 4, "WATER_TRANSFER": 4}},
+    {"weatherId": "W_03", "type": "MOUNTAIN_FOG", "region": "MOUNTAIN", "startRound": 320, "durationRound": 60, "freshnessMultiplier": 1.0, "routeCostMultiplier": {"MOUNTAIN": 1.10}},
     {"weatherId": "W_04", "type": "HOT", "startRound": 440, "durationRound": 60, "freshnessMultiplier": 1.5}
   ],
   "weatherPolicy": {
