@@ -130,6 +130,55 @@ class LycheeSquadRuleTest extends LycheeGameplayRuleTestSupport {
                 .anySatisfy(event -> assertThat(event.getPayload())
                         .containsEntry("errorCode", "INVALID_ACTION_CONFLICT"));
     }
+
+    @Test
+    void squadClearRejectsNonObstacleTargetAtDispatchWithoutSpendingManpower() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        context.putBean(testRuleSet("CLEAR"));
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeNodeState target = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S10");
+        target.setHasObstacle(false);
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.SQUAD_CLEAR)
+                .targetNodeId("S10")
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        assertThat(red.getSquadAvailable()).isEqualTo(8);
+        assertThat(red.getSquadInFlight()).isZero();
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getSquadOrders()).isEmpty();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "OBSTACLE_NOT_FOUND"));
+    }
+
+    @Test
+    void squadGuardDeltaRejectsWrongGuardTargetAtDispatchWithoutSpendingManpower() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        context.putBean(testRuleSet("CLEAR"));
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeNodeState target = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S10");
+        target.setGuard(LycheeGuardState.of("BLUE", 2, 7, 1));
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.SQUAD_REINFORCE)
+                .targetNodeId("S10")
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        assertThat(red.getSquadAvailable()).isEqualTo(8);
+        assertThat(red.getSquadInFlight()).isZero();
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getSquadOrders()).isEmpty();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "TARGET_NOT_FOUND"));
+    }
+
     @Test
     void obstacleBlocksMoveUntilSquadClearLands() {
         GameContext context = createContext(defaultConfig(), phase3Map());

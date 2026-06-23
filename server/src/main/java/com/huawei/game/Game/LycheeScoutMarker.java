@@ -8,7 +8,7 @@ import lombok.Setter;
  */
 @Getter
 @Setter
-class LycheeScoutMarker {
+public class LycheeScoutMarker {
     /** 标记作用的目标节点。 */
     private String nodeId;
 

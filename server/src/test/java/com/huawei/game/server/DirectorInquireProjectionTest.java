@@ -19,6 +19,7 @@ import com.huawei.game.Game.LycheeNodeState;
 import com.huawei.game.Game.LycheeReplayEvent;
 import com.huawei.game.Game.LycheeRoundEvents;
 import com.huawei.game.Game.LycheeScoreDetail;
+import com.huawei.game.Game.LycheeScoutMarker;
 import com.huawei.game.Game.LycheeTaskState;
 import com.huawei.game.Game.LycheeTeamState;
 import com.huawei.game.Game.LycheeWeatherEvent;
@@ -754,7 +755,7 @@ class DirectorInquireProjectionTest {
     }
 
     @Test
-    void nodeViewContainsScoutedMarkersForViewerTeam() throws Exception {
+    void nodeViewContainsLiveScoutMarkersForViewerTeam() throws Exception {
         Director director = Director.INSTANCE;
         GameContext context = director.getGameContext();
         context.clear();
@@ -775,18 +776,27 @@ class DirectorInquireProjectionTest {
         red.setPlayerId(1001);
         red.setCamp(CampType.RED);
         red.getScoutedNodeIds().add(node.getNodeId());
+        red.getScoutMarkers().put(node.getNodeId(), java.util.Arrays.asList(
+                scoutMarker(node.getNodeId(), 13, 1, 3),
+                scoutMarker(node.getNodeId(), 20, 1, 3)));
         context.putBean(red.getPlayerId(), red);
 
         Method inquireMethod = Director.class.getDeclaredMethod("inquire", int.class, Integer.class);
         inquireMethod.setAccessible(true);
-        GameInquire inquire = (GameInquire) inquireMethod.invoke(director, 1, 1001);
+        GameInquire inquire = (GameInquire) inquireMethod.invoke(director, 10, 1001);
 
         JSONObject nodeJson = (JSONObject) JSON.toJSON(inquire.getNodes().get(0));
-        assertThat(nodeJson.getJSONArray("scouted")).hasSize(1);
+        assertThat(nodeJson.getJSONArray("scouted")).hasSize(2);
         assertThat(nodeJson.getJSONArray("scouted").getJSONObject(0))
                 .containsEntry("teamId", "RED")
-                .containsEntry("remainRound", 45)
-                .containsEntry("processReduceRound", 2);
+                .containsEntry("remainRound", 3)
+                .containsEntry("processReduceRound", 3)
+                .containsEntry("remainingTriggers", 1);
+        assertThat(nodeJson.getJSONArray("scouted").getJSONObject(1))
+                .containsEntry("teamId", "RED")
+                .containsEntry("remainRound", 10)
+                .containsEntry("processReduceRound", 3)
+                .containsEntry("remainingTriggers", 1);
     }
 
     @Test
@@ -1231,6 +1241,15 @@ class DirectorInquireProjectionTest {
 
     private String readUtf8(Path path) throws Exception {
         return new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
+    }
+
+    private LycheeScoutMarker scoutMarker(String nodeId, int expireRound, int remainingTriggers, int processReduceRound) {
+        LycheeScoutMarker marker = new LycheeScoutMarker();
+        marker.setNodeId(nodeId);
+        marker.setExpireRound(expireRound);
+        marker.setRemainingTriggers(remainingTriggers);
+        marker.setProcessReduceRound(processReduceRound);
+        return marker;
     }
 
     private GameStartMap map() {

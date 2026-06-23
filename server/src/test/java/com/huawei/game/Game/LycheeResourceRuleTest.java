@@ -182,6 +182,65 @@ class LycheeResourceRuleTest extends LycheeGameplayRuleTestSupport {
                     assertThat(event.getPayload()).containsEntry("targetNodeId", "S04");
                 });
     }
+
+    @Test
+    void multipleScoutMarkersOnSameNodeAreConsumedOneAtATime() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        LycheeRuleSet.ResourceEffect intel = new LycheeRuleSet.ResourceEffect();
+        intel.setEffectType("REVEAL_NODE");
+        ruleSet.getResourceEffects().put("INTEL", intel);
+        ruleSet.getProcessNodes().add(processNode("S04", "BOARD", 6, true));
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.setCurrentNodeId("S04");
+        red.getResources().put("INTEL", 2);
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.USE_RESOURCE)
+                .resourceType("INTEL")
+                .targetNodeId("S04")
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+        nextRound(context);
+
+        appendMain(context, 2, 1001, RoleAction.builder()
+                .action(ActionType.USE_RESOURCE)
+                .resourceType("INTEL")
+                .targetNodeId("S04")
+                .build());
+        appendWait(context, 2, 2002);
+        playRound(context);
+        nextRound(context);
+
+        appendMain(context, 3, 1001, RoleAction.builder()
+                .action(ActionType.PROCESS)
+                .targetNodeId("S04")
+                .build());
+        appendWait(context, 3, 2002);
+        playRound(context);
+        assertThat(red.getProcessTotalRound()).isEqualTo(3);
+        nextRound(context);
+
+        for (int round = 4; round <= 5; round++) {
+            appendWait(context, round, 1001);
+            appendWait(context, round, 2002);
+            playRound(context);
+            nextRound(context);
+        }
+
+        appendMain(context, 6, 1001, RoleAction.builder()
+                .action(ActionType.PROCESS)
+                .targetNodeId("S04")
+                .build());
+        appendWait(context, 6, 2002);
+        playRound(context);
+
+        assertThat(red.getProcessTotalRound()).isEqualTo(3);
+    }
+
     @Test
     void arrivalFreshnessUsesCompletedEdgeRouteTypeInsteadOfDefaultMoveFallback() {
         GameContext context = createContext(defaultConfig(), phase3Map());

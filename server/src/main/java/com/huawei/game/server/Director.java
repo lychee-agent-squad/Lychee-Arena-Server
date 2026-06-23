@@ -25,6 +25,7 @@ import com.huawei.game.Game.LycheeNodeState;
 import com.huawei.game.Game.LycheeReplayEvent;
 import com.huawei.game.Game.LycheeRoundEvents;
 import com.huawei.game.Game.LycheeScoreDetail;
+import com.huawei.game.Game.LycheeScoutMarker;
 import com.huawei.game.Game.LycheeTeamState;
 import com.huawei.game.Game.LycheeWeatherEvent;
 import com.huawei.game.Game.ResolveOrderPolicy;
@@ -1084,12 +1085,21 @@ public class Director {
         view.setCanWindow(node.isCanWindow());
         view.setResourceVisible(true);
         view.setResourceStock(new LinkedHashMap<>(node.getResourceStock()));
-        if (viewer != null && viewer.getScoutedNodeIds().contains(node.getNodeId())) {
-            Map<String, Object> scouted = new LinkedHashMap<>();
-            scouted.put("teamId", viewer.getCamp().name());
-            scouted.put("remainRound", 45);
-            scouted.put("processReduceRound", 2);
-            view.getScouted().add(scouted);
+        List<LycheeScoutMarker> scoutMarkers = viewer == null ? null : viewer.getScoutMarkers().get(node.getNodeId());
+        if (viewer != null && scoutMarkers != null) {
+            for (LycheeScoutMarker marker : scoutMarkers) {
+                if (marker == null || marker.getRemainingTriggers() <= 0
+                        || (marker.getExpireRound() > 0 && round > marker.getExpireRound())) {
+                    continue;
+                }
+                Map<String, Object> scouted = new LinkedHashMap<>();
+                scouted.put("teamId", viewer.getCamp().name());
+                scouted.put("remainRound", marker.getExpireRound() <= 0 ? 0
+                        : Math.max(0, marker.getExpireRound() - round));
+                scouted.put("processReduceRound", marker.getProcessReduceRound());
+                scouted.put("remainingTriggers", marker.getRemainingTriggers());
+                view.getScouted().add(scouted);
+            }
         }
         return view;
     }

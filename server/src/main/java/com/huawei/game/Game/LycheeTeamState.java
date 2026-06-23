@@ -196,8 +196,8 @@ public class LycheeTeamState {
     /** 已探路站点集合。 */
     private Set<String> scoutedNodeIds = new HashSet<>();
 
-    /** 当前仍可触发减时的己方探路标记。 */
-    private Map<String, LycheeScoutMarker> scoutMarkers = new LinkedHashMap<>();
+    /** 当前仍可触发减时的己方探路标记，按节点保存 FIFO 队列。 */
+    private Map<String, List<LycheeScoutMarker>> scoutMarkers = new LinkedHashMap<>();
 
     /** 当前主读条已经锁定使用的探路标记节点。 */
     private String currentScoutMarkerNodeId;

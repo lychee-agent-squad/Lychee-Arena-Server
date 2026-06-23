@@ -1363,6 +1363,11 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_FOUND");
                 continue;
             }
+            String targetError = squadDispatchTargetError(gameContext, state, action.getAction().name(), tactic, target);
+            if (targetError != null) {
+                addActionRejectedEvent(roundEvents, round, state, targetError);
+                continue;
+            }
             if (state.getSquadAvailable() < tactic.getManpowerCost()) {
                 addActionRejectedEvent(roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
                 continue;
@@ -1389,6 +1394,26 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                     .put("targetNodeId", order.getTargetNodeId())
                     .put("completeRound", order.getCompleteRound());
         }
+    }
+
+    /** 校验小分队提交时目标是否满足该战术的当前条件。 */
+    private String squadDispatchTargetError(GameContext gameContext, LycheeTeamState state, String actionType,
+                                            LycheeRuleSet.SquadTacticRule tactic, LycheeNodeState target) {
+        String effectType = squadEffectType(actionType, tactic);
+        if ("CLEAR_OBSTACLE".equals(effectType) && !target.isHasObstacle()) {
+            return "OBSTACLE_NOT_FOUND";
+        }
+        if ("GUARD_DEFENSE_DELTA".equals(effectType)) {
+            LycheeGuardState guard = target.getGuard();
+            boolean ownGuardRequired = tactic.getDefenseDelta() >= 0;
+            String teamId = state.getCamp() == null ? null : state.getCamp().name();
+            boolean validGuard = guard != null && guard.isActive()
+                    && (ownGuardRequired == Objects.equals(guard.getOwnerTeamId(), teamId));
+            if (!validGuard) {
+                return "TARGET_NOT_FOUND";
+            }
+        }
+        return null;
     }
 
     /** 处理小分队延迟逻辑。 */
@@ -1660,7 +1685,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         return applyScoutMarkerToProcess(gameContext, state, nodeId, processType, totalRound, round, roundEvents);
     }
 
-    /** 为队伍添加或刷新目标节点的己方探路标记。 */
+    /** 为队伍添加目标节点的己方探路标记。 */
     private void addScoutMarker(GameContext gameContext, LycheeTeamState state, String targetNodeId, int round,
                                 LycheeRoundEvents roundEvents) {
         if (state == null || targetNodeId == null || targetNodeId.trim().isEmpty()) {
@@ -1672,7 +1697,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         marker.setExpireRound(round + Math.max(0, squadRules.getScoutMarkerTtlRound()));
         marker.setRemainingTriggers(Math.max(1, squadRules.getScoutMarkerTriggerCount()));
         marker.setProcessReduceRound(Math.max(0, squadRules.getScoutMarkerProcessReduceRound()));
-        state.getScoutMarkers().put(targetNodeId, marker);
+        state.getScoutMarkers().computeIfAbsent(targetNodeId, ignored -> new ArrayList<>()).add(marker);
         state.getScoutedNodeIds().add(targetNodeId);
         addEvent(roundEvents, round, "SCOUT_MARKER_ADD")
                 .put("playerId", state.getPlayerId())
@@ -1684,18 +1709,21 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
     /** 清理已经自然过期的探路标记。 */
     private void pruneExpiredScoutMarkers(GameContext gameContext, int round, LycheeRoundEvents roundEvents) {
         for (LycheeTeamState state : getTeamStates(gameContext)) {
-            List<String> expiredNodeIds = state.getScoutMarkers().entrySet()
-                    .stream()
-                    .filter(entry -> !Objects.equals(entry.getKey(), state.getCurrentScoutMarkerNodeId()))
-                    .filter(entry -> isScoutMarkerExpired(entry.getValue(), round))
-                    .map(Map.Entry::getKey)
-                    .collect(Collectors.toList());
-            for (String nodeId : expiredNodeIds) {
-                state.getScoutMarkers().remove(nodeId);
-                state.getScoutedNodeIds().remove(nodeId);
-                addEvent(roundEvents, round, "SCOUT_MARKER_EXPIRE")
-                        .put("playerId", state.getPlayerId())
-                        .put("targetNodeId", nodeId);
+            for (Map.Entry<String, List<LycheeScoutMarker>> entry : new ArrayList<>(state.getScoutMarkers().entrySet())) {
+                String nodeId = entry.getKey();
+                if (Objects.equals(nodeId, state.getCurrentScoutMarkerNodeId())) {
+                    continue;
+                }
+                int expiredCount = pruneExpiredMarkers(entry.getValue(), round);
+                if (expiredCount <= 0) {
+                    continue;
+                }
+                for (int i = 0; i < expiredCount; i++) {
+                    addEvent(roundEvents, round, "SCOUT_MARKER_EXPIRE")
+                            .put("playerId", state.getPlayerId())
+                            .put("targetNodeId", nodeId);
+                }
+                removeScoutMarkerNodeIfEmpty(state, nodeId);
             }
         }
     }
@@ -1704,6 +1732,26 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
     private boolean isScoutMarkerExpired(LycheeScoutMarker marker, int round) {
         return marker == null || marker.getRemainingTriggers() <= 0
                 || (marker.getExpireRound() > 0 && round > marker.getExpireRound());
+    }
+
+    /** 删除队列中当前已过期或无触发次数的标记，返回删除数量。 */
+    private int pruneExpiredMarkers(List<LycheeScoutMarker> markers, int round) {
+        if (markers == null || markers.isEmpty()) {
+            return 0;
+        }
+        int before = markers.size();
+        markers.removeIf(marker -> isScoutMarkerExpired(marker, round));
+        return before - markers.size();
+    }
+
+    /** 队列为空时同步移除节点索引和兼容视图集合。 */
+    private void removeScoutMarkerNodeIfEmpty(LycheeTeamState state, String nodeId) {
+        List<LycheeScoutMarker> markers = state.getScoutMarkers().get(nodeId);
+        if (markers != null && !markers.isEmpty()) {
+            return;
+        }
+        state.getScoutMarkers().remove(nodeId);
+        state.getScoutedNodeIds().remove(nodeId);
     }
 
     /** 在适用读条开始时锁定探路减时，但不立即消耗触发次数。 */
@@ -1717,12 +1765,14 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         if (nodeId == null || processType == null || round <= 0 || !isScoutMarkerProcessType(gameContext, processType)) {
             return totalRound;
         }
-        LycheeScoutMarker marker = state.getScoutMarkers().get(nodeId);
-        if (isScoutMarkerExpired(marker, round)) {
-            state.getScoutMarkers().remove(nodeId);
-            state.getScoutedNodeIds().remove(nodeId);
+        List<LycheeScoutMarker> markers = state.getScoutMarkers().get(nodeId);
+        pruneExpiredMarkers(markers, round);
+        removeScoutMarkerNodeIfEmpty(state, nodeId);
+        markers = state.getScoutMarkers().get(nodeId);
+        if (markers == null || markers.isEmpty()) {
             return totalRound;
         }
+        LycheeScoutMarker marker = markers.get(0);
         int reducedRound = Math.max(ruleSet(gameContext).getSquad().getScoutMarkerMinProcessRound(),
                 totalRound - marker.getProcessReduceRound());
         if (reducedRound >= totalRound) {
@@ -1753,7 +1803,8 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         if (nodeId == null) {
             return;
         }
-        LycheeScoutMarker marker = state.getScoutMarkers().get(nodeId);
+        List<LycheeScoutMarker> markers = state.getScoutMarkers().get(nodeId);
+        LycheeScoutMarker marker = markers == null || markers.isEmpty() ? null : markers.get(0);
         if (marker != null) {
             marker.setRemainingTriggers(Math.max(0, marker.getRemainingTriggers() - 1));
             addEvent(roundEvents, round, "SCOUT_MARKER_CONSUME")
@@ -1761,9 +1812,10 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                     .put("targetNodeId", nodeId)
                     .put("remainingTriggers", marker.getRemainingTriggers());
             if (isScoutMarkerExpired(marker, round)) {
-                state.getScoutMarkers().remove(nodeId);
-                state.getScoutedNodeIds().remove(nodeId);
+                markers.remove(0);
             }
+            pruneExpiredMarkers(markers, round);
+            removeScoutMarkerNodeIfEmpty(state, nodeId);
         }
         state.setCurrentScoutMarkerNodeId(null);
     }
