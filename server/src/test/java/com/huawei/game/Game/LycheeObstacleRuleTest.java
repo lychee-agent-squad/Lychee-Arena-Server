@@ -51,22 +51,19 @@ class LycheeObstacleRuleTest extends LycheeGameplayRuleTestSupport {
         assertThat(target.isHasObstacle()).isTrue();
         assertThat(task.isActive()).isTrue();
         assertThat(task.isFailed()).isFalse();
-        List<LycheeTeamState> processing = Arrays.asList(
-                        context.getRequiredBean(LycheeTeamState.class, 1001),
-                        context.getRequiredBean(LycheeTeamState.class, 2002))
-                .stream()
-                .filter(state -> "CLAIM_TASK".equals(state.getCurrentProcessType())
-                        || "CLEAR_OBSTACLE".equals(state.getCurrentProcessType()))
-                .collect(Collectors.toList());
-        assertThat(processing).hasSize(1);
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getActiveContests())
+                .singleElement()
+                .satisfies(contest -> {
+                    assertThat(contest.getContestType()).isEqualTo("OBSTACLE");
+                    assertThat(contest.getTargetNodeId()).isEqualTo("S10");
+                    assertThat(contest.getSourceActionTypes()).containsEntry(1001, ActionType.CLAIM_TASK.name())
+                            .containsEntry(2002, ActionType.CLEAR.name());
+                });
+        assertThat(context.getRequiredBean(LycheeTeamState.class, 1001).getCurrentProcessType()).isNull();
+        assertThat(context.getRequiredBean(LycheeTeamState.class, 2002).getCurrentProcessType()).isNull();
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
                 .filteredOn(event -> "ACTION_REJECTED".equals(event.getType()))
-                .hasSize(1)
-                .allSatisfy(event -> assertThat(event.getPayload())
-                        .containsEntry("errorCode", "OBJECT_BUSY")
-                        .containsEntry("objectKey", "OBSTACLE:S10")
-                        .containsEntry("ownerPlayerId", processing.get(0).getPlayerId())
-                        .containsEntry("ownerProcessType", processing.get(0).getCurrentProcessType()));
+                .isEmpty();
     }
     @Test
     void obstacleNodeSetGuardUsesObstacleCapAndZeroBaseCost() {
@@ -210,6 +207,8 @@ class LycheeObstacleRuleTest extends LycheeGameplayRuleTestSupport {
         GameContext context = createContext(defaultConfig(), phase3Map());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
         ruleSet.getObstacles().getClearActions().add("CLEAR");
+        ruleSet.getObstacles().setMainClearRound(3);
+        ruleSet.getObstacles().setMainClearGoodFruitCost(0);
         context.putBean(ruleSet);
         keeper.init(context);
         LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
@@ -243,9 +242,13 @@ class LycheeObstacleRuleTest extends LycheeGameplayRuleTestSupport {
 
         assertThat(contest.isResolved()).isTrue();
         assertThat(contest.getWinnerTeamId()).isEqualTo("RED");
-        assertThat(target.isHasObstacle()).isFalse();
+        assertThat(red.getCurrentProcessType()).isEqualTo("CLEAR_OBSTACLE");
+        assertThat(red.getProcessTargetNodeId()).isEqualTo("S10");
+        assertThat(target.isHasObstacle()).isTrue();
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
                 .anySatisfy(event -> assertThat(event.getType()).isEqualTo("OBSTACLE_CONTEST_WIN"));
+        playWaitRounds(context, 5, 7);
+        assertThat(target.isHasObstacle()).isFalse();
     }
     @Test
     void initSeedsConfiguredObstacleCandidatesWithDeterministicTypes() {

@@ -165,6 +165,10 @@ public class LycheeTeamState {
     /** 上次强闯的站点 ID。 */
     private String lastForcedPassNodeId;
 
+    private int forcedPassTimeTaxRound;
+
+    private int forcedPassRouteRound;
+
     /** 冰鉴保护的好果数量。 */
     private int frozenGoodFruit;
 

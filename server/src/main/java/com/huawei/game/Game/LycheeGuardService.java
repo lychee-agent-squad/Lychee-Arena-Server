@@ -173,7 +173,7 @@ class LycheeGuardService {
         }
         int tax = activeForcedPassTax(gameContext, state, nodeState);
         int totalRound = keeper.forcedPassTotalRound(gameContext, state, targetNodeId, tax, round);
-        keeper.startProcess(gameContext, state, "FORCED_PASS", targetNodeId, totalRound, round, roundEvents);
+        keeper.startForcedPassProcess(gameContext, state, targetNodeId, tax, totalRound, round, roundEvents);
         addEvent(roundEvents, round, "FORCED_PASS_START")
                 .put("playerId", state.getPlayerId())
                 .put("targetNodeId", targetNodeId)

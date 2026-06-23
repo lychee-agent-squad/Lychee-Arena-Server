@@ -654,6 +654,36 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         return Math.max(1, routeRound + Math.max(0, timeTaxRound));
     }
 
+    void startForcedPassProcess(GameContext gameContext, LycheeTeamState state, String targetNodeId,
+                                int timeTaxRound, int totalRound, int round, LycheeRoundEvents roundEvents) {
+        configureForcedPassSegments(state, timeTaxRound, totalRound);
+        startProcess(gameContext, state, "FORCED_PASS", targetNodeId, totalRound, round, roundEvents);
+    }
+
+    void queueForcedPassProcess(LycheeTeamState state, String targetNodeId, int timeTaxRound,
+                                int totalRound, int round) {
+        configureForcedPassSegments(state, timeTaxRound, totalRound);
+        queueProcess(state, "FORCED_PASS", targetNodeId, totalRound, round);
+    }
+
+    private void configureForcedPassSegments(LycheeTeamState state, int timeTaxRound, int totalRound) {
+        if (state == null) {
+            return;
+        }
+        int safeTaxRound = Math.max(0, timeTaxRound);
+        int safeTotalRound = Math.max(1, totalRound);
+        state.setForcedPassTimeTaxRound(safeTaxRound);
+        state.setForcedPassRouteRound(Math.max(0, safeTotalRound - safeTaxRound));
+    }
+
+    private void clearForcedPassSegments(LycheeTeamState state) {
+        if (state == null) {
+            return;
+        }
+        state.setForcedPassTimeTaxRound(0);
+        state.setForcedPassRouteRound(0);
+    }
+
     /**
      * 记录清障残留收益归属。
      * 清障方在持续期内免税，非清障方通过该节点时会额外支付配置的通行回合数。
@@ -884,8 +914,8 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
     }
 
     /** 领取资源回合。 */
-    private int claimResourceRound(GameContext gameContext, LycheeTeamState state, String nodeId, String resourceType,
-                                   int round, LycheeRoundEvents roundEvents) {
+    int claimResourceRound(GameContext gameContext, LycheeTeamState state, String nodeId, String resourceType,
+                           int round, LycheeRoundEvents roundEvents) {
         int baseRound = ruleSet(gameContext).getResources()
                 .stream()
                 .filter(resource -> Objects.equals(resource.getNodeId(), nodeId))
@@ -894,6 +924,41 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 .map(LycheeRuleSet.ResourceStock::getClaimRound)
                 .orElse(ruleSet(gameContext).getProcess().getClaimResourceRound());
         return applyScoutMarkerToProcess(gameContext, state, nodeId, "CLAIM_RESOURCE", baseRound, round, roundEvents);
+    }
+
+    void queueResourceClaimAfterWindow(GameContext gameContext, LycheeTeamState state, String targetNodeId,
+                                       String resourceType, int round, LycheeRoundEvents roundEvents) {
+        if (state == null) {
+            return;
+        }
+        state.setProcessResourceType(resourceType);
+        queueProcess(state, "CLAIM_RESOURCE", targetNodeId,
+                claimResourceRound(gameContext, state, targetNodeId, resourceType, round, roundEvents), round);
+    }
+
+    boolean queueClearObstacleAfterWindow(GameContext gameContext, LycheeTeamState state, String targetNodeId,
+                                          int round, LycheeRoundEvents roundEvents) {
+        if (state == null) {
+            return false;
+        }
+        LycheeNodeState target = matchState(gameContext).getNodes().get(targetNodeId);
+        if (target == null) {
+            addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_FOUND");
+            return false;
+        }
+        if (!target.isHasObstacle()) {
+            addActionRejectedEvent(roundEvents, round, state, "OBSTACLE_NOT_FOUND");
+            return false;
+        }
+        int cost = Math.max(0, ruleSet(gameContext).getObstacles().getMainClearGoodFruitCost());
+        if (state.getGoodFruit() < cost) {
+            addActionRejectedEvent(roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
+            return false;
+        }
+        state.setFrozenGoodFruit(state.getFrozenGoodFruit() + cost);
+        queueProcess(state, "CLEAR_OBSTACLE", targetNodeId,
+                ruleSet(gameContext).getObstacles().getMainClearRound(), round);
+        return true;
     }
 
     /**
@@ -1901,6 +1966,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         state.setProcessTaskId(null);
         state.setProcessDefense(0);
         state.setCurrentScoutMarkerNodeId(null);
+        clearForcedPassSegments(state);
     }
 
     /** 转换处理类型对应的状态名。 */
@@ -2069,6 +2135,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         int timeTax = guardService.activeForcedPassTax(gameContext, state, nodeState);
         int newTotalRound = forcedPassTotalRound(gameContext, state, targetNodeId, timeTax, round);
         int newRemainingRound = Math.max(1, newTotalRound - elapsedRound);
+        configureForcedPassSegments(state, timeTax, newTotalRound);
         if (newTotalRound == oldTotalRound && newRemainingRound == oldRemainingRound) {
             return;
         }
@@ -2087,6 +2154,9 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
 
     void startProcess(GameContext gameContext, LycheeTeamState state, String processType,
                       String targetNodeId, int totalRound, int round, LycheeRoundEvents roundEvents) {
+        if (!"FORCED_PASS".equals(processType)) {
+            clearForcedPassSegments(state);
+        }
         int safeTotalRound = Math.max(1, totalRound);
         state.setCurrentProcessType(processType);
         state.setProcessTargetNodeId(targetNodeId);
@@ -2106,6 +2176,9 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
     /** 将读条写入状态，并记录读条来源回合。 */
     void queueProcess(LycheeTeamState state, String processType, String targetNodeId, int totalRound,
                       int startedRound) {
+        if (!"FORCED_PASS".equals(processType)) {
+            clearForcedPassSegments(state);
+        }
         int safeTotalRound = Math.max(1, totalRound);
         state.setCurrentProcessType(processType);
         state.setProcessTargetNodeId(targetNodeId);
@@ -2129,6 +2202,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         state.setProcessTaskId(null);
         state.setProcessDefense(0);
         state.setCurrentScoutMarkerNodeId(null);
+        clearForcedPassSegments(state);
         state.setState("CONTESTING");
     }
 

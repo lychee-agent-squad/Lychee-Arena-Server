@@ -33,7 +33,13 @@ public class LycheeContestState {
     /** 发起玩家 ID。 */
     private int initiatorPlayerId;
 
+    private int initialTimeTaxRound;
+
     private Map<Integer, String> breakOrderCostTypes = new LinkedHashMap<>();
+
+    private Map<Integer, String> sourceActionTypes = new LinkedHashMap<>();
+
+    private Map<Integer, String> sourceTaskIds = new LinkedHashMap<>();
 
     /** 争夺当前局数。 */
     private int roundIndex = 1;

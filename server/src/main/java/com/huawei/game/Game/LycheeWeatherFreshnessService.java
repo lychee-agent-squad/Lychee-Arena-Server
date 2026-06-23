@@ -163,12 +163,15 @@ class LycheeWeatherFreshnessService {
             return;
         }
         double before = state.getFreshness();
-        String freshnessRouteType = state.getFreshnessRouteTypeThisRound() == null
+        GameMapEdge forcedPassEdge = forcedPassRoutePhaseEdge(gameContext, state);
+        String forcedPassRouteType = forcedPassEdge == null ? null : forcedPassEdge.getRouteType();
+        String freshnessRouteType = forcedPassRouteType != null ? forcedPassRouteType : state.getFreshnessRouteTypeThisRound() == null
                 ? state.getRouteType() : state.getFreshnessRouteTypeThisRound();
-        double loss = movingThisRound ? routeFreshnessLoss(gameContext, freshnessRouteType)
+        boolean routeFreshnessThisRound = movingThisRound || forcedPassEdge != null;
+        double loss = routeFreshnessThisRound ? routeFreshnessLoss(gameContext, freshnessRouteType)
                 : stateFreshnessLoss(gameContext, state);
         state.setFreshnessRouteTypeThisRound(null);
-        loss = loss * weatherFreshnessMultiplier(gameContext, state, movingThisRound, round)
+        loss = loss * weatherFreshnessMultiplier(gameContext, state, routeFreshnessThisRound, round, forcedPassEdge)
                 * buffFreshnessMultiplier(state);
         state.setFreshness(Math.max(0.0D, before - loss));
         addEvent(roundEvents, round, "FRESHNESS_DROP")
@@ -260,6 +263,19 @@ class LycheeWeatherFreshnessService {
                 LycheeGameRoleKeeper.ruleSet(gameContext).getRouteFreshnessLoss().getOrDefault("WAITING", 0.0D));
     }
 
+    private GameMapEdge forcedPassRoutePhaseEdge(GameContext gameContext, LycheeTeamState state) {
+        if (state == null || !"FORCED_PASS".equals(state.getCurrentProcessType())
+                || state.getProcessRemainingRound() <= 0 || state.getProcessTargetNodeId() == null) {
+            return null;
+        }
+        int elapsedRound = Math.max(0, state.getProcessTotalRound() - state.getProcessRemainingRound());
+        if (elapsedRound <= Math.max(0, state.getForcedPassTimeTaxRound())) {
+            return null;
+        }
+        return LycheeGameRoleKeeper.findEdge(LycheeGameRoleKeeper.getStartMap(gameContext),
+                state.getCurrentNodeId(), state.getProcessTargetNodeId()).orElse(null);
+    }
+
     /**
      * 当前全体Buff的鲜度倍率乘积；无Buff时返回1。
      */
@@ -274,15 +290,29 @@ class LycheeWeatherFreshnessService {
      */
     private double weatherFreshnessMultiplier(GameContext gameContext, LycheeTeamState state,
                                               boolean movingThisRound, int round) {
+        return weatherFreshnessMultiplier(gameContext, state, movingThisRound, round, null);
+    }
+
+    private double weatherFreshnessMultiplier(GameContext gameContext, LycheeTeamState state,
+                                              boolean movingThisRound, int round, GameMapEdge forcedEdge) {
         return activeWeather(gameContext, round)
                 .stream()
-                .filter(weather -> weatherAppliesToState(gameContext, state, movingThisRound, weather))
+                .filter(weather -> weatherAppliesToState(gameContext, state, movingThisRound, weather, forcedEdge))
                 .mapToDouble(LycheeWeatherEvent::getFreshnessMultiplier)
                 .reduce(1.0D, (left, right) -> left * right);
     }
 
     private boolean weatherAppliesToState(GameContext gameContext, LycheeTeamState state,
                                           boolean movingThisRound, LycheeWeatherEvent weather) {
+        return weatherAppliesToState(gameContext, state, movingThisRound, weather, null);
+    }
+
+    private boolean weatherAppliesToState(GameContext gameContext, LycheeTeamState state,
+                                          boolean movingThisRound, LycheeWeatherEvent weather,
+                                          GameMapEdge forcedEdge) {
+        if (forcedEdge != null) {
+            return weatherRegionService.appliesToMovement(gameContext, state, forcedEdge, weather);
+        }
         return weatherRegionService.appliesToFreshness(gameContext, state, movingThisRound, weather);
     }
 

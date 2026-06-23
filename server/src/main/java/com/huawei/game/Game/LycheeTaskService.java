@@ -83,6 +83,9 @@ class LycheeTaskService {
             if (isTaskInDrawRestFreeze(gameContext, task)) {
                 continue;
             }
+            if (isTaskInDrawCooldown(gameContext, task, round)) {
+                continue;
+            }
             if (isTaskProtected(task)) {
                 if (isProtectionOwnerProcessing(gameContext, task)) {
                     continue;
@@ -149,6 +152,9 @@ class LycheeTaskService {
 
     // 查找任务模板：任务执行/校验统一走模板定义。
     Optional<LycheeRuleSet.TaskTemplateRule> taskTemplateRule(GameContext gameContext, LycheeTaskState task) {
+        if (task == null) {
+            return Optional.empty();
+        }
         return LycheeGameRoleKeeper.ruleSet(gameContext).getTasks().getTemplates()
                 .stream()
                 .filter(template -> Objects.equals(template.getTaskTemplateId(), task.getTaskTemplateId()))
@@ -332,6 +338,15 @@ class LycheeTaskService {
             return;
         }
         task.setExpireRound(task.getExpireRound() + freezeRound);
+    }
+
+    void pauseTaskExpiryForDrawCooldown(LycheeTaskState task, int round, int cooldownRound) {
+        if (task == null || !task.isActive() || task.isCompleted()
+                || task.getExpireRound() <= 0 || cooldownRound <= 0) {
+            return;
+        }
+        int remainingRound = Math.max(1, task.getExpireRound() - round);
+        task.setExpireRound(round + cooldownRound + remainingRound);
     }
 
     // 胜方保护机会无法启动或中断时，任务进入保护失败过期。

@@ -53,6 +53,84 @@ class LycheeForcedPassRuleTest extends LycheeGameplayRuleTestSupport {
         assertThat(red.getState()).isEqualTo("PROCESSING");
     }
     @Test
+    void passDefenderBusyWindowCardIsTreatedAsAbstainWithoutCost() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        context.putBean(testRuleSet("CLEAR"));
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        red.setCurrentNodeId("S03");
+        red.setCurrentProcessType("CLAIM_RESOURCE");
+        red.setProcessTargetNodeId("S03");
+        red.setProcessResourceType("ICE_BOX");
+        red.setProcessTotalRound(10);
+        red.setProcessRemainingRound(10);
+        blue.setCurrentNodeId("S09");
+        LycheeNodeState pass = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S10");
+        pass.setGuard(LycheeGuardState.of("RED", 4, 7, 1));
+
+        appendWait(context, 1, 1001);
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.FORCED_PASS)
+                .targetNodeId("S10")
+                .build());
+        playRound(context);
+        LycheeContestState contest = context.getRequiredBean(LycheeMatchState.class).getActiveContests().get(0);
+        nextRound(context);
+
+        for (int round = 2; round <= 4; round++) {
+            appendWindow(context, round, 1001, contest.getContestId(), "BING_ZHENG");
+            appendWindow(context, round, 2002, contest.getContestId(), "ABSTAIN");
+            playRound(context);
+            nextRound(context);
+        }
+
+        assertThat(contest.getWinnerTeamId()).isEqualTo("DRAW");
+        assertThat(red.getGuardActionPoint()).isEqualTo(4);
+        assertThat(red.getCurrentProcessType()).isEqualTo("CLAIM_RESOURCE");
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .filteredOn(event -> "WINDOW_CARD_REVEAL".equals(event.getType()))
+                .allSatisfy(event -> assertThat(event.getPayload()).containsEntry("redCard", "ABSTAIN"));
+    }
+    @Test
+    void passDefenderWinRestsAttackerByInitialTimeTax() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        context.putBean(testRuleSet("CLEAR"));
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        blue.setCurrentNodeId("S09");
+        blue.getResources().put("PASS_TOKEN", 3);
+        LycheeNodeState pass = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S10");
+        pass.setGuard(LycheeGuardState.of("RED", 4, 7, 1));
+
+        appendWait(context, 1, 1001);
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.FORCED_PASS)
+                .targetNodeId("S10")
+                .build());
+        playRound(context);
+        LycheeContestState contest = context.getRequiredBean(LycheeMatchState.class).getActiveContests().get(0);
+        nextRound(context);
+
+        for (int round = 2; round <= 4; round++) {
+            appendWindow(context, round, 1001, contest.getContestId(), "BING_ZHENG");
+            appendWindow(context, round, 2002, contest.getContestId(), "YAN_DIE");
+            playRound(context);
+            nextRound(context);
+        }
+
+        assertThat(contest.getWinnerTeamId()).isEqualTo("RED");
+        assertThat(blue.getCurrentProcessType()).isEqualTo("RESTING");
+        assertThat(blue.getProcessTotalRound()).isEqualTo(8);
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("PASS_CONTEST_DEFENDED");
+                    assertThat(event.getPayload()).containsEntry("timeTax", 35)
+                            .containsEntry("restRound", 8);
+                });
+    }
+    @Test
     void forcedPassContestWinnerStartsTaxAndGetsOneMoveThroughGuard() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         context.putBean(testRuleSet("CLEAR"));

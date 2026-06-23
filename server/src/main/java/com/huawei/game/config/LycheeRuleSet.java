@@ -341,7 +341,8 @@ public class LycheeRuleSet {
         private Map<String, String> extremeTie = new LinkedHashMap<>();
 
         /** 码头处理类型列表。 */
-        private List<String> dockProcessTypes = new ArrayList<>();
+        private List<String> dockProcessTypes = new ArrayList<>(Arrays.asList(
+                "TRANSFER", "BOARD", "WATER_TRANSFER", "PASS_TRANSFER", "PALACE_TRANSFER"));
     }
 
     @Getter

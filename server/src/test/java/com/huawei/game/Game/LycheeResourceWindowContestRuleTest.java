@@ -56,8 +56,22 @@ class LycheeResourceWindowContestRuleTest extends LycheeGameplayRuleTestSupport 
 
         assertThat(contest.isResolved()).isTrue();
         assertThat(contest.getWinnerTeamId()).isEqualTo("RED");
+        assertThat(red.getCurrentProcessType()).isEqualTo("CLAIM_RESOURCE");
+        assertThat(red.getProcessTargetNodeId()).isEqualTo("S07");
+        assertThat(red.getProcessResourceType()).isEqualTo("FAST_HORSE");
+        assertThat(red.getResources()).doesNotContainEntry("FAST_HORSE", 1);
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getNodes().get("S07").getResourceStock())
+                .containsEntry("FAST_HORSE", 1);
+        for (int round = 5; round <= 7; round++) {
+            appendWait(context, round, 1001);
+            appendWait(context, round, 2002);
+            playRound(context);
+            nextRound(context);
+        }
         assertThat(red.getResources()).containsEntry("FAST_HORSE", 1);
         assertThat(blue.getResources()).doesNotContainEntry("FAST_HORSE", 1);
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getNodes().get("S07").getResourceStock())
+                .containsEntry("FAST_HORSE", 0);
     }
     @Test
     void resourceClaimWhileOpponentProcessingSameResourceCreatesLateContest() {

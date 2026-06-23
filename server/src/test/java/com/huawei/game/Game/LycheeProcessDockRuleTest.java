@@ -228,6 +228,38 @@ class LycheeProcessDockRuleTest extends LycheeGameplayRuleTestSupport {
         assertThat(task.isCompleted()).isFalse();
     }
     @Test
+    void transferProcessCanEnterDockWindowWhenConfigured() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getWindow().getDockProcessTypes().add("TRANSFER");
+        ruleSet.getProcessNodes().add(processNode("S02", "TRANSFER", 2, true));
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        red.setCurrentNodeId("S02");
+        blue.setCurrentNodeId("S02");
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.PROCESS)
+                .targetNodeId("S02")
+                .build());
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.PROCESS)
+                .targetNodeId("S02")
+                .build());
+        playRound(context);
+
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getActiveContests())
+                .singleElement()
+                .satisfies(contest -> {
+                    assertThat(contest.getContestType()).isEqualTo("DOCK");
+                    assertThat(contest.getTargetNodeId()).isEqualTo("S02");
+                });
+        assertThat(red.getCurrentProcessType()).isNull();
+        assertThat(blue.getCurrentProcessType()).isNull();
+    }
+    @Test
     void processNodeBusyRejectsOpponentStartingSameDockReadBar() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");

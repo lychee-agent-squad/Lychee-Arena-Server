@@ -320,6 +320,8 @@ class LycheeSafetyPenaltyRetirementRuleTest extends LycheeGameplayRuleTestSuppor
         LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
         LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
         LycheeMatchState matchState = context.getRequiredBean(LycheeMatchState.class);
+        red.setCurrentNodeId("S07");
+        blue.setCurrentNodeId("S07");
         matchState.getNodes().get("S07").getResourceStock().put("FAST_HORSE", 1);
 
         LycheeContestState contest = new LycheeContestState();
@@ -338,6 +340,20 @@ class LycheeSafetyPenaltyRetirementRuleTest extends LycheeGameplayRuleTestSuppor
         assertThat(red.isRetired()).isTrue();
         assertThat(contest.isResolved()).isTrue();
         assertThat(contest.getWinnerTeamId()).isEqualTo("BLUE");
+        assertThat(blue.getCurrentProcessType()).isEqualTo("CLAIM_RESOURCE");
+        assertThat(blue.getProcessTargetNodeId()).isEqualTo("S07");
+        assertThat(blue.getProcessResourceType()).isEqualTo("FAST_HORSE");
+        assertThat(blue.getResources()).doesNotContainEntry("FAST_HORSE", 1);
+        assertThat(matchState.getNodes().get("S07").getResourceStock()).containsEntry("FAST_HORSE", 1);
+        nextRound(context);
+
+        for (int round = 2; round <= 4; round++) {
+            appendWait(context, round, 1001);
+            appendWait(context, round, 2002);
+            playRound(context);
+            nextRound(context);
+        }
+
         assertThat(blue.getResources()).containsEntry("FAST_HORSE", 1);
         assertThat(matchState.getNodes().get("S07").getResourceStock()).containsEntry("FAST_HORSE", 0);
     }
