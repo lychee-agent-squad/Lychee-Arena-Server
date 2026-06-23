@@ -317,15 +317,6 @@
       "pathId": "P_E13"
     },
     {
-      "edgeId": "E14",
-      "fromNodeId": "S09",
-      "toNodeId": "S11",
-      "routeType": "BRANCH",
-      "distance": 72,
-      "bidirectional": true,
-      "pathId": "P_E14"
-    },
-    {
       "edgeId": "E15",
       "fromNodeId": "S01",
       "toNodeId": "S06",
@@ -390,48 +381,12 @@
     },
     {
       "edgeId": "E22",
-      "fromNodeId": "S05",
-      "toNodeId": "S08",
-      "routeType": "BRANCH",
-      "distance": 88,
-      "bidirectional": true,
-      "pathId": "P_E22"
-    },
-    {
-      "edgeId": "E23",
-      "fromNodeId": "S06",
+      "fromNodeId": "S08",
       "toNodeId": "S09",
       "routeType": "BRANCH",
-      "distance": 76,
+      "distance": 64,
       "bidirectional": true,
-      "pathId": "P_E23"
-    },
-    {
-      "edgeId": "E24",
-      "fromNodeId": "S07",
-      "toNodeId": "S10",
-      "routeType": "BRANCH",
-      "distance": 78,
-      "bidirectional": true,
-      "pathId": "P_E24"
-    },
-    {
-      "edgeId": "E25",
-      "fromNodeId": "S08",
-      "toNodeId": "S11",
-      "routeType": "BRANCH",
-      "distance": 80,
-      "bidirectional": true,
-      "pathId": "P_E25"
-    },
-    {
-      "edgeId": "E26",
-      "fromNodeId": "S10",
-      "toNodeId": "S12",
-      "routeType": "BRANCH",
-      "distance": 60,
-      "bidirectional": true,
-      "pathId": "P_E26"
+      "pathId": "P_E22"
     }
   ],
   "gameplay": {
@@ -751,32 +706,6 @@
       ]
     },
     {
-      "pathId": "P_E14",
-      "edgeId": "E14",
-      "points": [
-        {
-          "x": 55,
-          "y": 32
-        },
-        {
-          "x": 57,
-          "y": 36
-        },
-        {
-          "x": 63,
-          "y": 35
-        },
-        {
-          "x": 67,
-          "y": 28
-        },
-        {
-          "x": 66,
-          "y": 22
-        }
-      ]
-    },
-    {
       "pathId": "P_E15",
       "edgeId": "E15",
       "points": [
@@ -931,108 +860,16 @@
       "edgeId": "E22",
       "points": [
         {
-          "x": 38,
-          "y": 48
-        },
-        {
-          "x": 46,
-          "y": 42
+          "x": 42,
+          "y": 24
         },
         {
           "x": 48,
-          "y": 32
-        },
-        {
-          "x": 42,
-          "y": 24
-        }
-      ]
-    },
-    {
-      "pathId": "P_E23",
-      "edgeId": "E23",
-      "points": [
-        {
-          "x": 14,
-          "y": 32
-        },
-        {
-          "x": 28,
-          "y": 36
-        },
-        {
-          "x": 43,
-          "y": 36
+          "y": 31
         },
         {
           "x": 55,
           "y": 32
-        }
-      ]
-    },
-    {
-      "pathId": "P_E24",
-      "edgeId": "E24",
-      "points": [
-        {
-          "x": 40,
-          "y": 36
-        },
-        {
-          "x": 46,
-          "y": 40
-        },
-        {
-          "x": 56,
-          "y": 35
-        },
-        {
-          "x": 62,
-          "y": 26
-        }
-      ]
-    },
-    {
-      "pathId": "P_E25",
-      "edgeId": "E25",
-      "points": [
-        {
-          "x": 42,
-          "y": 24
-        },
-        {
-          "x": 50,
-          "y": 18
-        },
-        {
-          "x": 60,
-          "y": 18
-        },
-        {
-          "x": 66,
-          "y": 22
-        }
-      ]
-    },
-    {
-      "pathId": "P_E26",
-      "edgeId": "E26",
-      "points": [
-        {
-          "x": 62,
-          "y": 26
-        },
-        {
-          "x": 62,
-          "y": 13
-        },
-        {
-          "x": 70,
-          "y": 13
-        },
-        {
-          "x": 70,
-          "y": 20
         }
       ]
     }

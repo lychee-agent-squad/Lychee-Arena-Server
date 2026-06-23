@@ -362,11 +362,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             return false;
         }
         if ("COST_BANKRUPT".equals(state.getState())) {
-            if (!isPassiveWait(gameActions, action)) {
-                addActionRejectedEvent(roundEvents, round, state, "COST_BANKRUPT_ACTION_FORBIDDEN");
-            }
             state.setState("IDLE");
-            return false;
         }
         if (objectProcessLockService.rejectIfActionObjectBusy(gameContext, state, action, round, roundEvents, this)) {
             state.setState("WAITING");
@@ -585,7 +581,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         state.setFreshnessRouteTypeThisRound(edge.getRouteType());
         recordRouteProgress(state, edge.getRouteType());
         state.setEdgeProgressMs(Math.min(state.getEdgeTotalMs(),
-                state.getEdgeProgressMs() + tickProgressMs(gameContext, state, edge, round)));
+                state.getEdgeProgressMs() + movementProgressMs(gameContext, state, edge, round)));
         state.setMoveProgressRound((int) Math.ceil(state.getEdgeProgressMs() / 1000.0D));
         state.setEdgeProgressPermille(edgeProgressPermille(state));
         state.setMoveProgress(state.getEdgeTotalMs() <= 0 ? 0.0D
@@ -783,6 +779,17 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         }
         double weatherMultiplier = weatherFreshnessService.weatherMoveMultiplier(gameContext, state, edge, round);
         return Math.max(1, (int) Math.floor(progress / Math.max(1.0D, weatherMultiplier)));
+    }
+
+    /** 残留通行税属于路线后的固定额外时间，不受快马、急策或天气速度倍率影响。 */
+    private int movementProgressMs(GameContext gameContext, LycheeTeamState state, GameMapEdge edge, int round) {
+        int routeTravelMs = travelCostMs(gameContext, edge);
+        int currentProgressMs = Math.max(0, state.getEdgeProgressMs());
+        if (currentProgressMs >= routeTravelMs) {
+            return 1000;
+        }
+        int routeRemainingMs = Math.max(0, routeTravelMs - currentProgressMs);
+        return Math.min(routeRemainingMs, tickProgressMs(gameContext, state, edge, round));
     }
 
     /** 处理路线进度千分比逻辑。 */

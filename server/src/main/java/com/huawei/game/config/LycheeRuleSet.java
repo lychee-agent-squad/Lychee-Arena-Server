@@ -403,7 +403,8 @@ public class LycheeRuleSet {
         /** 探路标记可作用的处理类型。 */
         private List<String> scoutMarkerProcessTypes = new ArrayList<>(Arrays.asList(
                 "CLAIM_RESOURCE", "CLAIM_TASK", "VERIFY", "VERIFY_GATE",
-                "CLEAR_OBSTACLE", "BOARD", "WATER_TRANSFER"));
+                "CLEAR_OBSTACLE", "BOARD", "WATER_TRANSFER",
+                "TRANSFER", "PASS_TRANSFER", "PALACE_TRANSFER"));
 
         /** 结算顺序列表。 */
         private List<String> resolveOrder = new ArrayList<>();

@@ -502,8 +502,8 @@ class DirectorInquireProjectionTest {
         assertThat(startFrame.getString("type")).isEqualTo("start");
         assertThat(startFrame.getString("mapConfigFile")).isEqualTo("map_config.json");
         assertThat(startFrame.getJSONArray("nodes")).hasSize(15);
-        assertThat(startFrame.getJSONArray("edges")).hasSize(26);
-        assertThat(startFrame.getJSONArray("routePaths")).hasSize(26);
+        assertThat(startFrame.getJSONArray("edges")).hasSize(21);
+        assertThat(startFrame.getJSONArray("routePaths")).hasSize(21);
         assertThat(startFrame.getJSONArray("weatherSchedule").getJSONObject(0))
                 .containsEntry("weatherId", "W01")
                 .containsEntry("type", "HOT")

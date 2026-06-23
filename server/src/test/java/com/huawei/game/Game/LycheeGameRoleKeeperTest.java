@@ -33,7 +33,7 @@ class LycheeGameRoleKeeperTest {
         assertThat(map.getMaxY()).isEqualTo(60);
         assertThat(map.getData().split(",")).hasSize(80 * 60);
         assertThat(map.getNodes()).hasSize(15);
-        assertThat(map.getEdges()).hasSize(26);
+        assertThat(map.getEdges()).hasSize(21);
         assertThat(map.getNodes()).extracting(GameMapNode::getNodeId)
                 .containsExactly("S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08",
                         "S09", "S10", "S11", "S12", "S13", "S14", "S15");
@@ -102,8 +102,11 @@ class LycheeGameRoleKeeperTest {
                 .containsEntry("BRANCH", 1.55D);
         assertThat(ruleSet.getRouteFreshnessLoss()).containsEntry("OFFICIAL_ROAD", 0.055D)
                 .containsEntry("WATER", 0.045D)
-                .containsEntry("MOUNTAIN", 0.07D);
+                .containsEntry("MOUNTAIN", 0.07D)
+                .containsEntry("COST_BANKRUPT", 0.0D);
         assertThat(ruleSet.getSquad().getMaxActionsPerRound()).isEqualTo(1);
+        assertThat(ruleSet.getSquad().getScoutMarkerProcessTypes())
+                .contains("TRANSFER", "PASS_TRANSFER", "PALACE_TRANSFER");
         assertThat(ruleSet.getSquad().getTactics().keySet())
                 .containsExactlyInAnyOrder("SQUAD_SCOUT", "SQUAD_CLEAR", "SQUAD_REINFORCE", "SQUAD_WEAKEN");
         assertThat(ruleSet.getRush().getTrigger().getMinRound()).isEqualTo(390);
@@ -473,6 +476,72 @@ class LycheeGameRoleKeeperTest {
                             .containsEntry("scrappedFrozenGoodFruit", 2);
                 })
                 .anySatisfy(event -> assertThat(event.getType()).isEqualTo("COST_BANKRUPT"));
+    }
+
+    @Test
+    void costBankruptRecoveryAllowsCurrentActionAfterResetToIdle() {
+        GameContext context = createContext(defaultConfig(), simpleMap(2));
+        context.putBean(new LycheeRuleSet());
+        keeper.init(context);
+
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.setState("COST_BANKRUPT");
+        red.setCurrentProcessType(null);
+        red.setProcessRemainingRound(0);
+
+        appendMove(context, 1, 1001, "S02");
+        appendWait(context, 1, 2002);
+        keeper.beforeAction(context);
+        keeper.action(context);
+
+        assertThat(red.getState()).isEqualTo("MOVING");
+        assertThat(red.getNextNodeId()).isEqualTo("S02");
+        assertThat(red.getEdgeProgressMs()).isGreaterThan(0);
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .noneSatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("ACTION_REJECTED");
+                    assertThat(event.getPayload()).containsEntry("errorCode", "COST_BANKRUPT_ACTION_FORBIDDEN");
+                });
+    }
+
+    @Test
+    void residualPassTaxIsFixedExtraTimeAndNotAcceleratedBySpeedBuff() {
+        GameContext context = createContext(defaultConfig(), simpleMap(1));
+        LycheeRuleSet ruleSet = new LycheeRuleSet();
+        ruleSet.getRouteCost().put("ROAD", 1.0D);
+        ruleSet.getObstacles().setResidualPassTaxRound(6);
+        ruleSet.getObstacles().setResidualPassTaxDurationRound(30);
+        context.putBean(ruleSet);
+        keeper.init(context);
+
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.getBuffs().add(LycheeBuffState.moveBuff("FAST_HORSE", 10, 0.8D));
+        LycheeNodeState terminal = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S02");
+        terminal.setResidualPassTaxOwnerPlayerId(2002);
+        terminal.setResidualPassTaxOwnerTeamId("BLUE");
+        terminal.setResidualPassTaxUntilRound(30);
+        terminal.setResidualPassTaxRound(6);
+
+        for (int round = 1; round <= 6; round++) {
+            appendMove(context, round, 1001, "S02");
+            appendWait(context, round, 2002);
+            keeper.beforeAction(context);
+            keeper.action(context);
+            context.getRequiredBean(GameRoundManager.class).nextRound();
+        }
+
+        assertThat(red.getCurrentNodeId()).isEqualTo("S01");
+        assertThat(red.getNextNodeId()).isEqualTo("S02");
+        assertThat(red.getEdgeTotalMs()).isEqualTo(7000);
+        assertThat(red.getEdgeProgressMs()).isEqualTo(6000);
+
+        appendMove(context, 7, 1001, "S02");
+        appendWait(context, 7, 2002);
+        keeper.beforeAction(context);
+        keeper.action(context);
+
+        assertThat(red.getCurrentNodeId()).isEqualTo("S02");
+        assertThat(red.getState()).isEqualTo("IDLE");
     }
 
     @Test

@@ -322,4 +322,41 @@ class LycheeProcessDockRuleTest extends LycheeGameplayRuleTestSupport {
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
                 .anySatisfy(event -> assertThat(event.getType()).isEqualTo("PROCESS_COMPLETE"));
     }
+
+    @Test
+    void scoutMarkerReducesTransferProcessWhenConfiguredByDefault() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getProcessNodes().add(processNode("S02", "TRANSFER", 5, true));
+        context.putBean(ruleSet);
+        keeper.init(context);
+
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.setCurrentNodeId("S02");
+        LycheeScoutMarker marker = new LycheeScoutMarker();
+        marker.setNodeId("S02");
+        marker.setExpireRound(30);
+        marker.setRemainingTriggers(1);
+        marker.setProcessReduceRound(3);
+        red.getScoutMarkers().put("S02", new ArrayList<>(Collections.singletonList(marker)));
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.PROCESS)
+                .targetNodeId("S02")
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        assertThat(red.getCurrentProcessType()).isEqualTo("TRANSFER");
+        assertThat(red.getProcessTotalRound()).isEqualTo(2);
+        assertThat(red.getProcessRemainingRound()).isEqualTo(1);
+        assertThat(red.getCurrentScoutMarkerNodeId()).isEqualTo("S02");
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("SCOUT_MARKER_APPLY");
+                    assertThat(event.getPayload())
+                            .containsEntry("targetNodeId", "S02")
+                            .containsEntry("processType", "TRANSFER");
+                });
+    }
 }
