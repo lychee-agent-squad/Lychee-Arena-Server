@@ -82,6 +82,30 @@ class LycheeTaskRefreshRuleTest extends LycheeGameplayRuleTestSupport {
                 .doesNotContain("T09");
     }
     @Test
+    void taskRefreshSkipsAfterRushStarts() {
+        GameContext context = createContext(defaultConfig(), taskScheduleMap());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getRush().getTrigger().setMinRound(1);
+        ruleSet.getRush().getTrigger().setForceRound(1);
+        ruleSet.getTasks().setMaxActive(3);
+        ruleSet.getTasks().setMaxInstances(3);
+        ruleSet.getTasks().getRefreshes().clear();
+        ruleSet.getTasks().getRefreshes().add(taskRefresh(1, 1, 60));
+        ruleSet.getTasks().getTemplates().clear();
+        ruleSet.getTasks().getTemplates().add(taskTemplate("T_RUSH_SKIP", "CLAIM_TASK", "S09", 1, 20));
+        context.putBean(ruleSet);
+        keeper.init(context);
+
+        appendWait(context, 1, 1001);
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        assertThat(LycheeGameRoleKeeper.isRushPhase(context, 1)).isTrue();
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getTasks()).isEmpty();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .noneSatisfy(event -> assertThat(event.getType()).isEqualTo("TASK_REFRESH"));
+    }
+    @Test
     void taskRefreshRunsAfterActionsSoNewTaskCannotBeClaimedInSameRound() {
         GameContext context = createContext(defaultConfig(), taskScheduleMap());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");

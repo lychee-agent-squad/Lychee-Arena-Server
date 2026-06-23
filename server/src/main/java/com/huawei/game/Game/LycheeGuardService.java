@@ -68,7 +68,11 @@ class LycheeGuardService {
                     existingGuardLock(targetNodeId));
             return;
         }
-        int extra = Math.max(0, Math.min(2, action.getExtraGoodFruit()));
+        int extra = action.getExtraGoodFruit();
+        if (extra < 0 || extra > 2) {
+            keeper.addActionRejectedEvent(roundEvents, round, state, "PARAM_OUT_OF_RANGE");
+            return;
+        }
         LycheeRuleSet.GuardRules guardRules = LycheeGameRoleKeeper.ruleSet(gameContext).getGuard();
         int cost = baseGuardGoodFruitCost(gameContext, nodeState) + extra;
         if (state.getGoodFruit() < cost) {
@@ -110,8 +114,12 @@ class LycheeGuardService {
             keeper.addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_FOUND");
             return;
         }
-        int goodFruit = Math.max(0, Math.min(2, action.getGoodFruit()));
-        int badFruit = Math.max(0, Math.min(2, action.getBadFruit()));
+        int goodFruit = action.getGoodFruit();
+        int badFruit = action.getBadFruit();
+        if (goodFruit < 0 || goodFruit > 2 || badFruit < 0 || badFruit > 2) {
+            keeper.addActionRejectedEvent(roundEvents, round, state, "PARAM_OUT_OF_RANGE");
+            return;
+        }
         if (state.getGoodFruit() < goodFruit || state.getBadFruit() < badFruit) {
             keeper.addActionRejectedEvent(roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
             return;
@@ -130,6 +138,7 @@ class LycheeGuardService {
         if (attackValue >= guard.getDefense()) {
             guard.setDefense(0);
             bountyService.claimBountyReward(gameContext, state, nodeState, round, roundEvents);
+            bountyService.resetBountyPressure(nodeState);
             addEvent(roundEvents, round, "GUARD_BREAK")
                     .put("playerId", state.getPlayerId())
                     .put("targetNodeId", targetNodeId)
@@ -138,6 +147,7 @@ class LycheeGuardService {
                     .put("result", "SUCCESS");
         } else if (attackValue > 0) {
             guard.setDefense(guard.getDefense() - attackValue);
+            bountyService.recordGuardBlock(gameContext, nodeState, round, roundEvents);
             keeper.startProcess(gameContext, state, "RESTING", state.getCurrentNodeId(), 5, round, roundEvents);
             addEvent(roundEvents, round, "GUARD_BREAK")
                     .put("playerId", state.getPlayerId())
@@ -321,6 +331,7 @@ class LycheeGuardService {
         state.setGoodFruit(Math.max(0, state.getGoodFruit() - cost));
         nodeState.setGuard(LycheeGuardState.of(state.getCamp().name(), state.getProcessDefense(),
                 maxGuardDefense(gameContext, nodeState.getNodeId()), round));
+        bountyService.resetBountyPressure(nodeState);
         trimOldGuards(gameContext, state.getCamp().name());
         state.setState("IDLE");
         addEvent(roundEvents, round, "GUARD_SET")

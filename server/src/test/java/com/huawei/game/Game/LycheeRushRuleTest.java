@@ -58,6 +58,38 @@ class LycheeRushRuleTest extends LycheeGameplayRuleTestSupport {
                         .containsEntry("errorCode", "INVALID_ACTION_TYPE"));
     }
     @Test
+    void rushSpeedPreventsHorseResourceUseWithoutConsumingHorse() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getRush().getTrigger().setMinRound(1);
+        ruleSet.getRush().getTrigger().setForceRound(1);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.getResources().put("FAST_HORSE", 1);
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.RUSH_SPEED)
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+        nextRound(context);
+
+        appendMain(context, 2, 1001, RoleAction.builder()
+                .action(ActionType.USE_RESOURCE)
+                .resourceType("FAST_HORSE")
+                .build());
+        appendWait(context, 2, 2002);
+        playRound(context);
+
+        assertThat(red.getResources()).containsEntry("FAST_HORSE", 1);
+        assertThat(red.getBuffs()).anySatisfy(buff -> assertThat(buff.getType()).isEqualTo("RUSH_SPEED"));
+        assertThat(red.getBuffs()).noneSatisfy(buff -> assertThat(buff.getType()).isEqualTo("FAST_HORSE"));
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "HORSE_BUFF_CONFLICT"));
+    }
+    @Test
     void rushPhasePersistsAfterTriggerWithoutTaskRefreshCompatibility() {
         GameContext context = createContext(defaultConfig(), gateContestMap());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");

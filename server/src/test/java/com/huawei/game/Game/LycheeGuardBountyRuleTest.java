@@ -147,6 +147,83 @@ class LycheeGuardBountyRuleTest extends LycheeGameplayRuleTestSupport {
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
                 .noneSatisfy(event -> assertThat(event.getType()).isEqualTo("GUARD_BREAK"));
     }
+
+    @Test
+    void setGuardRejectsOutOfRangeExtraGoodFruitInsteadOfClamping() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getProcess().setSetGuardRound(1);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.setCurrentNodeId("S02");
+        LycheeNodeState node = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S02");
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.SET_GUARD)
+                .targetNodeId("S02")
+                .extraGoodFruit(3)
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        assertThat(node.getGuard()).isNull();
+        assertThat(red.getCurrentProcessType()).isNull();
+        assertThat(red.getGoodFruit()).isEqualTo(100);
+        assertThat(red.getFrozenGoodFruit()).isZero();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .filteredOn(event -> "ACTION_REJECTED".equals(event.getType()))
+                .hasSize(1)
+                .allSatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "PARAM_OUT_OF_RANGE"));
+    }
+
+    @Test
+    void breakGuardRejectsOutOfRangeFruitInputsInsteadOfClamping() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        context.putBean(testRuleSet("CLEAR"));
+        keeper.init(context);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        blue.setCurrentNodeId("S09");
+        LycheeNodeState pass = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S10");
+        pass.setGuard(LycheeGuardState.of("RED", 7, 7, 1));
+
+        appendWait(context, 1, 1001);
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.BREAK_GUARD)
+                .targetNodeId("S10")
+                .goodFruit(3)
+                .build());
+        playRound(context);
+
+        assertThat(pass.getGuard().getDefense()).isEqualTo(7);
+        assertThat(blue.getGoodFruit()).isEqualTo(100);
+        assertThat(blue.getCurrentProcessType()).isNull();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .filteredOn(event -> "ACTION_REJECTED".equals(event.getType()))
+                .hasSize(1)
+                .allSatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "PARAM_OUT_OF_RANGE"));
+
+        nextRound(context);
+        appendWait(context, 2, 1001);
+        appendMain(context, 2, 2002, RoleAction.builder()
+                .action(ActionType.BREAK_GUARD)
+                .targetNodeId("S10")
+                .badFruit(3)
+                .build());
+        playRound(context);
+
+        assertThat(pass.getGuard().getDefense()).isEqualTo(7);
+        assertThat(blue.getBadFruit()).isZero();
+        assertThat(blue.getCurrentProcessType()).isNull();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .filteredOn(event -> "ACTION_REJECTED".equals(event.getType()))
+                .hasSize(1)
+                .allSatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "PARAM_OUT_OF_RANGE"));
+    }
+
     @Test
     void badFruitBreakGuardUsesThreeAttackPerFruit() {
         GameContext context = createContext(defaultConfig(), phase3Map());
@@ -174,6 +251,233 @@ class LycheeGuardBountyRuleTest extends LycheeGameplayRuleTestSupport {
                     assertThat(event.getPayload()).containsEntry("attackValue", 6)
                             .containsEntry("result", "PARTIAL");
                 });
+    }
+    @Test
+    void failedBreakGuardAttemptsCreateBountyPressure() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getBounty().setBlockTriggerCount(2);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        blue.setCurrentNodeId("S01");
+        LycheeNodeState node = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S02");
+        node.setGuard(LycheeGuardState.of("RED", 6, 6, 1));
+
+        appendWait(context, 1, 1001);
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.BREAK_GUARD)
+                .targetNodeId("S02")
+                .goodFruit(1)
+                .build());
+        playRound(context);
+
+        assertThat(node.getGuardBlockCount()).isEqualTo(1);
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getBounties()).isEmpty();
+        nextRound(context);
+
+        playWaitRounds(context, 2, 5);
+
+        appendWait(context, 6, 1001);
+        appendMain(context, 6, 2002, RoleAction.builder()
+                .action(ActionType.BREAK_GUARD)
+                .targetNodeId("S02")
+                .goodFruit(1)
+                .build());
+        playRound(context);
+
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getBounties())
+                .anySatisfy(bounty -> assertThat(bounty.getTriggerReason()).isEqualTo("BLOCK_TRIGGER"));
+    }
+    @Test
+    void passWindowDrawCountsBlockedAttackForBountyPressure() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getBounty().setBlockTriggerCount(1);
+        ruleSet.getBounty().setKeyPassCombatTriggerCount(99);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeNodeState node = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S02");
+        node.setGuard(LycheeGuardState.of("RED", 4, 6, 1));
+
+        appendWait(context, 1, 1001);
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.FORCED_PASS)
+                .targetNodeId("S02")
+                .build());
+        playRound(context);
+        LycheeContestState contest = context.getRequiredBean(LycheeMatchState.class).getActiveContests().get(0);
+        nextRound(context);
+
+        for (int round = 2; round <= 4; round++) {
+            appendWindow(context, round, 1001, contest.getContestId(), "BING_ZHENG");
+            appendWindow(context, round, 2002, contest.getContestId(), "BING_ZHENG");
+            playRound(context);
+            if (round < 4) {
+                nextRound(context);
+            }
+        }
+
+        assertThat(contest.isResolved()).isTrue();
+        assertThat(contest.getWinnerTeamId()).isEqualTo("DRAW");
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getBounties())
+                .anySatisfy(bounty -> assertThat(bounty.getTriggerReason()).isEqualTo("BLOCK_TRIGGER"));
+    }
+    @Test
+    void passWindowDrawWithoutCardCostsCountsBlockedAttackForBountyPressure() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getBounty().setBlockTriggerCount(1);
+        ruleSet.getBounty().setKeyPassCombatTriggerCount(99);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeNodeState node = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S02");
+        node.setGuard(LycheeGuardState.of("RED", 4, 6, 1));
+
+        appendWait(context, 1, 1001);
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.FORCED_PASS)
+                .targetNodeId("S02")
+                .build());
+        playRound(context);
+        LycheeContestState contest = context.getRequiredBean(LycheeMatchState.class).getActiveContests().get(0);
+        nextRound(context);
+
+        playDrawWindowCards(context, 1, contest);
+
+        assertThat(contest.isResolved()).isTrue();
+        assertThat(contest.getWinnerTeamId()).isEqualTo("DRAW");
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getBounties())
+                .anySatisfy(bounty -> assertThat(bounty.getTriggerReason()).isEqualTo("BLOCK_TRIGGER"));
+    }
+    @Test
+    void keyPassForcedPassWindowCreationCountsCombatWithoutCardCosts() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getBounty().setBlockTriggerCount(99);
+        ruleSet.getBounty().setKeyPassCombatTriggerCount(1);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        blue.setCurrentNodeId("S09");
+        LycheeNodeState node = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S10");
+        node.setGuard(LycheeGuardState.of("RED", 4, 7, 1));
+
+        appendWait(context, 1, 1001);
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.FORCED_PASS)
+                .targetNodeId("S10")
+                .build());
+        playRound(context);
+
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getActiveContests())
+                .anySatisfy(contest -> assertThat(contest.getContestType()).isEqualTo("PASS"));
+        assertThat(node.getKeyPassCombatCount()).isEqualTo(1);
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getBounties())
+                .anySatisfy(bounty -> assertThat(bounty.getTriggerReason()).isEqualTo("KEY_PASS_COMBAT"));
+    }
+    @Test
+    void bountyExpiresWhenGuardDefenseDropsToZeroAndStartsCooldown() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getBounty().setCooldownRound(5);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeNodeState node = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S02");
+        node.setGuard(LycheeGuardState.of("RED", 0, 6, 1));
+        node.setGuardBlockCount(2);
+        LycheeBountyState bounty = new LycheeBountyState();
+        bounty.setBountyId("B_EXPIRE");
+        bounty.setBountyType("NORMAL_BOUNTY");
+        bounty.setNodeId("S02");
+        bounty.setOwnerTeamId("RED");
+        bounty.setRewardScore(10);
+        context.getRequiredBean(LycheeMatchState.class).getBounties().add(bounty);
+
+        appendWait(context, 1, 1001);
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        assertThat(bounty.isActive()).isFalse();
+        assertThat(bounty.isCompleted()).isFalse();
+        assertThat(bounty.getCooldownUntilRound()).isEqualTo(6);
+        assertThat(node.getGuardBlockCount()).isZero();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("BOUNTY_EXPIRE");
+                    assertThat(event.getPayload()).containsEntry("bountyId", "B_EXPIRE")
+                            .containsEntry("reason", "GUARD_INACTIVE");
+                });
+    }
+    @Test
+    void bountyExpiresSameRoundWhenSquadWeakensGuardToZero() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getBounty().setCooldownRound(5);
+        ruleSet.getSquad().setDelayMinRound(1);
+        ruleSet.getSquad().setDelayMaxRound(1);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeNodeState node = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S02");
+        node.setGuard(LycheeGuardState.of("RED", 2, 6, 1));
+        LycheeBountyState bounty = new LycheeBountyState();
+        bounty.setBountyId("B_SQUAD_EXPIRE");
+        bounty.setBountyType("NORMAL_BOUNTY");
+        bounty.setNodeId("S02");
+        bounty.setOwnerTeamId("RED");
+        bounty.setRewardScore(10);
+        context.getRequiredBean(LycheeMatchState.class).getBounties().add(bounty);
+
+        appendWait(context, 1, 1001);
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.SQUAD_WEAKEN)
+                .targetNodeId("S02")
+                .build());
+        playRound(context);
+        assertThat(bounty.isActive()).isTrue();
+        nextRound(context);
+
+        appendWait(context, 2, 1001);
+        appendWait(context, 2, 2002);
+        playRound(context);
+
+        assertThat(node.getGuard().getDefense()).isZero();
+        assertThat(bounty.isActive()).isFalse();
+        assertThat(bounty.isCompleted()).isFalse();
+        assertThat(bounty.getCooldownUntilRound()).isEqualTo(7);
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("BOUNTY_EXPIRE");
+                    assertThat(event.getPayload()).containsEntry("bountyId", "B_SQUAD_EXPIRE")
+                            .containsEntry("reason", "GUARD_INACTIVE");
+                });
+    }
+    @Test
+    void newGuardResetsBountyPressureCounters() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getProcess().setSetGuardRound(1);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.setCurrentNodeId("S02");
+        LycheeNodeState node = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S02");
+        node.setGuardBlockCount(2);
+        node.setKeyPassCombatCount(2);
+        node.setEffectiveCombatCount(2);
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.SET_GUARD)
+                .targetNodeId("S02")
+                .extraGoodFruit(1)
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        assertThat(node.getGuard()).isNotNull();
+        assertThat(node.getGuardBlockCount()).isZero();
+        assertThat(node.getKeyPassCombatCount()).isZero();
+        assertThat(node.getEffectiveCombatCount()).isZero();
     }
     @Test
     void oneTickSetGuardFreezesCostAndDefenseBeforeCompletion() {

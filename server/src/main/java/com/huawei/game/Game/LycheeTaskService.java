@@ -34,6 +34,9 @@ class LycheeTaskService {
     // 刷新皇榜任务：按回合规则生成新任务并记日志。
     void refreshTasks(GameContext gameContext, int round, LycheeRoundEvents roundEvents) {
         LycheeRuleSet.TaskRules taskRules = LycheeGameRoleKeeper.ruleSet(gameContext).getTasks();
+        if (LycheeGameRoleKeeper.isRushPhase(gameContext, round)) {
+            return;
+        }
         if (taskRules.getTemplates().isEmpty()) {
             return;
         }

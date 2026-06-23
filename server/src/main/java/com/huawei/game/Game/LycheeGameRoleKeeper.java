@@ -128,6 +128,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         weatherFreshnessService.weatherGuards(gameContext, round, roundEvents);
         updateRushPhase(gameContext, round, roundEvents);
         taskService.expireTasks(gameContext, round, roundEvents);
+        bountyService.expireInvalidBounties(gameContext, round, roundEvents);
         bountyService.triggerGuardHoldBounties(gameContext, round, roundEvents, preWeatherGuardDefense);
         resolveSquadOrders(gameContext, round, roundEvents);
         Set<Integer> windowHandledPlayers = new HashSet<>(
@@ -988,6 +989,10 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             return;
         }
         if (effect != null && "MOVE_BUFF".equals(effect.getEffectType())) {
+            if (state.getBuffs().stream().anyMatch(buff -> "RUSH_SPEED".equals(buff.getType()))) {
+                addActionRejectedEvent(roundEvents, round, state, "HORSE_BUFF_CONFLICT");
+                return;
+            }
             LycheeResourceService.decrementResource(state.getResources(), resourceType, 1);
             LycheeBuffState previous = weatherFreshnessService.currentHorseBuff(state);
             if (previous != null) {

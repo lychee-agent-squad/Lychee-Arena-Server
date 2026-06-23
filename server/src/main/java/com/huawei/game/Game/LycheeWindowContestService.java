@@ -1312,8 +1312,7 @@ class LycheeWindowContestService {
             return;
         }
         LycheeTeamState attacker = gameContext.getBean(LycheeTeamState.class, contest.getInitiatorPlayerId()).orElse(null);
-        if (attacker != null && !"DRAW".equals(contest.getWinnerTeamId())
-                && !Objects.equals(attacker.getCamp().name(), contest.getWinnerTeamId())) {
+        if (attacker != null && !Objects.equals(attacker.getCamp().name(), contest.getWinnerTeamId())) {
             bountyService.recordGuardBlock(gameContext, nodeState, round, roundEvents);
         }
     }

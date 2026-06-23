@@ -54,6 +54,26 @@ class LycheeBountyService {
         }
     }
 
+    void expireInvalidBounties(GameContext gameContext, int round, LycheeRoundEvents roundEvents) {
+        for (LycheeNodeState nodeState : LycheeGameRoleKeeper.matchState(gameContext).getNodes().values()) {
+            LycheeGuardState guard = nodeState.getGuard();
+            if (guard != null && guard.isActive()) {
+                continue;
+            }
+            resetBountyPressure(nodeState);
+            expireActiveBounties(gameContext, nodeState.getNodeId(), round, roundEvents, "GUARD_INACTIVE");
+        }
+    }
+
+    void resetBountyPressure(LycheeNodeState nodeState) {
+        if (nodeState == null) {
+            return;
+        }
+        nodeState.setGuardBlockCount(0);
+        nodeState.setKeyPassCombatCount(0);
+        nodeState.setEffectiveCombatCount(0);
+    }
+
     /**
      * 记录被阻挡一次，达到阈值后可触发阻挡悬赏。
      */
@@ -102,7 +122,9 @@ class LycheeBountyService {
         }
         bounty.setActive(false);
         bounty.setCompleted(true);
+        bounty.setCooldownUntilRound(cooldownUntilRound(gameContext, round));
         bounty.setWinnerPlayerId(state.getPlayerId());
+        resetBountyPressure(nodeState);
         LycheeTeamState defender = findTeamByCamp(gameContext, bounty.getOwnerTeamId()).orElse(null);
         boolean scoreGranted = defender != null && bountyComparableScore(state) < bountyComparableScore(defender);
         if (scoreGranted) {
@@ -124,19 +146,19 @@ class LycheeBountyService {
     /**
      * 创建悬赏实体：校验据点有活动守卫且无进行中的可领取悬赏且未处于冷却期。
      */
-    private void createBounty(GameContext gameContext, LycheeNodeState nodeState, String reason, int round,
-                              LycheeRoundEvents roundEvents) {
+    private boolean createBounty(GameContext gameContext, LycheeNodeState nodeState, String reason, int round,
+                                 LycheeRoundEvents roundEvents) {
         LycheeGuardState guard = nodeState.getGuard();
         if (guard == null || !guard.isActive()
                 || hasActiveBounty(gameContext, nodeState.getNodeId())
                 || isBountyCoolingDown(gameContext, nodeState.getNodeId(), round)) {
-            return;
+            return false;
         }
         String bountyType = bountyType(nodeState);
         LycheeRuleSet.BountyRewardRule rewardRule =
                 LycheeGameRoleKeeper.ruleSet(gameContext).getBounty().getRewards().get(bountyType);
         if (rewardRule == null) {
-            return;
+            return false;
         }
         LycheeMatchState matchState = LycheeGameRoleKeeper.matchState(gameContext);
         int sequence = matchState.getBountySequence() + 1;
@@ -148,8 +170,7 @@ class LycheeBountyService {
         bounty.setOwnerTeamId(guard.getOwnerTeamId());
         bounty.setTriggerReason(reason);
         bounty.setTriggerRound(round);
-        bounty.setCooldownUntilRound(round
-                + Math.max(0, LycheeGameRoleKeeper.ruleSet(gameContext).getBounty().getCooldownRound()));
+        bounty.setCooldownUntilRound(0);
         bounty.setRewardScore(Math.max(0, rewardRule.getScore()));
         matchState.getBounties().add(bounty);
         addEvent(roundEvents, round, "BOUNTY_CREATE")
@@ -158,6 +179,24 @@ class LycheeBountyService {
                 .put("nodeId", bounty.getNodeId())
                 .put("triggerReason", reason)
                 .put("rewardScore", bounty.getRewardScore());
+        return true;
+    }
+
+    private void expireActiveBounties(GameContext gameContext, String nodeId, int round,
+                                      LycheeRoundEvents roundEvents, String reason) {
+        for (LycheeBountyState bounty : LycheeGameRoleKeeper.matchState(gameContext).getBounties()) {
+            if (!bounty.isActive() || !Objects.equals(bounty.getNodeId(), nodeId)) {
+                continue;
+            }
+            bounty.setActive(false);
+            bounty.setCompleted(false);
+            bounty.setCooldownUntilRound(cooldownUntilRound(gameContext, round));
+            addEvent(roundEvents, round, "BOUNTY_EXPIRE")
+                    .put("bountyId", bounty.getBountyId())
+                    .put("nodeId", bounty.getNodeId())
+                    .put("reason", reason)
+                    .put("cooldownUntilRound", bounty.getCooldownUntilRound());
+        }
     }
 
     /**
@@ -177,6 +216,10 @@ class LycheeBountyService {
                 .stream()
                 .filter(bounty -> Objects.equals(bounty.getNodeId(), nodeId))
                 .anyMatch(bounty -> round <= bounty.getCooldownUntilRound());
+    }
+
+    private int cooldownUntilRound(GameContext gameContext, int round) {
+        return round + Math.max(0, LycheeGameRoleKeeper.ruleSet(gameContext).getBounty().getCooldownRound());
     }
 
     /**
