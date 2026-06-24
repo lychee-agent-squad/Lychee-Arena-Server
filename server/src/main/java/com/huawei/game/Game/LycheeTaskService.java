@@ -3,6 +3,7 @@ package com.huawei.game.Game;
 import com.huawei.game.action.RoleAction;
 import com.huawei.game.config.LycheeRuleSet;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -377,17 +378,15 @@ class LycheeTaskService {
                                                  Set<String> batchTargetNodeIds) {
         LycheeMatchState matchState = LycheeGameRoleKeeper.matchState(gameContext);
         int sequence = matchState.getTaskSequence() + 1;
-        matchState.setTaskSequence(sequence);
-        LycheeRuleSet.TaskTemplateRule template = selectTaskTemplate(gameContext, templates, sequence, routeBucket)
+        TaskSpawnCandidate candidate = selectTaskSpawnCandidate(gameContext, templates, refresh, sequence,
+                routeBucket, batchTargetNodeIds)
                 .orElse(null);
-        if (template == null) {
+        if (candidate == null) {
             return Optional.empty();
         }
-        String nodeId = selectTaskTargetNode(gameContext, template, refresh, sequence, routeBucket,
-                batchTargetNodeIds);
-        if (nodeId == null) {
-            return Optional.empty();
-        }
+        matchState.setTaskSequence(sequence);
+        LycheeRuleSet.TaskTemplateRule template = candidate.template;
+        String nodeId = candidate.nodeId;
         LycheeTaskState task = new LycheeTaskState();
         task.setTaskId(String.format("T_%03d", sequence));
         task.setTaskTemplateId(template.getTaskTemplateId());
@@ -411,24 +410,44 @@ class LycheeTaskService {
         return normalizeRouteBucket(refresh.getRouteBuckets().get(routeIndex));
     }
 
-    private Optional<LycheeRuleSet.TaskTemplateRule> selectTaskTemplate(GameContext gameContext,
-                                                                        List<LycheeRuleSet.TaskTemplateRule> templates,
-                                                                        int sequence, String routeBucket) {
+    // 在同一路线桶内先轮转模板，再轮转节点；某个模板不可生成时继续尝试下一个模板。
+    private Optional<TaskSpawnCandidate> selectTaskSpawnCandidate(GameContext gameContext,
+                                                                  List<LycheeRuleSet.TaskTemplateRule> templates,
+                                                                  LycheeRuleSet.TaskRefreshRule refresh,
+                                                                  int sequence, String routeBucket,
+                                                                  Set<String> batchTargetNodeIds) {
+        for (LycheeRuleSet.TaskTemplateRule template : orderedTaskTemplates(gameContext, templates, sequence,
+                routeBucket)) {
+            String nodeId = selectTaskTargetNode(gameContext, template, refresh, sequence, routeBucket,
+                    batchTargetNodeIds);
+            if (nodeId != null) {
+                return Optional.of(new TaskSpawnCandidate(template, nodeId));
+            }
+        }
+        return Optional.empty();
+    }
+
+    // 根据任务序号生成模板轮转顺序，避免刷新始终从同一个模板开始。
+    private List<LycheeRuleSet.TaskTemplateRule> orderedTaskTemplates(GameContext gameContext,
+                                                                      List<LycheeRuleSet.TaskTemplateRule> templates,
+                                                                      int sequence, String routeBucket) {
+        List<LycheeRuleSet.TaskTemplateRule> ordered = new ArrayList<>();
         if (templates == null || templates.isEmpty()) {
-            return Optional.empty();
+            return ordered;
         }
         Set<String> routeNodeIds = routeNodeIds(gameContext, routeBucket);
         int startIndex = Math.floorMod(sequence - 1, templates.size());
         if (routeNodeIds.isEmpty()) {
-            return Optional.of(templates.get(startIndex));
+            ordered.add(templates.get(startIndex));
+            return ordered;
         }
         for (int offset = 0; offset < templates.size(); offset++) {
             LycheeRuleSet.TaskTemplateRule template = templates.get((startIndex + offset) % templates.size());
             if (templateMatchesRouteBucket(template, routeNodeIds)) {
-                return Optional.of(template);
+                ordered.add(template);
             }
         }
-        return Optional.empty();
+        return ordered;
     }
 
     private boolean templateMatchesRouteBucket(LycheeRuleSet.TaskTemplateRule template, Set<String> routeNodeIds) {
@@ -509,7 +528,7 @@ class LycheeTaskService {
                 .map(LycheeTeamState::getCurrentNodeId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
-        int startIndex = routeNodeIds.isEmpty() ? Math.floorMod(sequence - 1, candidateNodeIds.size()) : 0;
+        int startIndex = candidateStartIndex(gameContext, template, routeBucket, sequence, candidateNodeIds.size());
         for (int offset = 0; offset < candidateNodeIds.size(); offset++) {
             String nodeId = candidateNodeIds.get((startIndex + offset) % candidateNodeIds.size());
             // 公平任务目标不能刷在队伍脚下，同一刷新批次内也不能重复。
@@ -521,6 +540,38 @@ class LycheeTaskService {
             }
         }
         return null;
+    }
+
+    // 同模板同路线桶按已生成任务数轮转节点，避免全局任务序号影响首批 ROAD/WATER/MOUNTAIN 阶段点。
+    private int candidateStartIndex(GameContext gameContext, LycheeRuleSet.TaskTemplateRule template,
+                                    String routeBucket, int sequence, int candidateSize) {
+        if (candidateSize <= 0) {
+            return 0;
+        }
+        String bucket = normalizeRouteBucket(routeBucket);
+        if (bucket == null || template == null) {
+            return Math.floorMod(sequence - 1, candidateSize);
+        }
+        long sameTemplateBucketCount = LycheeGameRoleKeeper.matchState(gameContext).getTasks()
+                .stream()
+                .filter(task -> Objects.equals(template.getTaskTemplateId(), task.getTaskTemplateId()))
+                .filter(task -> Objects.equals(bucket, normalizeRouteBucket(task.getRouteBucket())))
+                .count();
+        return Math.floorMod((int) sameTemplateBucketCount, candidateSize);
+    }
+
+    /** 任务刷新候选：模板和最终节点必须同时确定后，才会真正消耗任务序号。 */
+    private static final class TaskSpawnCandidate {
+        /** 任务模板。 */
+        private final LycheeRuleSet.TaskTemplateRule template;
+
+        /** 任务目标节点。 */
+        private final String nodeId;
+
+        private TaskSpawnCandidate(LycheeRuleSet.TaskTemplateRule template, String nodeId) {
+            this.template = template;
+            this.nodeId = nodeId;
+        }
     }
 
     // 刷新前校验任务目标是否仍可生成；T04 必须绑定仍存在的障碍，且合法处理站位不能已被任一队伍占用。

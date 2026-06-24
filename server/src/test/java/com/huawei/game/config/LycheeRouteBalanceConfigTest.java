@@ -75,6 +75,29 @@ class LycheeRouteBalanceConfigTest {
     }
 
     @Test
+    void defaultRuleSetGameplayBindingsMirrorMapConfigGameplay() {
+        LycheeRuleSet ruleSet = JsonUtils.readObject("classpath:lychee-rule-set.json", LycheeRuleSet.class);
+        GameStartMap map = GameMapLoader.load("classpath:maps/map_config.json");
+        GameStartMap.GameplayConfig gameplay = map.getGameplay();
+        GameStartMap.GameplayRoles roles = gameplay.getRoles();
+
+        assertThat(gameplay).isNotNull();
+        assertThat(resourceSignatures(ruleSet.getResources()))
+                .containsExactlyElementsOf(resourceSignatures(gameplay.getResources()));
+        assertThat(processNodeSignatures(ruleSet.getProcessNodes()))
+                .containsExactlyElementsOf(processNodeSignatures(gameplay.getProcessNodes()));
+        assertThat(taskCandidates(ruleSet)).isEqualTo(gameplay.getTaskCandidates());
+        assertThat(ruleSet.getTasks().getRouteTaskBuckets()).isEqualTo(gameplay.getRouteTaskBuckets());
+        assertThat(ruleSet.getObstacles().getCandidateNodeIds())
+                .containsExactlyElementsOf(gameplay.getObstacleCandidateNodeIds());
+        assertThat(ruleSet.getRush().getTrigger().getGateNodeId()).isEqualTo(roles.getGateNodeId());
+        assertThat(ruleSet.getRush().getTrigger().getExcludedTriggerNodeIds())
+                .containsExactlyElementsOf(roles.getRushExcludedNodeIds());
+        assertThat(ruleSet.getSafety().getSafeZoneNodeIds()).containsExactlyElementsOf(roles.getSafeZoneNodeIds());
+        assertThat(ruleSet.getSafety().getReverifyNodeId()).isEqualTo(roles.getReverifyNodeId());
+    }
+
+    @Test
     void trimmedBranchRoutesDoNotReuseMainRouteEdges() {
         GameStartMap map = GameMapLoader.load("classpath:maps/map_config.json");
         Set<String> mainRouteNodePairs = map.getEdges().stream()
@@ -149,16 +172,16 @@ class LycheeRouteBalanceConfigTest {
     }
 
     @Test
-    void defaultTaskSupplyKeepsStableRouteTasksAtSeventyFiveAndNinetyAsAdvancedPlan() {
+    void defaultTaskSupplyMatchesCurrentMapGameplayRoutePlan() {
         LycheeRuleSet ruleSet = JsonUtils.readObject("classpath:lychee-rule-set.json", LycheeRuleSet.class);
 
-        assertRouteForwardTaskPlan(ruleSet, "ROAD", Arrays.asList("S03", "S07", "S11"), 75);
-        assertRouteForwardTaskPlan(ruleSet, "WATER", Arrays.asList("S04", "S09", "S13"), 75);
-        assertRouteForwardTaskPlan(ruleSet, "MOUNTAIN", Arrays.asList("S06", "S08", "S11"), 75);
+        assertRouteForwardTaskPlan(ruleSet, "ROAD", Arrays.asList("S03", "S07", "S09"), 90);
+        assertRouteForwardTaskPlan(ruleSet, "WATER", Arrays.asList("S04", "S09", "S10"), 90);
+        assertRouteForwardTaskPlan(ruleSet, "MOUNTAIN", Arrays.asList("S06", "S08", "S10"), 90);
 
-        assertAdvancedRouteTaskPlan(ruleSet, "ROAD", Arrays.asList("S03", "S07", "S11", "S13"));
-        assertAdvancedRouteTaskPlan(ruleSet, "WATER", Arrays.asList("S04", "S09", "S13", "S10"));
-        assertAdvancedRouteTaskPlan(ruleSet, "MOUNTAIN", Arrays.asList("S06", "S08", "S11", "S13"));
+        assertAdvancedRouteTaskPlan(ruleSet, "ROAD", Arrays.asList("S03", "S07", "S09", "S13"));
+        assertAdvancedRouteTaskPlan(ruleSet, "WATER", Arrays.asList("S04", "S09", "S10", "S13"));
+        assertAdvancedRouteTaskPlan(ruleSet, "MOUNTAIN", Arrays.asList("S06", "S08", "S10", "S13"));
     }
 
     @Test
@@ -210,6 +233,27 @@ class LycheeRouteBalanceConfigTest {
         assertThat(template.getCandidateNodeIds()).describedAs("task template %s should have candidates", templateId)
                 .isNotEmpty();
         return template.getCandidateNodeIds().get(0);
+    }
+
+    private List<String> resourceSignatures(List<LycheeRuleSet.ResourceStock> resources) {
+        return resources.stream()
+                .map(resource -> resource.getNodeId() + ":" + resource.getResourceType()
+                        + ":" + resource.getCount() + ":" + resource.getClaimRound())
+                .collect(java.util.stream.Collectors.toList());
+    }
+
+    private List<String> processNodeSignatures(List<LycheeRuleSet.ProcessNodeRule> processNodes) {
+        return processNodes.stream()
+                .map(processNode -> processNode.getNodeId() + ":" + processNode.getProcessType()
+                        + ":" + processNode.getProcessRound() + ":" + processNode.isCanWindow())
+                .collect(java.util.stream.Collectors.toList());
+    }
+
+    private Map<String, List<String>> taskCandidates(LycheeRuleSet ruleSet) {
+        Map<String, List<String>> candidates = new HashMap<>();
+        ruleSet.getTasks().getTemplates().forEach(template ->
+                candidates.put(template.getTaskTemplateId(), template.getCandidateNodeIds()));
+        return candidates;
     }
 
     private String nodePairKey(GameMapEdge edge) {
@@ -379,8 +423,7 @@ class LycheeRouteBalanceConfigTest {
                                             int expectedScore) {
         int totalScore = sumBestDistinctTaskScore(ruleSet, routeBucket, forwardNodeIds, true);
         assertThat(totalScore)
-                .describedAs("%s route should expose stable raw task score without making 90 a default answer",
-                        routeBucket)
+                .describedAs("%s route should expose the current configured raw task score", routeBucket)
                 .isEqualTo(expectedScore);
     }
 

@@ -93,8 +93,8 @@ class LycheeGameRoleKeeperTest {
                         "S04:SHORT_HORSE:1", "S04:BOAT_RIGHT:1", "S04:INTEL:1",
                         "S06:ICE_BOX:1", "S06:INTEL:1",
                         "S08:SHORT_HORSE:1", "S08:PASS_TOKEN:1", "S08:INTEL:1",
-                        "S07:ICE_BOX:1", "S07:SHORT_HORSE:1", "S07:INTEL:1",
-                        "S09:FAST_HORSE:1", "S09:OFFICIAL_PERMIT:1", "S09:INTEL:1",
+                        "S07:ICE_BOX:1", "S07:SHORT_HORSE:1", "S11:INTEL:1",
+                        "S09:FAST_HORSE:1", "S09:OFFICIAL_PERMIT:1", "S10:INTEL:1",
                         "S13:PASS_TOKEN:1", "S13:OFFICIAL_PERMIT:1", "S13:INTEL:1");
         assertThat(ruleSet.getRouteCost()).containsEntry("OFFICIAL_ROAD", 1.38D)
                 .containsEntry("WATER", 1.25D)
@@ -132,9 +132,9 @@ class LycheeGameRoleKeeperTest {
                 .allSatisfy(refresh -> assertThat(refresh.getRouteBuckets())
                         .containsExactly("ROAD", "WATER", "MOUNTAIN"));
         assertThat(ruleSet.getTasks().getRouteTaskBuckets())
-                .containsEntry("ROAD", java.util.Arrays.asList("S03", "S07", "S11", "S13"))
-                .containsEntry("WATER", java.util.Arrays.asList("S04", "S05", "S09", "S13"))
-                .containsEntry("MOUNTAIN", java.util.Arrays.asList("S06", "S08", "S10", "S11"));
+                .containsEntry("ROAD", java.util.Arrays.asList("S03", "S07", "S09", "S10", "S11", "S12", "S13"))
+                .containsEntry("WATER", java.util.Arrays.asList("S04", "S05", "S09", "S10", "S11", "S12", "S13"))
+                .containsEntry("MOUNTAIN", java.util.Arrays.asList("S06", "S08", "S10", "S11", "S12", "S13"));
         assertThat(ruleSet.getTasks().getTemplates())
                 .extracting(LycheeRuleSet.TaskTemplateRule::getTaskTemplateId)
                 .containsExactly("T01", "T08", "T04", "T02", "T06", "T11", "T12", "T13", "T14")
@@ -150,7 +150,7 @@ class LycheeGameRoleKeeperTest {
                 .allSatisfy(reward -> assertThat(reward.getResourcePool()).isEmpty());
         assertThat(ruleSet.getObstacles().getTypes())
                 .contains("ROCKFALL", "FLOOD", "MUD", "DOCK_BLOCK", "PASS_CROWD", "BROKEN_BRIDGE", "LANDSLIDE");
-        assertThat(ruleSet.getObstacles().getCandidateNodeIds()).containsExactly("S06", "S08", "S11");
+        assertThat(ruleSet.getObstacles().getCandidateNodeIds()).containsExactly("S06", "S08", "S10", "S11");
         assertThat(ruleSet.getObstacles().getClearActions()).containsExactly("CLEAR", "SQUAD_CLEAR");
         assertThat(ruleSet.getObstacles().getMainClearRound()).isEqualTo(6);
         assertThat(ruleSet.getObstacles().getResidualPassTaxRound()).isEqualTo(6);
@@ -161,7 +161,7 @@ class LycheeGameRoleKeeperTest {
         });
         assertThat(ruleSet.getTasks().getTemplates()).anySatisfy(template -> {
             assertThat(template.getTaskTemplateId()).isEqualTo("T06");
-            assertThat(template.getCandidateNodeIds()).containsExactly("S09", "S04");
+            assertThat(template.getCandidateNodeIds()).containsExactly("S09", "S04", "S06");
         });
         assertThat(ruleSet.getTasks().getTemplates()).anySatisfy(template -> {
             assertThat(template.getTaskTemplateId()).isEqualTo("T08");

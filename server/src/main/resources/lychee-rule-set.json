@@ -67,10 +67,10 @@
     {"nodeId": "S08", "resourceType": "INTEL", "count": 1, "claimRound": 2},
     {"nodeId": "S07", "resourceType": "ICE_BOX", "count": 1, "claimRound": 2},
     {"nodeId": "S07", "resourceType": "SHORT_HORSE", "count": 1, "claimRound": 2},
-    {"nodeId": "S07", "resourceType": "INTEL", "count": 1, "claimRound": 2},
+    {"nodeId": "S11", "resourceType": "INTEL", "count": 1, "claimRound": 2},
     {"nodeId": "S09", "resourceType": "FAST_HORSE", "count": 1, "claimRound": 2},
     {"nodeId": "S09", "resourceType": "OFFICIAL_PERMIT", "count": 1, "claimRound": 2},
-    {"nodeId": "S09", "resourceType": "INTEL", "count": 1, "claimRound": 2},
+    {"nodeId": "S10", "resourceType": "INTEL", "count": 1, "claimRound": 2},
     {"nodeId": "S13", "resourceType": "PASS_TOKEN", "count": 1, "claimRound": 2},
     {"nodeId": "S13", "resourceType": "OFFICIAL_PERMIT", "count": 1, "claimRound": 2},
     {"nodeId": "S13", "resourceType": "INTEL", "count": 1, "claimRound": 2}
@@ -187,20 +187,20 @@
       {"round": 400, "count": 3, "expireRound": 200, "routeBuckets": ["ROAD", "WATER", "MOUNTAIN"]}
     ],
     "routeTaskBuckets": {
-      "ROAD": ["S03", "S07", "S11", "S13"],
-      "WATER": ["S04", "S05", "S09", "S13"],
-      "MOUNTAIN": ["S06", "S08", "S10", "S11"]
+      "ROAD": ["S03", "S07", "S09", "S10", "S11", "S12", "S13"],
+      "WATER": ["S04", "S05", "S09", "S10", "S11", "S12", "S13"],
+      "MOUNTAIN": ["S06", "S08", "S10", "S11", "S12", "S13"]
     },
     "templates": [
       {"taskTemplateId": "T01", "name": "限时过关", "candidateNodeIds": ["S03"], "processType": "PASS_NODE", "processRound": 3, "score": 30},
       {"taskTemplateId": "T08", "name": "码头争船", "candidateNodeIds": ["S04", "S05"], "processType": "CLAIM_TASK", "processRound": 4, "score": 30},
       {"taskTemplateId": "T04", "name": "清障任务", "candidateNodeIds": ["S06", "S08"], "processType": "CLEAR_OBSTACLE", "processRound": 6, "score": 30},
-      {"taskTemplateId": "T02", "name": "抵驿催运", "candidateNodeIds": ["S07"], "processType": "STATION_PROCESS", "processRound": 4, "score": 30},
-      {"taskTemplateId": "T06", "name": "争马换乘", "candidateNodeIds": ["S09", "S04"], "processType": "CLAIM_TASK", "processRound": 3, "requiredResourceTypes": ["FAST_HORSE", "SHORT_HORSE"], "score": 30},
-      {"taskTemplateId": "T11", "name": "栈道复核", "candidateNodeIds": ["S08", "S10"], "processType": "PASS_NODE", "processRound": 4, "score": 30},
+      {"taskTemplateId": "T02", "name": "抵驿催运", "candidateNodeIds": ["S07", "S10"], "processType": "STATION_PROCESS", "processRound": 4, "score": 30},
+      {"taskTemplateId": "T06", "name": "争马换乘", "candidateNodeIds": ["S09", "S04", "S06"], "processType": "CLAIM_TASK", "processRound": 3, "requiredResourceTypes": ["FAST_HORSE", "SHORT_HORSE"], "score": 30},
+      {"taskTemplateId": "T11", "name": "栈道复核", "candidateNodeIds": ["S08", "S10", "S11"], "processType": "PASS_NODE", "processRound": 4, "score": 30},
       {"taskTemplateId": "T12", "name": "官道关验", "candidateNodeIds": ["S11", "S13"], "processType": "STATION_PROCESS", "processRound": 5, "score": 15},
-      {"taskTemplateId": "T13", "name": "水陆联运", "candidateNodeIds": ["S13", "S09"], "processType": "STATION_PROCESS", "processRound": 5, "score": 15},
-      {"taskTemplateId": "T14", "name": "山口急递", "candidateNodeIds": ["S10", "S11"], "processType": "PASS_NODE", "processRound": 5, "score": 15}
+      {"taskTemplateId": "T13", "name": "水陆联运", "candidateNodeIds": ["S13", "S09", "S12"], "processType": "STATION_PROCESS", "processRound": 5, "score": 15},
+      {"taskTemplateId": "T14", "name": "山口急递", "candidateNodeIds": ["S10", "S11", "S12"], "processType": "PASS_NODE", "processRound": 5, "score": 15}
     ]
   },
   "bounty": {
@@ -233,7 +233,7 @@
   "obstacles": {
     "types": ["ROCKFALL", "FLOOD", "MUD", "DOCK_BLOCK", "PASS_CROWD", "BROKEN_BRIDGE", "LANDSLIDE"],
     "clearActions": ["CLEAR", "SQUAD_CLEAR"],
-    "candidateNodeIds": ["S06", "S08", "S11"],
+    "candidateNodeIds": ["S06", "S08", "S10", "S11"],
     "mainClearRound": 6,
     "mainClearGoodFruitCost": 1,
     "residualPassTaxRound": 6,
