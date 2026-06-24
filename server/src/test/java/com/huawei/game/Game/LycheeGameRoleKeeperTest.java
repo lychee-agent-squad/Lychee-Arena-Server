@@ -121,20 +121,21 @@ class LycheeGameRoleKeeperTest {
         });
         assertThat(ruleSet.getResourceEffects().get("BOAT_RIGHT").getEffectType()).isEqualTo("DOCK_MARKER");
         assertThat(ruleSet.getWindow().getExtremeTie()).isEmpty();
-        assertThat(ruleSet.getTasks().getMaxInstances()).isEqualTo(15);
-        assertThat(ruleSet.getTasks().getMaxActive()).isEqualTo(9);
+        assertThat(ruleSet.getTasks().getMaxInstances()).isEqualTo(18);
+        assertThat(ruleSet.getTasks().getMaxActive()).isEqualTo(10);
         assertThat(ruleSet.getTasks().getMaxTheoreticalArrivalDiffRound()).isEqualTo(30);
         assertThat(ruleSet.getTasks().getRefreshes())
                 .extracting(refresh -> refresh.getRound() + ":" + refresh.getCount() + ":"
                         + refresh.getExpireRound())
-                .containsExactly("1:3:220", "100:3:220", "200:3:220", "300:3:220", "400:3:200");
+                .containsExactly("1:3:220", "100:3:220", "200:3:220", "300:3:220",
+                        "360:3:180", "400:3:200");
         assertThat(ruleSet.getTasks().getRefreshes())
                 .allSatisfy(refresh -> assertThat(refresh.getRouteBuckets())
                         .containsExactly("ROAD", "WATER", "MOUNTAIN"));
         assertThat(ruleSet.getTasks().getRouteTaskBuckets())
-                .containsEntry("ROAD", java.util.Arrays.asList("S03", "S07", "S09", "S10", "S11", "S12", "S13"))
-                .containsEntry("WATER", java.util.Arrays.asList("S04", "S05", "S09", "S10", "S11", "S12", "S13"))
-                .containsEntry("MOUNTAIN", java.util.Arrays.asList("S06", "S08", "S10", "S11", "S12", "S13"));
+                .containsEntry("ROAD", java.util.Arrays.asList("S03", "S07", "S09", "S11", "S13"))
+                .containsEntry("WATER", java.util.Arrays.asList("S04", "S05", "S09", "S10", "S12", "S13"))
+                .containsEntry("MOUNTAIN", java.util.Arrays.asList("S06", "S08", "S10", "S11", "S12"));
         assertThat(ruleSet.getTasks().getTemplates())
                 .extracting(LycheeRuleSet.TaskTemplateRule::getTaskTemplateId)
                 .containsExactly("T01", "T08", "T04", "T02", "T06", "T11", "T12", "T13", "T14")

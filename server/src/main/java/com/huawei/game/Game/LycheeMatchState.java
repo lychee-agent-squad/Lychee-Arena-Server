@@ -41,6 +41,9 @@ public class LycheeMatchState {
     /** 皇榜任务列表。 */
     private List<LycheeTaskState> tasks = new ArrayList<>();
 
+    /** 皇榜任务刷新补偿账本，key 为路线桶，value 为待补偿任务数量。 */
+    private Map<String, Integer> taskRefreshDebtByBucket = new LinkedHashMap<>();
+
     /** 悬赏列表。 */
     private List<LycheeBountyState> bounties = new ArrayList<>();
 

@@ -181,7 +181,36 @@ class LycheeRouteBalanceConfigTest {
 
         assertAdvancedRouteTaskPlan(ruleSet, "ROAD", Arrays.asList("S03", "S07", "S09", "S13"));
         assertAdvancedRouteTaskPlan(ruleSet, "WATER", Arrays.asList("S04", "S09", "S10", "S13"));
-        assertAdvancedRouteTaskPlan(ruleSet, "MOUNTAIN", Arrays.asList("S06", "S08", "S10", "S13"));
+        assertAdvancedRouteTaskPlan(ruleSet, "MOUNTAIN", Arrays.asList("S06", "S08", "S10", "S11"));
+    }
+
+    @Test
+    void defaultTaskRefreshScheduleIncludesLateSupplementBeforeRush() {
+        LycheeRuleSet ruleSet = JsonUtils.readObject("classpath:lychee-rule-set.json", LycheeRuleSet.class);
+
+        assertThat(ruleSet.getTasks().getMaxInstances()).isEqualTo(18);
+        assertThat(ruleSet.getTasks().getMaxActive()).isEqualTo(10);
+        assertThat(ruleSet.getTasks().getRefreshes())
+                .extracting(refresh -> refresh.getRound() + ":" + refresh.getCount() + ":"
+                        + refresh.getExpireRound() + ":" + String.join("|", refresh.getRouteBuckets()))
+                .contains("360:3:180:ROAD|WATER|MOUNTAIN");
+    }
+
+    @Test
+    void routeTaskBucketsKeepLateNodesDifferentiatedAcrossRoutes() {
+        LycheeRuleSet ruleSet = JsonUtils.readObject("classpath:lychee-rule-set.json", LycheeRuleSet.class);
+        Map<String, List<String>> buckets = ruleSet.getTasks().getRouteTaskBuckets();
+        Set<String> allNodes = new HashSet<>();
+        buckets.values().forEach(allNodes::addAll);
+
+        for (String nodeId : allNodes) {
+            long ownerCount = buckets.values().stream()
+                    .filter(nodes -> nodes.contains(nodeId))
+                    .count();
+            assertThat(ownerCount)
+                    .describedAs("task node %s should not belong to all three route buckets", nodeId)
+                    .isLessThan(3);
+        }
     }
 
     @Test

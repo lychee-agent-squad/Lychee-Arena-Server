@@ -20,6 +20,9 @@ import java.util.stream.Collectors;
  * 负责皇榜任务刷新、任务门槛和任务完成规则。
  */
 class LycheeTaskService {
+    /** 单路线桶最大补偿任务数，防止某一路线长期不可刷时无限累积。 */
+    private static final int MAX_REFRESH_DEBT_PER_BUCKET = 3;
+
     /** 执行器。 */
     private final LycheeGameRoleKeeper keeper;
 
@@ -41,6 +44,7 @@ class LycheeTaskService {
         if (taskRules.getTemplates().isEmpty()) {
             return;
         }
+        boolean debtApplied = false;
         for (LycheeRuleSet.TaskRefreshRule refresh : taskRules.getRefreshes()) {
             if (!shouldRefreshTasks(refresh, round)) {
                 continue;
@@ -50,15 +54,19 @@ class LycheeTaskService {
                 continue;
             }
             Set<String> batchTargetNodeIds = new HashSet<>();
-            for (int i = 0; i < refresh.getCount(); i++) {
+            List<String> plannedRouteBuckets = plannedRouteBuckets(gameContext, refresh, debtApplied);
+            debtApplied = true;
+            for (int i = 0; i < plannedRouteBuckets.size(); i++) {
                 if (taskInstanceCount(gameContext) >= taskRules.getMaxInstances()
                         || activeTaskCount(gameContext, round) >= taskRules.getMaxActive()) {
+                    recordRefreshDebt(gameContext, plannedRouteBuckets.subList(i, plannedRouteBuckets.size()));
                     return;
                 }
-                String routeBucket = routeBucketForRefresh(refresh, i);
+                String routeBucket = plannedRouteBuckets.get(i);
                 Optional<LycheeTaskState> taskOpt = createTask(gameContext, refresh, templates, routeBucket,
                         round, batchTargetNodeIds);
                 if (!taskOpt.isPresent()) {
+                    recordRefreshDebt(gameContext, routeBucket);
                     continue;
                 }
                 LycheeTaskState task = taskOpt.get();
@@ -572,6 +580,70 @@ class LycheeTaskService {
             this.template = template;
             this.nodeId = nodeId;
         }
+    }
+
+    // 本批刷新先偿还上一批失败的路线桶，再追加当前刷新规则中的路线桶。
+    private List<String> plannedRouteBuckets(GameContext gameContext, LycheeRuleSet.TaskRefreshRule refresh,
+                                             boolean debtApplied) {
+        List<String> routeBuckets = new ArrayList<>();
+        if (!debtApplied) {
+            routeBuckets.addAll(drainRefreshDebt(gameContext));
+        }
+        for (int i = 0; i < refresh.getCount(); i++) {
+            routeBuckets.add(routeBucketForRefresh(refresh, i));
+        }
+        return routeBuckets;
+    }
+
+    // 取出并清空补偿账本；按配置中的路线桶顺序偿还，保证 ROAD/WATER/MOUNTAIN 顺序稳定。
+    private List<String> drainRefreshDebt(GameContext gameContext) {
+        LycheeMatchState matchState = LycheeGameRoleKeeper.matchState(gameContext);
+        Map<String, Integer> debtByBucket = matchState.getTaskRefreshDebtByBucket();
+        List<String> debtBuckets = new ArrayList<>();
+        if (debtByBucket.isEmpty()) {
+            return debtBuckets;
+        }
+        LycheeRuleSet.TaskRules taskRules = LycheeGameRoleKeeper.ruleSet(gameContext).getTasks();
+        Set<String> drainedBuckets = new HashSet<>();
+        for (String configuredBucket : taskRules.getRouteTaskBuckets().keySet()) {
+            String bucket = normalizeRouteBucket(configuredBucket);
+            appendDebtBuckets(debtBuckets, debtByBucket, drainedBuckets, bucket);
+        }
+        for (String bucket : new ArrayList<>(debtByBucket.keySet())) {
+            appendDebtBuckets(debtBuckets, debtByBucket, drainedBuckets, normalizeRouteBucket(bucket));
+        }
+        debtByBucket.clear();
+        return debtBuckets;
+    }
+
+    private void appendDebtBuckets(List<String> debtBuckets, Map<String, Integer> debtByBucket,
+                                   Set<String> drainedBuckets, String bucket) {
+        if (bucket == null || drainedBuckets.contains(bucket)) {
+            return;
+        }
+        int count = Math.max(0, debtByBucket.getOrDefault(bucket, 0));
+        for (int i = 0; i < count; i++) {
+            debtBuckets.add(bucket);
+        }
+        drainedBuckets.add(bucket);
+    }
+
+    private void recordRefreshDebt(GameContext gameContext, List<String> routeBuckets) {
+        if (routeBuckets == null) {
+            return;
+        }
+        routeBuckets.forEach(routeBucket -> recordRefreshDebt(gameContext, routeBucket));
+    }
+
+    // 记录刷新失败的路线桶，下一次计划刷新优先补偿；空桶沿用旧逻辑，不进入补偿账本。
+    private void recordRefreshDebt(GameContext gameContext, String routeBucket) {
+        String bucket = normalizeRouteBucket(routeBucket);
+        if (bucket == null) {
+            return;
+        }
+        Map<String, Integer> debtByBucket = LycheeGameRoleKeeper.matchState(gameContext).getTaskRefreshDebtByBucket();
+        int nextDebt = Math.min(MAX_REFRESH_DEBT_PER_BUCKET, debtByBucket.getOrDefault(bucket, 0) + 1);
+        debtByBucket.put(bucket, nextDebt);
     }
 
     // 刷新前校验任务目标是否仍可生成；T04 必须绑定仍存在的障碍，且合法处理站位不能已被任一队伍占用。

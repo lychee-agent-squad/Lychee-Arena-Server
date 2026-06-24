@@ -175,8 +175,8 @@
     }
   },
   "tasks": {
-    "maxInstances": 15,
-    "maxActive": 9,
+    "maxInstances": 18,
+    "maxActive": 10,
     "minTheoreticalArrivalRound": 10,
     "maxTheoreticalArrivalDiffRound": 30,
     "refreshes": [
@@ -184,12 +184,13 @@
       {"round": 100, "count": 3, "expireRound": 220, "routeBuckets": ["ROAD", "WATER", "MOUNTAIN"]},
       {"round": 200, "count": 3, "expireRound": 220, "routeBuckets": ["ROAD", "WATER", "MOUNTAIN"]},
       {"round": 300, "count": 3, "expireRound": 220, "routeBuckets": ["ROAD", "WATER", "MOUNTAIN"]},
+      {"round": 360, "count": 3, "expireRound": 180, "routeBuckets": ["ROAD", "WATER", "MOUNTAIN"]},
       {"round": 400, "count": 3, "expireRound": 200, "routeBuckets": ["ROAD", "WATER", "MOUNTAIN"]}
     ],
     "routeTaskBuckets": {
-      "ROAD": ["S03", "S07", "S09", "S10", "S11", "S12", "S13"],
-      "WATER": ["S04", "S05", "S09", "S10", "S11", "S12", "S13"],
-      "MOUNTAIN": ["S06", "S08", "S10", "S11", "S12", "S13"]
+      "ROAD": ["S03", "S07", "S09", "S11", "S13"],
+      "WATER": ["S04", "S05", "S09", "S10", "S12", "S13"],
+      "MOUNTAIN": ["S06", "S08", "S10", "S11", "S12"]
     },
     "templates": [
       {"taskTemplateId": "T01", "name": "限时过关", "candidateNodeIds": ["S03"], "processType": "PASS_NODE", "processRound": 3, "score": 30},
