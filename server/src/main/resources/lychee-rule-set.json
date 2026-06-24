@@ -177,6 +177,13 @@
   "tasks": {
     "maxInstances": 18,
     "maxActive": 10,
+    "supplementCheckIntervalRound": 30,
+    "supplementMinActiveTasks": 6,
+    "maxSupplementTasksPerCheck": 1,
+    "maxSupplementTasks": 6,
+    "supplementExpireRound": 180,
+    "supplementBeforeRushRoundBuffer": 60,
+    "catchUpTaskScoreBands": [60, 90, 110],
     "minTheoreticalArrivalRound": 10,
     "maxTheoreticalArrivalDiffRound": 30,
     "refreshes": [

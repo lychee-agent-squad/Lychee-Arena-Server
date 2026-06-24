@@ -203,6 +203,182 @@ class LycheeTaskRefreshRuleTest extends LycheeGameplayRuleTestSupport {
     }
 
     @Test
+    void supplementalRefreshCreatesOneTaskWhenSupplyLowAndPlayersNeedTaskScore() {
+        GameContext context = createContext(defaultConfig(), balancedRouteMap());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getTasks().getTemplates().clear();
+        ruleSet.getTasks().getRefreshes().clear();
+        ruleSet.getTasks().setMaxActive(6);
+        ruleSet.getTasks().setMaxInstances(6);
+        ruleSet.getTasks().setSupplementCheckIntervalRound(30);
+        ruleSet.getTasks().setSupplementMinActiveTasks(6);
+        ruleSet.getTasks().setMaxSupplementTasksPerCheck(1);
+        ruleSet.getTasks().setMaxSupplementTasks(2);
+        ruleSet.getTasks().setSupplementExpireRound(120);
+        ruleSet.getTasks().getCatchUpTaskScoreBands().addAll(Arrays.asList(60, 90, 110));
+        ruleSet.getTasks().getRouteTaskBuckets().put("ROAD", Arrays.asList("S03", "S07"));
+        ruleSet.getTasks().getRouteTaskBuckets().put("WATER", Arrays.asList("S04", "S05"));
+        ruleSet.getTasks().getRouteTaskBuckets().put("MOUNTAIN", Arrays.asList("S06", "S08"));
+        ruleSet.getTasks().getTemplates().add(taskTemplate("TR", "PASS_NODE",
+                Arrays.asList("S03", "S07"), 3, 30));
+        ruleSet.getTasks().getTemplates().add(taskTemplate("TW", "CLAIM_TASK",
+                Arrays.asList("S04", "S05"), 3, 30));
+        ruleSet.getTasks().getTemplates().add(taskTemplate("TM", "PASS_NODE",
+                Arrays.asList("S06", "S08"), 6, 30));
+        context.putBean(ruleSet);
+        keeper.init(context);
+        context.getRequiredBean(LycheeTeamState.class, 1001).setTaskScore(75);
+        context.getRequiredBean(LycheeTeamState.class, 2002).setTaskScore(120);
+
+        playWaitRounds(context, 1, 29);
+        appendWait(context, 30, 1001);
+        appendWait(context, 30, 2002);
+        playRound(context);
+
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getTasks())
+                .hasSize(1);
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getTaskSupplementRefreshCount()).isEqualTo(1);
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("TASK_REFRESH");
+                    assertThat(event.getPayload()).containsEntry("supplement", true);
+                });
+    }
+
+    @Test
+    void supplementalRefreshDoesNotRunWhenTaskSupplyAndScoresAreAlreadyHealthy() {
+        GameContext context = createContext(defaultConfig(), balancedRouteMap());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getTasks().getTemplates().clear();
+        ruleSet.getTasks().getRefreshes().clear();
+        ruleSet.getTasks().setMaxActive(6);
+        ruleSet.getTasks().setMaxInstances(6);
+        ruleSet.getTasks().setSupplementCheckIntervalRound(30);
+        ruleSet.getTasks().setSupplementMinActiveTasks(0);
+        ruleSet.getTasks().setMaxSupplementTasksPerCheck(1);
+        ruleSet.getTasks().setMaxSupplementTasks(2);
+        ruleSet.getTasks().getCatchUpTaskScoreBands().addAll(Arrays.asList(60, 90, 110));
+        ruleSet.getTasks().getRouteTaskBuckets().put("ROAD", Arrays.asList("S03", "S07"));
+        ruleSet.getTasks().getTemplates().add(taskTemplate("TR", "PASS_NODE",
+                Arrays.asList("S03", "S07"), 3, 30));
+        context.putBean(ruleSet);
+        keeper.init(context);
+        context.getRequiredBean(LycheeTeamState.class, 1001).setTaskScore(120);
+        context.getRequiredBean(LycheeTeamState.class, 2002).setTaskScore(120);
+
+        playWaitRounds(context, 1, 29);
+        appendWait(context, 30, 1001);
+        appendWait(context, 30, 2002);
+        playRound(context);
+
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getTasks()).isEmpty();
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getTaskSupplementRefreshCount()).isZero();
+    }
+
+    @Test
+    void completedSupplementalTaskDoesNotConsumeFutureScheduledRefreshCapacity() {
+        GameContext context = createContext(defaultConfig(), balancedRouteMap());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getTasks().getTemplates().clear();
+        ruleSet.getTasks().getRefreshes().clear();
+        ruleSet.getTasks().setMaxActive(1);
+        ruleSet.getTasks().setMaxInstances(1);
+        ruleSet.getTasks().setSupplementCheckIntervalRound(30);
+        ruleSet.getTasks().setSupplementMinActiveTasks(1);
+        ruleSet.getTasks().setMaxSupplementTasksPerCheck(1);
+        ruleSet.getTasks().setMaxSupplementTasks(1);
+        ruleSet.getTasks().setSupplementExpireRound(120);
+        ruleSet.getTasks().getCatchUpTaskScoreBands().addAll(Arrays.asList(60, 90, 110));
+        ruleSet.getTasks().getRouteTaskBuckets().put("ROAD", Arrays.asList("S03", "S07"));
+        LycheeRuleSet.TaskRefreshRule scheduledRefresh = taskRefresh(40, 1, 120);
+        scheduledRefresh.getRouteBuckets().add("ROAD");
+        ruleSet.getTasks().getRefreshes().add(scheduledRefresh);
+        ruleSet.getTasks().getTemplates().add(taskTemplate("TR", "PASS_NODE",
+                Arrays.asList("S03", "S07"), 3, 30));
+        context.putBean(ruleSet);
+        keeper.init(context);
+
+        playWaitRounds(context, 1, 29);
+        appendWait(context, 30, 1001);
+        appendWait(context, 30, 2002);
+        playRound(context);
+
+        LycheeTaskState supplementalTask = context.getRequiredBean(LycheeMatchState.class).getTasks().get(0);
+        supplementalTask.setActive(false);
+        supplementalTask.setCompleted(true);
+        nextRound(context);
+        playWaitRounds(context, 31, 39);
+        appendWait(context, 40, 1001);
+        appendWait(context, 40, 2002);
+        playRound(context);
+
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getTasks())
+                .filteredOn(LycheeTaskState::isActive)
+                .singleElement()
+                .satisfies(task -> {
+                    assertThat(task.getTaskId()).isEqualTo("T_002");
+                    assertThat(task.getNodeId()).isEqualTo("S07");
+                });
+    }
+
+    @Test
+    void taskRefreshPrefersNoResourceFallbackWhenRequiredResourceTaskIsNotCurrentlyActionable() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getTasks().getTemplates().clear();
+        ruleSet.getTasks().getRefreshes().clear();
+        ruleSet.getTasks().setMaxActive(2);
+        ruleSet.getTasks().setMaxInstances(2);
+        ruleSet.getTasks().getRouteTaskBuckets().put("WATER", Arrays.asList("S09", "S10"));
+        LycheeRuleSet.TaskRefreshRule refresh = taskRefresh(1, 1, 120);
+        refresh.getRouteBuckets().add("WATER");
+        ruleSet.getTasks().getRefreshes().add(refresh);
+        LycheeRuleSet.TaskTemplateRule horseTask = taskTemplate("T06", "CLAIM_TASK", "S09", 3, 30);
+        horseTask.getRequiredResourceTypes().addAll(Arrays.asList("FAST_HORSE", "SHORT_HORSE"));
+        ruleSet.getTasks().getTemplates().add(horseTask);
+        ruleSet.getTasks().getTemplates().add(taskTemplate("T02", "STATION_PROCESS", "S10", 4, 30));
+        context.putBean(ruleSet);
+        keeper.init(context);
+
+        appendWait(context, 1, 1001);
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getTasks())
+                .singleElement()
+                .satisfies(task -> {
+                    assertThat(task.getTaskTemplateId()).isEqualTo("T02");
+                    assertThat(task.getNodeId()).isEqualTo("S10");
+                });
+    }
+
+    @Test
+    void taskRefreshTreatsArrivalDiffAsSoftScoreWhenOnlyCandidateIsReachable() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getTasks().setMaxActive(1);
+        ruleSet.getTasks().setMaxInstances(1);
+        ruleSet.getTasks().setMaxTheoreticalArrivalDiffRound(2);
+        ruleSet.getTasks().getRefreshes().clear();
+        LycheeRuleSet.TaskRefreshRule refresh = taskRefresh(1, 1, 120);
+        ruleSet.getTasks().getRefreshes().add(refresh);
+        ruleSet.getTasks().getTemplates().clear();
+        ruleSet.getTasks().getTemplates().add(taskTemplate("T_DIFF_SOFT", "STATION_PROCESS", "S09", 2, 15));
+        context.putBean(ruleSet);
+        keeper.init(context);
+        context.getRequiredBean(LycheeTeamState.class, 1001).setCurrentNodeId("S07");
+
+        appendWait(context, 1, 1001);
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getTasks())
+                .singleElement()
+                .extracting(LycheeTaskState::getNodeId)
+                .isEqualTo("S09");
+    }
+
+    @Test
     void normalTaskRefreshUsesCurrentDefaultTaskTemplates() {
         GameContext context = createContext(defaultConfig(), taskScheduleMap());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");

@@ -23,6 +23,15 @@ class LycheeTaskService {
     /** 单路线桶最大补偿任务数，防止某一路线长期不可刷时无限累积。 */
     private static final int MAX_REFRESH_DEBT_PER_BUCKET = 3;
 
+    /** 资源前置任务在当前资源不足时的降权，保证可直接执行的兜底任务优先刷新。 */
+    private static final int REQUIRED_RESOURCE_UNAVAILABLE_PENALTY = 5000;
+
+    /** 任务分未达关键档位时，对高价值任务模板的补位加权。 */
+    private static final int TASK_SCORE_BAND_BONUS = 500;
+
+    /** 理论到达差超过配置阈值后的软惩罚，避免唯一可达任务被硬过滤。 */
+    private static final int ARRIVAL_DIFF_SOFT_PENALTY = 10;
+
     /** 执行器。 */
     private final LycheeGameRoleKeeper keeper;
 
@@ -45,10 +54,12 @@ class LycheeTaskService {
             return;
         }
         boolean debtApplied = false;
+        boolean scheduledRefreshHandled = false;
         for (LycheeRuleSet.TaskRefreshRule refresh : taskRules.getRefreshes()) {
             if (!shouldRefreshTasks(refresh, round)) {
                 continue;
             }
+            scheduledRefreshHandled = true;
             List<LycheeRuleSet.TaskTemplateRule> templates = templatesForRefresh(gameContext);
             if (templates.isEmpty()) {
                 continue;
@@ -72,14 +83,10 @@ class LycheeTaskService {
                 LycheeTaskState task = taskOpt.get();
                 batchTargetNodeIds.add(task.getNodeId());
                 LycheeGameRoleKeeper.matchState(gameContext).getTasks().add(task);
-                addEvent(roundEvents, round, "TASK_REFRESH")
-                        .put("taskId", task.getTaskId())
-                        .put("taskTemplateId", task.getTaskTemplateId())
-                        .put("nodeId", task.getNodeId())
-                        .put("routeBucket", task.getRouteBucket())
-                        .put("expireRound", task.getExpireRound());
+                addTaskRefreshEvent(roundEvents, round, task, false);
             }
         }
+        refreshSupplementalTasks(gameContext, round, roundEvents, scheduledRefreshHandled);
     }
 
     // 急策触发后补发任务分：只在急策触发回合给已达门或已交付队伍结算。
@@ -379,6 +386,92 @@ class LycheeTaskService {
         return LycheeGameRoleKeeper.ruleSet(gameContext).getTasks().getTemplates();
     }
 
+    /**
+     * 执行动态补位刷新：供给偏低、路线刷新欠账，或队伍任务分低于关键档位时，
+     * 在非计划刷新回合补充少量可做任务，减少“想做任务但等不到任务”的局面。
+     */
+    private void refreshSupplementalTasks(GameContext gameContext, int round, LycheeRoundEvents roundEvents,
+                                          boolean scheduledRefreshHandled) {
+        LycheeRuleSet.TaskRules taskRules = LycheeGameRoleKeeper.ruleSet(gameContext).getTasks();
+        if (!shouldRunSupplementalRefresh(gameContext, taskRules, round, scheduledRefreshHandled)) {
+            return;
+        }
+        int remaining = Math.max(0, taskRules.getMaxSupplementTasks()
+                - LycheeGameRoleKeeper.matchState(gameContext).getTaskSupplementRefreshCount());
+        int count = Math.min(Math.max(0, taskRules.getMaxSupplementTasksPerCheck()), remaining);
+        if (count <= 0) {
+            return;
+        }
+        LycheeRuleSet.TaskRefreshRule refresh = new LycheeRuleSet.TaskRefreshRule();
+        refresh.setRound(round);
+        refresh.setCount(count);
+        refresh.setExpireRound(Math.max(0, taskRules.getSupplementExpireRound()));
+        Set<String> batchTargetNodeIds = new HashSet<>();
+        List<LycheeRuleSet.TaskTemplateRule> templates = templatesForRefresh(gameContext);
+        for (int i = 0; i < count; i++) {
+            if (taskInstanceCount(gameContext) >= taskRules.getMaxInstances()
+                    || activeTaskCount(gameContext, round) >= taskRules.getMaxActive()) {
+                return;
+            }
+            String routeBucket = selectSupplementRouteBucket(gameContext, i);
+            Optional<LycheeTaskState> taskOpt = createTask(gameContext, refresh, templates, routeBucket,
+                    round, batchTargetNodeIds);
+            if (!taskOpt.isPresent()) {
+                recordRefreshDebt(gameContext, routeBucket);
+                continue;
+            }
+            LycheeTaskState task = taskOpt.get();
+            batchTargetNodeIds.add(task.getNodeId());
+            LycheeMatchState matchState = LycheeGameRoleKeeper.matchState(gameContext);
+            matchState.getTasks().add(task);
+            matchState.setTaskSupplementRefreshCount(matchState.getTaskSupplementRefreshCount() + 1);
+            reduceRefreshDebt(gameContext, task.getRouteBucket());
+            addTaskRefreshEvent(roundEvents, round, task, true);
+        }
+    }
+
+    /** 判断当前回合是否允许动态补位，计划刷新回合和临近冲刺阶段都不补位。 */
+    private boolean shouldRunSupplementalRefresh(GameContext gameContext, LycheeRuleSet.TaskRules taskRules,
+                                                 int round, boolean scheduledRefreshHandled) {
+        if (scheduledRefreshHandled || taskRules.getSupplementCheckIntervalRound() <= 0
+                || round % taskRules.getSupplementCheckIntervalRound() != 0
+                || taskRules.getMaxSupplementTasksPerCheck() <= 0
+                || taskRules.getMaxSupplementTasks() <= 0) {
+            return false;
+        }
+        LycheeMatchState matchState = LycheeGameRoleKeeper.matchState(gameContext);
+        if (matchState.getTaskSupplementRefreshCount() >= taskRules.getMaxSupplementTasks()) {
+            return false;
+        }
+        LycheeRuleSet.RushTriggerRules trigger = LycheeGameRoleKeeper.ruleSet(gameContext).getRush().getTrigger();
+        if (trigger != null && trigger.getMinRound() > 0 && round >= trigger.getMinRound()) {
+            return false;
+        }
+        if (trigger != null && taskRules.getSupplementBeforeRushRoundBuffer() > 0
+                && trigger.getForceRound() > 0
+                && trigger.getForceRound() - round < taskRules.getSupplementBeforeRushRoundBuffer()) {
+            return false;
+        }
+        boolean supplyLow = taskRules.getSupplementMinActiveTasks() > 0
+                && activeTaskCount(gameContext, round) < taskRules.getSupplementMinActiveTasks();
+        boolean hasDebt = !matchState.getTaskRefreshDebtByBucket().isEmpty();
+        boolean needsTaskScore = hasTaskScoreCatchUpDemand(gameContext, taskRules);
+        return supplyLow || hasDebt || needsTaskScore;
+    }
+
+    /** 任一队伍低于配置最高任务分档位时，认为任务供给仍有补位价值。 */
+    private boolean hasTaskScoreCatchUpDemand(GameContext gameContext, LycheeRuleSet.TaskRules taskRules) {
+        int highestBand = taskRules.getCatchUpTaskScoreBands()
+                .stream()
+                .filter(Objects::nonNull)
+                .mapToInt(Integer::intValue)
+                .max()
+                .orElse(0);
+        return highestBand > 0 && LycheeGameRoleKeeper.getTeamStates(gameContext)
+                .stream()
+                .anyMatch(state -> state.getTaskScore() < highestBand);
+    }
+
     // 生成单条任务实例：分配唯一ID、刷新来源和过期回合。
     private Optional<LycheeTaskState> createTask(GameContext gameContext, LycheeRuleSet.TaskRefreshRule refresh,
                                                  List<LycheeRuleSet.TaskTemplateRule> templates,
@@ -424,15 +517,33 @@ class LycheeTaskService {
                                                                   LycheeRuleSet.TaskRefreshRule refresh,
                                                                   int sequence, String routeBucket,
                                                                   Set<String> batchTargetNodeIds) {
-        for (LycheeRuleSet.TaskTemplateRule template : orderedTaskTemplates(gameContext, templates, sequence,
-                routeBucket)) {
-            String nodeId = selectTaskTargetNode(gameContext, template, refresh, sequence, routeBucket,
-                    batchTargetNodeIds);
-            if (nodeId != null) {
-                return Optional.of(new TaskSpawnCandidate(template, nodeId));
+        Set<String> routeNodeIds = routeNodeIds(gameContext, routeBucket);
+        TaskSpawnCandidate best = null;
+        List<LycheeRuleSet.TaskTemplateRule> orderedTemplates = orderedTaskTemplates(gameContext, templates,
+                sequence, routeBucket);
+        for (int templateOffset = 0; templateOffset < orderedTemplates.size(); templateOffset++) {
+            LycheeRuleSet.TaskTemplateRule template = orderedTemplates.get(templateOffset);
+            List<String> candidateNodeIds = template.getCandidateNodeIds();
+            if (candidateNodeIds.isEmpty()) {
+                continue;
+            }
+            int startIndex = candidateStartIndex(gameContext, template, routeBucket, sequence,
+                    candidateNodeIds.size());
+            for (int nodeOffset = 0; nodeOffset < candidateNodeIds.size(); nodeOffset++) {
+                String nodeId = candidateNodeIds.get((startIndex + nodeOffset) % candidateNodeIds.size());
+                if (nodeId == null || (!routeNodeIds.isEmpty() && !routeNodeIds.contains(nodeId))
+                        || !taskTargetRefreshable(gameContext, nodeId, template, batchTargetNodeIds)
+                        || !taskTargetFair(gameContext, nodeId, template, refresh)) {
+                    continue;
+                }
+                int score = taskCandidateScore(gameContext, template, nodeId, templateOffset, nodeOffset);
+                TaskSpawnCandidate candidate = new TaskSpawnCandidate(template, nodeId, score);
+                if (best == null || candidate.score > best.score) {
+                    best = candidate;
+                }
             }
         }
-        return Optional.empty();
+        return Optional.ofNullable(best);
     }
 
     // 根据任务序号生成模板轮转顺序，避免刷新始终从同一个模板开始。
@@ -568,6 +679,68 @@ class LycheeTaskService {
         return Math.floorMod((int) sameTemplateBucketCount, candidateSize);
     }
 
+    /**
+     * 任务刷新候选评分：保持原有模板/节点轮转为基础，再对资源不可执行、到达差过大、
+     * 任务分档位缺口等因素做软加减分，避免硬编码单一路线或单一模板。
+     */
+    private int taskCandidateScore(GameContext gameContext, LycheeRuleSet.TaskTemplateRule template, String nodeId,
+                                   int templateOffset, int nodeOffset) {
+        int score = 10000 - templateOffset * 100 - nodeOffset;
+        if (!templateResourceAvailableForAnyTeam(gameContext, template)) {
+            score -= REQUIRED_RESOURCE_UNAVAILABLE_PENALTY;
+        }
+        if (hasTaskScoreCatchUpDemand(gameContext, LycheeGameRoleKeeper.ruleSet(gameContext).getTasks())
+                && template.getScore() >= 30) {
+            score += TASK_SCORE_BAND_BONUS;
+        }
+        int diffRound = arrivalDiffRound(gameContext, nodeId, template);
+        int maxDiffRound = Math.max(0,
+                LycheeGameRoleKeeper.ruleSet(gameContext).getTasks().getMaxTheoreticalArrivalDiffRound());
+        if (maxDiffRound > 0 && diffRound > maxDiffRound) {
+            score -= (diffRound - maxDiffRound) * ARRIVAL_DIFF_SOFT_PENALTY;
+        }
+        score -= recentTaskCountAtNode(gameContext, nodeId) * 20;
+        return score;
+    }
+
+    /** 资源前置任务只有在至少一队理论上具备启动资源时才保持正常优先级。 */
+    private boolean templateResourceAvailableForAnyTeam(GameContext gameContext,
+                                                        LycheeRuleSet.TaskTemplateRule template) {
+        if (template == null || template.getRequiredResourceTypes().isEmpty()) {
+            return true;
+        }
+        return LycheeGameRoleKeeper.getTeamStates(gameContext)
+                .stream()
+                .anyMatch(state -> template.getRequiredResourceTypes()
+                        .stream()
+                        .anyMatch(resourceType -> state.getResources().getOrDefault(resourceType, 0) > 0));
+    }
+
+    /** 计算双方到同一任务启动点的理论到达差，用作软评分，不再作为唯一硬拒绝条件。 */
+    private int arrivalDiffRound(GameContext gameContext, String targetNodeId,
+                                 LycheeRuleSet.TaskTemplateRule template) {
+        Set<String> startNodeIds = taskStartNodeIds(gameContext, targetNodeId, template);
+        List<Integer> arrivalRounds = LycheeGameRoleKeeper.getTeamStates(gameContext)
+                .stream()
+                .map(state -> theoreticalArrivalRound(gameContext, state, startNodeIds))
+                .filter(round -> round != Integer.MAX_VALUE)
+                .collect(Collectors.toList());
+        if (arrivalRounds.isEmpty()) {
+            return Integer.MAX_VALUE;
+        }
+        int min = arrivalRounds.stream().min(Integer::compareTo).orElse(0);
+        int max = arrivalRounds.stream().max(Integer::compareTo).orElse(0);
+        return max - min;
+    }
+
+    /** 轻微降低近期同节点重复刷新的优先级，让任务供给更分散。 */
+    private int recentTaskCountAtNode(GameContext gameContext, String nodeId) {
+        return (int) LycheeGameRoleKeeper.matchState(gameContext).getTasks()
+                .stream()
+                .filter(task -> Objects.equals(task.getNodeId(), nodeId))
+                .count();
+    }
+
     /** 任务刷新候选：模板和最终节点必须同时确定后，才会真正消耗任务序号。 */
     private static final class TaskSpawnCandidate {
         /** 任务模板。 */
@@ -576,9 +749,13 @@ class LycheeTaskService {
         /** 任务目标节点。 */
         private final String nodeId;
 
-        private TaskSpawnCandidate(LycheeRuleSet.TaskTemplateRule template, String nodeId) {
+        /** 候选综合评分，越高越优先。 */
+        private final int score;
+
+        private TaskSpawnCandidate(LycheeRuleSet.TaskTemplateRule template, String nodeId, int score) {
             this.template = template;
             this.nodeId = nodeId;
+            this.score = score;
         }
     }
 
@@ -596,6 +773,62 @@ class LycheeTaskService {
     }
 
     // 取出并清空补偿账本；按配置中的路线桶顺序偿还，保证 ROAD/WATER/MOUNTAIN 顺序稳定。
+    /** 动态补位优先偿还刷新欠账；没有欠账时，优先补当前活跃任务更少的路线桶。 */
+    private String selectSupplementRouteBucket(GameContext gameContext, int offset) {
+        Map<String, Integer> debtByBucket = LycheeGameRoleKeeper.matchState(gameContext).getTaskRefreshDebtByBucket();
+        String debtBucket = configuredRouteBuckets(gameContext)
+                .stream()
+                .max(Comparator.comparingInt(bucket -> debtByBucket.getOrDefault(bucket, 0)))
+                .filter(bucket -> debtByBucket.getOrDefault(bucket, 0) > 0)
+                .orElse(null);
+        if (debtBucket != null) {
+            return debtBucket;
+        }
+        List<String> buckets = configuredRouteBuckets(gameContext);
+        if (buckets.isEmpty()) {
+            return null;
+        }
+        int startIndex = Math.floorMod(
+                LycheeGameRoleKeeper.matchState(gameContext).getTaskSupplementRefreshCount() + offset,
+                buckets.size());
+        String bestBucket = null;
+        int bestActiveCount = Integer.MAX_VALUE;
+        for (int i = 0; i < buckets.size(); i++) {
+            String bucket = buckets.get((startIndex + i) % buckets.size());
+            int activeCount = activeTaskCountByBucket(gameContext, bucket);
+            if (bestBucket == null || activeCount < bestActiveCount) {
+                bestBucket = bucket;
+                bestActiveCount = activeCount;
+            }
+        }
+        return bestBucket;
+    }
+
+    /** 返回配置中的路线桶顺序，补位和欠账偿还都沿用同一顺序，保证路线口径稳定。 */
+    private List<String> configuredRouteBuckets(GameContext gameContext) {
+        return LycheeGameRoleKeeper.ruleSet(gameContext).getTasks().getRouteTaskBuckets()
+                .keySet()
+                .stream()
+                .map(this::normalizeRouteBucket)
+                .filter(Objects::nonNull)
+                .distinct()
+                .collect(Collectors.toList());
+    }
+
+    /** 统计某路线桶当前仍可供玩家处理的任务数，用于动态补位的路线均衡。 */
+    private int activeTaskCountByBucket(GameContext gameContext, String routeBucket) {
+        String bucket = normalizeRouteBucket(routeBucket);
+        if (bucket == null) {
+            return 0;
+        }
+        return (int) LycheeGameRoleKeeper.matchState(gameContext).getTasks()
+                .stream()
+                .filter(LycheeTaskState::isActive)
+                .filter(task -> Objects.equals(bucket, normalizeRouteBucket(task.getRouteBucket())))
+                .count();
+    }
+
+    /** 取出并清空补偿账本；按配置路线桶顺序偿还，保证补偿顺序稳定。 */
     private List<String> drainRefreshDebt(GameContext gameContext) {
         LycheeMatchState matchState = LycheeGameRoleKeeper.matchState(gameContext);
         Map<String, Integer> debtByBucket = matchState.getTaskRefreshDebtByBucket();
@@ -646,6 +879,21 @@ class LycheeTaskService {
         debtByBucket.put(bucket, nextDebt);
     }
 
+    /** 补位成功后偿还一笔对应路线桶的刷新欠账。 */
+    private void reduceRefreshDebt(GameContext gameContext, String routeBucket) {
+        String bucket = normalizeRouteBucket(routeBucket);
+        if (bucket == null) {
+            return;
+        }
+        Map<String, Integer> debtByBucket = LycheeGameRoleKeeper.matchState(gameContext).getTaskRefreshDebtByBucket();
+        int current = debtByBucket.getOrDefault(bucket, 0);
+        if (current <= 1) {
+            debtByBucket.remove(bucket);
+        } else {
+            debtByBucket.put(bucket, current - 1);
+        }
+    }
+
     // 刷新前校验任务目标是否仍可生成；T04 必须绑定仍存在的障碍，且合法处理站位不能已被任一队伍占用。
     private boolean taskTargetRefreshable(GameContext gameContext, String targetNodeId,
                                           LycheeRuleSet.TaskTemplateRule template,
@@ -682,12 +930,6 @@ class LycheeTaskService {
         LycheeRuleSet.TaskRules taskRules = LycheeGameRoleKeeper.ruleSet(gameContext).getTasks();
         int minArrivalRound = Math.max(0, taskRules.getMinTheoreticalArrivalRound());
         if (minArrivalRound > 0 && arrivalRounds.stream().anyMatch(round -> round < minArrivalRound)) {
-            return false;
-        }
-        int maxDiffRound = Math.max(0, taskRules.getMaxTheoreticalArrivalDiffRound());
-        int min = arrivalRounds.stream().min(Integer::compareTo).orElse(0);
-        int max = arrivalRounds.stream().max(Integer::compareTo).orElse(0);
-        if (maxDiffRound > 0 && max - min > maxDiffRound) {
             return false;
         }
         int expireRound = Math.max(0, refresh.getExpireRound());
@@ -761,10 +1003,13 @@ class LycheeTaskService {
                 .count();
     }
 
-    // 统计全部皇榜任务实例，用于控制任务池上限。
+    // 统计当前仍占用任务池容量的任务；历史完成、失败、过期任务保留记录但不再占用刷新名额。
     private long taskInstanceCount(GameContext gameContext) {
         return LycheeGameRoleKeeper.matchState(gameContext).getTasks()
                 .stream()
+                .filter(LycheeTaskState::isActive)
+                .filter(task -> !task.isCompleted())
+                .filter(task -> !task.isFailed())
                 .count();
     }
 
@@ -944,6 +1189,18 @@ class LycheeTaskService {
                 .put("score", scoreAdded)
                 .put("routeBucket", task.getRouteBucket())
                 .put("taskScore", state.getTaskScore());
+    }
+
+    /** 统一记录任务刷新事件，supplement=true 表示动态补位生成。 */
+    private void addTaskRefreshEvent(LycheeRoundEvents roundEvents, int round, LycheeTaskState task,
+                                     boolean supplement) {
+        addEvent(roundEvents, round, "TASK_REFRESH")
+                .put("taskId", task.getTaskId())
+                .put("taskTemplateId", task.getTaskTemplateId())
+                .put("nodeId", task.getNodeId())
+                .put("routeBucket", task.getRouteBucket())
+                .put("expireRound", task.getExpireRound())
+                .put("supplement", supplement);
     }
 
     /** 添加事件。 */

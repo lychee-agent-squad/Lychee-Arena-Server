@@ -190,6 +190,13 @@ class LycheeRouteBalanceConfigTest {
 
         assertThat(ruleSet.getTasks().getMaxInstances()).isEqualTo(18);
         assertThat(ruleSet.getTasks().getMaxActive()).isEqualTo(10);
+        assertThat(ruleSet.getTasks().getSupplementCheckIntervalRound()).isEqualTo(30);
+        assertThat(ruleSet.getTasks().getSupplementMinActiveTasks()).isEqualTo(6);
+        assertThat(ruleSet.getTasks().getMaxSupplementTasksPerCheck()).isEqualTo(1);
+        assertThat(ruleSet.getTasks().getMaxSupplementTasks()).isEqualTo(6);
+        assertThat(ruleSet.getTasks().getSupplementExpireRound()).isEqualTo(180);
+        assertThat(ruleSet.getTasks().getSupplementBeforeRushRoundBuffer()).isEqualTo(60);
+        assertThat(ruleSet.getTasks().getCatchUpTaskScoreBands()).containsExactly(60, 90, 110);
         assertThat(ruleSet.getTasks().getRefreshes())
                 .extracting(refresh -> refresh.getRound() + ":" + refresh.getCount() + ":"
                         + refresh.getExpireRound() + ":" + String.join("|", refresh.getRouteBuckets()))

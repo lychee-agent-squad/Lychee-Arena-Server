@@ -435,6 +435,27 @@ public class LycheeRuleSet {
         /** 最大激活数量。 */
         private int maxActive = 9;
 
+        /** 动态补位检查间隔回合，0 表示关闭补位检查。 */
+        private int supplementCheckIntervalRound;
+
+        /** 低于该活跃任务数时允许动态补位，0 表示不按活跃任务数触发。 */
+        private int supplementMinActiveTasks;
+
+        /** 单次动态补位最多生成任务数。 */
+        private int maxSupplementTasksPerCheck;
+
+        /** 单局动态补位最多生成任务数。 */
+        private int maxSupplementTasks;
+
+        /** 动态补位任务的过期回合偏移。 */
+        private int supplementExpireRound;
+
+        /** 距强制冲刺不足该回合数时停止动态补位，0 表示不限制。 */
+        private int supplementBeforeRushRoundBuffer;
+
+        /** 任务分补位档位，任一队伍低于最高档时可触发补位。 */
+        private List<Integer> catchUpTaskScoreBands = new ArrayList<>();
+
         /** 最小理论到达回合。 */
         private int minTheoreticalArrivalRound = 10;
 
