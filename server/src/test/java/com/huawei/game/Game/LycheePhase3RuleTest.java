@@ -4854,6 +4854,12 @@ class LycheePhase3RuleTest {
         LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
         red.setCurrentNodeId("S07");
         blue.setCurrentNodeId("S07");
+        red.setGuardActionPoint(3);
+        blue.setGuardActionPoint(1);
+        LycheeBuffState blueRushSpeed = new LycheeBuffState();
+        blueRushSpeed.setType("RUSH_SPEED");
+        blueRushSpeed.setRemainingRound(5);
+        blue.getBuffs().add(blueRushSpeed);
 
         appendMain(context, 1, 1001, RoleAction.builder()
                 .action(ActionType.CLAIM_RESOURCE)
@@ -4869,17 +4875,25 @@ class LycheePhase3RuleTest {
         LycheeContestState contest = context.getRequiredBean(LycheeMatchState.class).getActiveContests().get(0);
         nextRound(context);
 
-        for (int round = 2; round <= 4; round++) {
-            appendWindow(context, round, 1001, contest.getContestId(), "BING_ZHENG");
-            appendWait(context, round, 2002);
-            playRound(context);
-            nextRound(context);
-        }
+        appendWindow(context, 2, 1001, contest.getContestId(), "BING_ZHENG");
+        appendWindow(context, 2, 2002, contest.getContestId(), "QIANG_XING");
+        playRound(context);
+        nextRound(context);
+
+        appendWindow(context, 3, 1001, contest.getContestId(), "BING_ZHENG");
+        appendWindow(context, 3, 2002, contest.getContestId(), "BING_ZHENG");
+        playRound(context);
+        nextRound(context);
+
+        appendWindow(context, 4, 1001, contest.getContestId(), "XIAN_GONG");
+        appendWindow(context, 4, 2002, contest.getContestId(), "QIANG_XING");
+        playRound(context);
+        nextRound(context);
 
         assertThat(contest.isResolved()).isTrue();
         assertThat(contest.getWinnerTeamId()).isEqualTo("DRAW");
         assertThat(contest.getRedCostCount()).isEqualTo(3);
-        assertThat(contest.getBlueCostCount()).isZero();
+        assertThat(contest.getBlueCostCount()).isEqualTo(1);
         assertThat(context.getRequiredBean(LycheeMatchState.class).getNodes().get("S07").getResourceStock())
                 .containsEntry("FAST_HORSE", 1);
         assertThat(red.getResources()).doesNotContainEntry("FAST_HORSE", 1);

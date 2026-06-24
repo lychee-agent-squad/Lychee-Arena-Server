@@ -246,6 +246,49 @@ class LycheeTaskRefreshRuleTest extends LycheeGameplayRuleTestSupport {
     }
 
     @Test
+    void supplementalRefreshIgnoresUnavailableTasksWhenChoosingRouteBucket() {
+        GameContext context = createContext(defaultConfig(), balancedRouteMap());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getTasks().getTemplates().clear();
+        ruleSet.getTasks().getRefreshes().clear();
+        ruleSet.getTasks().setMaxActive(6);
+        ruleSet.getTasks().setMaxInstances(6);
+        ruleSet.getTasks().setSupplementCheckIntervalRound(30);
+        ruleSet.getTasks().setSupplementMinActiveTasks(6);
+        ruleSet.getTasks().setMaxSupplementTasksPerCheck(1);
+        ruleSet.getTasks().setMaxSupplementTasks(2);
+        ruleSet.getTasks().setSupplementExpireRound(120);
+        ruleSet.getTasks().getCatchUpTaskScoreBands().addAll(Arrays.asList(60, 90, 110));
+        ruleSet.getTasks().getRouteTaskBuckets().put("ROAD", Arrays.asList("S03", "S07"));
+        ruleSet.getTasks().getRouteTaskBuckets().put("WATER", Arrays.asList("S04", "S05"));
+        ruleSet.getTasks().getTemplates().add(taskTemplate("TR", "PASS_NODE",
+                Arrays.asList("S03", "S07"), 3, 30));
+        ruleSet.getTasks().getTemplates().add(taskTemplate("TW", "CLAIM_TASK",
+                Arrays.asList("S04", "S05"), 3, 30));
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTaskState protectedRoadTask = addTask(context, ruleSet.getTasks().getTemplates().get(0),
+                "TASK_PROTECTED_ROAD", "S03", 1, 120);
+        protectedRoadTask.setRouteBucket("ROAD");
+        protectedRoadTask.setProtectionPlayerId(1001);
+        context.getRequiredBean(LycheeTeamState.class, 1001).setTaskScore(75);
+        context.getRequiredBean(LycheeTeamState.class, 2002).setTaskScore(120);
+
+        playWaitRounds(context, 1, 29);
+        appendWait(context, 30, 1001);
+        appendWait(context, 30, 2002);
+        playRound(context);
+
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getTasks())
+                .filteredOn(task -> task.getTaskId().startsWith("T_"))
+                .singleElement()
+                .satisfies(task -> {
+                    assertThat(task.getRouteBucket()).isEqualTo("ROAD");
+                    assertThat(task.getNodeId()).isEqualTo("S07");
+                });
+    }
+
+    @Test
     void supplementalRefreshDoesNotRunWhenTaskSupplyAndScoresAreAlreadyHealthy() {
         GameContext context = createContext(defaultConfig(), balancedRouteMap());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");

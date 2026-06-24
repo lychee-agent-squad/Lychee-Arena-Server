@@ -413,7 +413,7 @@ class LycheeTaskService {
                     || activeTaskCount(gameContext, round) >= taskRules.getMaxActive()) {
                 return;
             }
-            String routeBucket = selectSupplementRouteBucket(gameContext, i);
+            String routeBucket = selectSupplementRouteBucket(gameContext, i, round);
             Optional<LycheeTaskState> taskOpt = createTask(gameContext, refresh, templates, routeBucket,
                     round, batchTargetNodeIds);
             if (!taskOpt.isPresent()) {
@@ -774,7 +774,7 @@ class LycheeTaskService {
 
     // 取出并清空补偿账本；按配置中的路线桶顺序偿还，保证 ROAD/WATER/MOUNTAIN 顺序稳定。
     /** 动态补位优先偿还刷新欠账；没有欠账时，优先补当前活跃任务更少的路线桶。 */
-    private String selectSupplementRouteBucket(GameContext gameContext, int offset) {
+    private String selectSupplementRouteBucket(GameContext gameContext, int offset, int round) {
         Map<String, Integer> debtByBucket = LycheeGameRoleKeeper.matchState(gameContext).getTaskRefreshDebtByBucket();
         String debtBucket = configuredRouteBuckets(gameContext)
                 .stream()
@@ -795,7 +795,7 @@ class LycheeTaskService {
         int bestActiveCount = Integer.MAX_VALUE;
         for (int i = 0; i < buckets.size(); i++) {
             String bucket = buckets.get((startIndex + i) % buckets.size());
-            int activeCount = activeTaskCountByBucket(gameContext, bucket);
+            int activeCount = activeTaskCountByBucket(gameContext, bucket, round);
             if (bestBucket == null || activeCount < bestActiveCount) {
                 bestBucket = bucket;
                 bestActiveCount = activeCount;
@@ -815,15 +815,15 @@ class LycheeTaskService {
                 .collect(Collectors.toList());
     }
 
-    /** 统计某路线桶当前仍可供玩家处理的任务数，用于动态补位的路线均衡。 */
-    private int activeTaskCountByBucket(GameContext gameContext, String routeBucket) {
+    /** 统计某路线桶当前仍可供玩家直接处理的任务数，用于动态补位的路线均衡。 */
+    private int activeTaskCountByBucket(GameContext gameContext, String routeBucket, int round) {
         String bucket = normalizeRouteBucket(routeBucket);
         if (bucket == null) {
             return 0;
         }
         return (int) LycheeGameRoleKeeper.matchState(gameContext).getTasks()
                 .stream()
-                .filter(LycheeTaskState::isActive)
+                .filter(task -> isDirectlyProcessableTask(gameContext, task, round))
                 .filter(task -> Objects.equals(bucket, normalizeRouteBucket(task.getRouteBucket())))
                 .count();
     }
@@ -996,11 +996,21 @@ class LycheeTaskService {
     private long activeTaskCount(GameContext gameContext, int round) {
         return LycheeGameRoleKeeper.matchState(gameContext).getTasks()
                 .stream()
-                .filter(LycheeTaskState::isActive)
-                .filter(task -> !isTaskInActiveContest(gameContext, task))
-                .filter(task -> !isTaskProtected(task))
-                .filter(task -> !isTaskInDrawCooldown(gameContext, task, round))
+                .filter(task -> isDirectlyProcessableTask(gameContext, task, round))
                 .count();
+    }
+
+    // 当前可直接处理任务：历史、过期、窗口中、保护中、平局休整冻结和重复平局冷却任务都不算健康供给。
+    private boolean isDirectlyProcessableTask(GameContext gameContext, LycheeTaskState task, int round) {
+        return task != null
+                && task.isActive()
+                && !task.isCompleted()
+                && !task.isFailed()
+                && !isTaskPastExpire(task, round)
+                && !isTaskInActiveContest(gameContext, task)
+                && !isTaskProtected(task)
+                && !isTaskInDrawRestFreeze(gameContext, task)
+                && !isTaskInDrawCooldown(gameContext, task, round);
     }
 
     // 统计当前仍占用任务池容量的任务；历史完成、失败、过期任务保留记录但不再占用刷新名额。

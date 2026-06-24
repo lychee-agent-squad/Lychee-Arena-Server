@@ -1284,6 +1284,12 @@ class LycheeWindowContestService {
         if (Objects.equals(redCard, blueCard)) {
             return "DRAW";
         }
+        if ("ABSTAIN".equals(redCard)) {
+            return "BLUE";
+        }
+        if ("ABSTAIN".equals(blueCard)) {
+            return "RED";
+        }
         Map<String, List<String>> beats = LycheeGameRoleKeeper.ruleSet(gameContext).getWindow().getBeats();
         if (beats.getOrDefault(redCard, Collections.emptyList()).contains(blueCard)) {
             return "RED";

@@ -1440,7 +1440,7 @@ public class Director {
         Optional.ofNullable(gameConfig.getRuntimeSettings())
                 .map(RuntimeSettings::getMaxTime)
                 .ifPresent(gameStart::setDurationRound);
-        // 实时 start 只下发地图和公开元数据；资源库存、任务候选、完整天气都留在权威状态/replay 中。
+        // 实时 start 下发公开静态配置；完整 seed 和天气排期仍只进入权威状态与 replay。
         return gameStart;
     }
 

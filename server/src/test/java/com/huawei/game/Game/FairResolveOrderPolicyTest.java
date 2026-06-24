@@ -152,6 +152,23 @@ class FairResolveOrderPolicyTest {
     }
 
     @Test
+    void repeatedSameObjectEveryRoundDoesNotTrackHigherOrLowerPlayerId() {
+        GameContext context = contextWithTeams(5, 25, 20260622L);
+        Map<Integer, Integer> firstPlayerCounts = new LinkedHashMap<>();
+
+        for (int round = 1; round <= 24; round++) {
+            int firstPlayerId = policy.playerIdsInResolveOrder(context, java.util.Arrays.asList(5, 25),
+                    ResolvePhase.OBJECT_LOCK, round, "PROCESS:S14:VERIFY").get(0);
+            firstPlayerCounts.merge(firstPlayerId, 1, Integer::sum);
+        }
+
+        assertThat(firstPlayerCounts)
+                .as("same object repeated every round should not follow playerId size")
+                .containsEntry(5, 12)
+                .containsEntry(25, 12);
+    }
+
+    @Test
     void repeatedConflictOrderUsesObjectLedgerBeforeStableHashTieBreak() {
         GameContext context = contextWithTeams(5, 25, 20260622L);
         context.putBean(new LycheeMatchState());
