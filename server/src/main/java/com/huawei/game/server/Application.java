@@ -7,6 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.cli.CommandLine;
 import org.apache.commons.cli.CommandLineParser;
 import org.apache.commons.cli.DefaultParser;
+import org.apache.commons.cli.HelpFormatter;
 import org.apache.commons.cli.Option;
 import org.apache.commons.cli.Options;
 import org.apache.commons.cli.ParseException;
@@ -26,12 +27,19 @@ public class Application {
 
     /** 服务端启动入口。 */
     public static void main(String[] args) throws ParseException, IOException {
-        Path logFilePath = LogFileConfigurer.configureProjectRootLogFile();
-        log.info("服务端启动日志文件已启用，logFilePath={}", logFilePath);
         Options options = buildOptions();
 
         CommandLineParser parser = new DefaultParser();
         CommandLine cmd = parser.parse(options, args);
+        if (cmd.hasOption("help") || cmd.hasOption("?")) {
+            printStartupHelp(options);
+            return;
+        }
+
+        String outputDirectory = cmd.getOptionValue("r", DEFAULT_OUTPUT_DIRECTORY);
+        Path resolvedOutputDirectory = OutputDirectoryResolver.resolve(outputDirectory);
+        Path logFilePath = LogFileConfigurer.configureMatchOutputLogFile(resolvedOutputDirectory);
+        log.info("match log file enabled, logFilePath={}", logFilePath);
 
         String joinIds = cmd.getOptionValue("C", "");
         log.info("game joinIds: {}", joinIds);
@@ -46,8 +54,6 @@ public class Application {
         System.setProperty("game.runtimeSettings.roundMaxTimeout", roundMaxTimeout);
         log.info("game roundMaxTimeout: {}", roundMaxTimeout);
 
-        String outputDirectory = cmd.getOptionValue("r", DEFAULT_OUTPUT_DIRECTORY);
-        Path resolvedOutputDirectory = OutputDirectoryResolver.resolve(outputDirectory);
         System.setProperty("game.output.directory", resolvedOutputDirectory.toString());
         log.info("game outputDirectory: {}", resolvedOutputDirectory);
         applyMapPathOverride(cmd);
@@ -70,22 +76,6 @@ public class Application {
         String maxReadyTimeout = cmd.getOptionValue("d", "30000");
         System.setProperty("game.runtimeSettings.maxReadyTimeout", maxReadyTimeout);
         log.info("game maxReadyTimeout: {}", maxReadyTimeout);
-
-        String debug = cmd.getOptionValue("o", "false");
-        System.setProperty("game.debugWithoutPlayers", debug);
-        log.info("game debugWithoutPlayers: {}", debug);
-
-        String debugWithViewRange = cmd.getOptionValue("v");
-        if (debugWithViewRange != null) {
-            System.setProperty("game.debugWithViewRange", debugWithViewRange);
-            if (Boolean.parseBoolean(debugWithViewRange)
-                    && !cmd.hasOption("debug-visibility") && !cmd.hasOption("debug-view")) {
-                System.setProperty("game.debugVisibility", DebugVisibilityLevel.FULL.cliValue());
-            }
-        } else if (System.getProperty("game.debugWithViewRange") == null) {
-            System.setProperty("game.debugWithViewRange", "false");
-        }
-        log.info("game debugWithViewRange: {}", System.getProperty("game.debugWithViewRange"));
 
         String logLevel = cmd.getOptionValue("l", "INFO");
         log.info("game log level: {}", logLevel);
@@ -114,10 +104,9 @@ public class Application {
                 Option.builder().option("c").required(false).hasArg(true).desc("Client registration timeout").build());
         options.addOption(
                 Option.builder().option("d").required(false).hasArg(true).desc("Client ready timeout").build());
-        options.addOption(Option.builder().option("o").required(false).hasArg(true).desc("Debug Mode").build());
+        options.addOption(Option.builder("?").longOpt("help").required(false)
+                .desc("Show server startup help").build());
         options.addOption(Option.builder().option("C").required(false).hasArg(true).desc("Player Info").build());
-        options.addOption(
-                Option.builder().option("v").required(false).hasArg(true).desc("Output View Range Replay").build());
         options.addOption(Option.builder().option("l").required(false).hasArg(true).desc("log level").build());
         options.addOption(Option.builder().option("m").longOpt("map").required(false).hasArg(true)
                 .desc("External map config file path").build());
@@ -127,8 +116,6 @@ public class Application {
                 .desc("Server startup mode: match, client-debug").build());
         options.addOption(Option.builder().longOpt("debug-visibility").required(false).hasArg(true)
                 .desc("Client debug visibility: normal, summary, full").build());
-        options.addOption(Option.builder().longOpt("debug-view").required(false).hasArg(true)
-                .desc("Legacy client debug view alias: self, normal, summary, full").build());
         options.addOption(Option.builder().longOpt("seed").required(false).hasArg(true)
                 .desc("Fixed match random seed").build());
         options.addOption(Option.builder().longOpt("camp-policy").required(false).hasArg(true)
@@ -140,6 +127,12 @@ public class Application {
         options.addOption(Option.builder().longOpt("match-id").required(false).hasArg(true)
                 .desc("Fixed match id for local client debugging").build());
         return options;
+    }
+
+    static void printStartupHelp(Options options) {
+        HelpFormatter formatter = new HelpFormatter();
+        formatter.setWidth(120);
+        formatter.printHelp("java -jar Lychee-Arena-Server-1.0.0-SNAPSHOT.jar", options, true);
     }
 
     /** 根据启动参数覆盖地图配置路径。 */
@@ -182,15 +175,11 @@ public class Application {
     /** Applies client debug visibility level. */
     static void applyDebugVisibilityOverride(CommandLine cmd) {
         String visibility = cmd.getOptionValue("debug-visibility");
-        if ((visibility == null || visibility.trim().isEmpty()) && cmd.hasOption("debug-view")) {
-            visibility = cmd.getOptionValue("debug-view");
-        }
         if (visibility == null || visibility.trim().isEmpty()) {
             return;
         }
         DebugVisibilityLevel level = DebugVisibilityLevel.from(visibility);
         System.setProperty("game.debugVisibility", level.cliValue());
-        System.setProperty("game.debugWithViewRange", Boolean.toString(level.full()));
         log.info("game debugVisibility: {}", level.cliValue());
     }
 

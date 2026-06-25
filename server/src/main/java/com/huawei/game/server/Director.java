@@ -341,9 +341,30 @@ public class Director {
                     ReplayMachine.INSTANCE.getReplayFilePath()));
             outputs.put("debugReplay", firstNonBlank(gameConfig.getOutput().getDebugReplayFilePath(),
                     ReplayMachine.INSTANCE.getDebugReplayFilePath()));
+            outputs.put("clientDebugSummary", gameConfig.getOutput().getClientDebugSummaryFilePath());
             outputs.put("data", gameConfig.getOutput().getDataFilePath());
             frame.put("outputs", outputs);
         });
+        writeClientDebugSummaryStart(gameStart);
+    }
+
+    private void writeClientDebugSummaryStart(GameStart gameStart) {
+        GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
+        Map<String, Object> record = new LinkedHashMap<>();
+        record.put("type", "summary_start");
+        record.put("matchId", gameConfig.getMatchId());
+        record.putAll(clientDebugSummaryStartMetadata(gameConfig));
+        record.put("rulesVersion", gameConfig.getRulesVersion());
+        record.put("mapId", resolveReplayMapId(gameConfig, gameStart.getMap()));
+        record.put("mapConfigFile", resolveMapConfigFile(gameConfig, gameStart.getMap()));
+        record.put("players", LycheeGameRoleKeeper.toReplayPlayers(gameContext));
+        Map<String, Object> outputs = new LinkedHashMap<>();
+        outputs.put("replay", firstNonBlank(gameConfig.getOutput().getReplayFilePath(),
+                ReplayMachine.INSTANCE.getReplayFilePath()));
+        outputs.put("clientDebugSummary", clientDebugSummaryPath(gameConfig));
+        outputs.put("data", gameConfig.getOutput().getDataFilePath());
+        record.put("outputs", outputs);
+        ClientDebugSummaryWriter.append(clientDebugSummaryPath(gameConfig), record);
     }
 
     /** 结算回放地图ID。 */
@@ -414,7 +435,7 @@ public class Director {
         roundManager.recordTimeStamp(1);
         playerIdsInResolveOrder(gameMessageConsumers.keySet(), 1).forEach(id -> {
             sendToPlayer(id, gameMessageConsumers.get(id), new GameInquireMessage(inquire(1, id)), 1);
-            log.info("下发第 1 回合询问帧，playerId={}", id);
+            log.debug("下发第 1 回合询问帧，playerId={}", id);
         });
     }
 
@@ -448,8 +469,7 @@ public class Director {
         gameMessageConsumers.putIfAbsent(playerId, actionResultMessageConsumer);
         appendLocalOpponentActionIfNeeded(roundManager, playerId);
         // 回合窗口是固定时长：即使双方都提前提交，也要等 roundMaxTimeout 到期后统一结算。
-        log.info("已收到玩家动作，等待回合窗口到期后结算。round={}, playerId={}", gameActions.getRound(), playerId);
-        log.info("action accepted, matchId={}, playerId={}, round={}, actionCount={}",
+        log.debug("action accepted, matchId={}, playerId={}, round={}, actionCount={}",
                 gameContext.getRequiredBean(GameConfig.class).getMatchId(), playerId,
                 gameActions.getRound(), gameActions.getActions().size());
         ServerAuditLogger.actionAccepted(gameContext.getRequiredBean(GameConfig.class).getMatchId(), gameActions);
@@ -595,7 +615,7 @@ public class Director {
             return;
         }
         executedRounds.add(round);
-        log.info("round resolve start, matchId={}, round={}, submittedPlayers={}",
+        log.debug("round resolve start, matchId={}, round={}, submittedPlayers={}",
                 gameContext.getRequiredBean(GameConfig.class).getMatchId(), round,
                 roundManager.getCurrentRoundActions().keySet());
         ServerAuditLogger.roundResolveStart(gameContext.getRequiredBean(GameConfig.class).getMatchId(), round,
@@ -605,7 +625,7 @@ public class Director {
         roleKeepers.forEach(roleKeeper -> roleKeeper.action(gameContext));
         roleKeepers.forEach(roleKeeper -> roleKeeper.afterAction(gameContext));
         replayRound();
-        log.info("round resolve finished, matchId={}, round={}",
+        log.debug("round resolve finished, matchId={}, round={}",
                 gameContext.getRequiredBean(GameConfig.class).getMatchId(), round);
         ServerAuditLogger.roundResolveEnd(gameContext.getRequiredBean(GameConfig.class).getMatchId(), round,
                 gameContext.getBean(LycheeRoundEvents.class)
@@ -633,7 +653,7 @@ public class Director {
         roundManager.recordTimeStamp(nextRound);
         playerIdsInResolveOrder(gameMessageConsumers.keySet(), nextRound).forEach(id -> {
             sendToPlayer(id, gameMessageConsumers.get(id), new GameInquireMessage(inquire(nextRound, id)), nextRound);
-            log.info("下发询问帧，playerId={}, round={}", id, nextRound);
+            log.debug("下发询问帧，playerId={}, round={}", id, nextRound);
         });
     }
 
@@ -725,6 +745,7 @@ public class Director {
             frame.put("scorePreview", generateScorePreview());
             frame.put("actionResults", generateActionResults(round));
         });
+        writeClientDebugSummaryRound(gameConfig, round, events, actions);
     }
 
     /** 生成对战结算消息。 */
@@ -859,6 +880,23 @@ public class Director {
             replayFinish.setPlayers(gameOver.getPlayers());
             replayFinish.setWinnerPlayerId(gameOver.getWinnerPlayerId());
         }, CampType.NONE);
+        replayDebugFinish(gameOver);
+        writeClientDebugSummaryFinish(gameOver);
+    }
+
+    /** 写入服务端私有结算调试帧，方便直接从 debug_replay.txt 末尾定位最终结果。 */
+    private void replayDebugFinish(GameOver gameOver) {
+        GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
+        ReplayMachine.INSTANCE.debug(frame -> {
+            frame.put("type", "debug_over");
+            frame.put("matchId", gameOver.getMatchId());
+            frame.putAll(debugRuntimeMetadata(gameConfig, null));
+            frame.put("overRound", gameOver.getOverRound());
+            frame.put("resultType", gameOver.getResultType());
+            frame.put("overReason", gameOver.getOverReason());
+            frame.put("winnerPlayerId", gameOver.getWinnerPlayerId());
+            frame.put("players", gameOver.getPlayers());
+        });
     }
 
     /** 处理询问逻辑。 */
@@ -1010,6 +1048,30 @@ public class Director {
         return debug;
     }
 
+    private Map<String, Object> clientDebugSummaryMetadata(GameConfig gameConfig) {
+        Map<String, Object> metadata = debugRuntimeMetadata(gameConfig, null);
+        metadata.remove("seedHash");
+        return metadata;
+    }
+
+    private Map<String, Object> clientDebugSummaryStartMetadata(GameConfig gameConfig) {
+        Map<String, Object> metadata = clientDebugSummaryMetadata(gameConfig);
+        if (startupMode(gameConfig) == ServerStartupMode.MATCH) {
+            metadata.remove("startupMode");
+        }
+        if (LocalOpponentMode.from(gameConfig.getLocalOpponent()) == LocalOpponentMode.OFF) {
+            metadata.remove("localOpponent");
+        }
+        return metadata;
+    }
+
+    private Map<String, Object> clientDebugSummaryRoundMetadata(GameConfig gameConfig) {
+        Map<String, Object> metadata = clientDebugSummaryMetadata(gameConfig);
+        metadata.remove("startupMode");
+        metadata.remove("localOpponent");
+        return metadata;
+    }
+
     private String firstNonBlank(String primary, String fallback) {
         return primary == null || primary.trim().isEmpty() ? fallback : primary;
     }
@@ -1020,9 +1082,6 @@ public class Director {
 
     private DebugVisibilityLevel debugVisibilityLevel(GameConfig gameConfig) {
         DebugVisibilityLevel level = DebugVisibilityLevel.from(gameConfig.getDebugVisibility());
-        if (level == DebugVisibilityLevel.NORMAL && gameConfig.isDebugWithViewRange()) {
-            return DebugVisibilityLevel.FULL;
-        }
         if (level == DebugVisibilityLevel.NORMAL && startupMode(gameConfig).clientDebug()) {
             return DebugVisibilityLevel.SUMMARY;
         }
@@ -1231,6 +1290,205 @@ public class Director {
     }
 
     /** 生成动作执行结果列表。 */
+    private void writeClientDebugSummaryRound(GameConfig gameConfig, int round,
+                                              List<LycheeReplayEvent> events,
+                                              List<GameActions> actions) {
+        Map<String, Object> record = new LinkedHashMap<>();
+        record.put("type", "summary_round");
+        record.put("matchId", gameConfig.getMatchId());
+        record.putAll(clientDebugSummaryRoundMetadata(gameConfig));
+        record.put("round", round);
+        record.put("tick", round - 1);
+        record.put("phase", phase(round));
+        record.put("players", debugPlayerSummaries());
+        record.put("actions", clientActionSummaries(actions, events));
+        record.put("eventTypes", events.stream()
+                .map(LycheeReplayEvent::getType)
+                .collect(Collectors.toList()));
+        record.put("importantEvents", importantEventSummaries(events));
+        record.put("weather", generateWeather(round));
+        record.put("scorePreview", generateScorePreview());
+        ClientDebugSummaryWriter.append(clientDebugSummaryPath(gameConfig), record);
+    }
+
+    private void writeClientDebugSummaryFinish(GameOver gameOver) {
+        GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
+        Map<String, Object> record = new LinkedHashMap<>();
+        record.put("type", "summary_over");
+        record.put("matchId", gameOver.getMatchId());
+        record.putAll(clientDebugSummaryRoundMetadata(gameConfig));
+        record.put("overRound", gameOver.getOverRound());
+        record.put("resultType", gameOver.getResultType());
+        record.put("overReason", gameOver.getOverReason());
+        record.put("winnerPlayerId", gameOver.getWinnerPlayerId());
+        record.put("players", gameOver.getPlayers());
+        ClientDebugSummaryWriter.append(clientDebugSummaryPath(gameConfig), record);
+    }
+
+    private String clientDebugSummaryPath(GameConfig gameConfig) {
+        if (gameConfig == null || gameConfig.getOutput() == null) {
+            return "";
+        }
+        return gameConfig.getOutput().getClientDebugSummaryFilePath();
+    }
+
+    private List<Map<String, Object>> clientActionSummaries(List<GameActions> actions,
+                                                            List<LycheeReplayEvent> events) {
+        Map<Integer, LycheeReplayEvent> rejectedEvents = rejectedEventsByPlayer(events);
+        return actions.stream()
+                .sorted(Comparator.comparingInt(GameActions::getPlayerId))
+                .map(actionPacket -> clientActionSummary(actionPacket, rejectedEvents.get(actionPacket.getPlayerId())))
+                .collect(Collectors.toList());
+    }
+
+    private Map<Integer, LycheeReplayEvent> rejectedEventsByPlayer(List<LycheeReplayEvent> events) {
+        return events.stream()
+                .filter(event -> "INVALID_ACTION".equals(event.getType())
+                        || "ACTION_REJECTED".equals(event.getType()))
+                .filter(event -> event.getPayload().get("playerId") instanceof Number)
+                .collect(Collectors.toMap(
+                        event -> ((Number) event.getPayload().get("playerId")).intValue(),
+                        event -> event,
+                        (left, right) -> left,
+                        LinkedHashMap::new));
+    }
+
+    private Map<String, Object> clientActionSummary(GameActions actions, LycheeReplayEvent rejectedEvent) {
+        Map<String, Object> summary = new LinkedHashMap<>();
+        String action = firstActionName(actions);
+        boolean serverGeneratedMissingAction = actions.isServerGeneratedMissingAction();
+        String errorCode = rejectedEvent == null ? "" : Objects.toString(
+                rejectedEvent.getPayload().get("errorCode"), rejectedEvent.getType());
+        summary.put("playerId", actions.getPlayerId());
+        summary.put("round", actions.getRound());
+        summary.put("firstAction", action);
+        summary.put("serverGeneratedMissingAction", serverGeneratedMissingAction);
+        summary.put("actions", actions.getActions() == null ? Collections.emptyList()
+                : actions.getActions()
+                .stream()
+                .map(this::roleActionSummary)
+                .collect(Collectors.toList()));
+        if (serverGeneratedMissingAction) {
+            summary.put("accepted", false);
+            summary.put("result", "SERVER_GENERATED_WAIT");
+            summary.put("errorCode", "CLIENT_TIMEOUT");
+            summary.put("suggestion", "服务端本回合没有收到客户端动作，已自动补 WAIT；检查客户端是否超时、阻塞或发送回合号错误。");
+            return summary;
+        }
+        summary.put("accepted", rejectedEvent == null);
+        if (rejectedEvent == null) {
+            summary.put("result", "ACCEPTED");
+        } else {
+            summary.put("result", rejectedEvent.getType());
+            summary.put("errorCode", errorCode);
+        }
+        summary.put("suggestion", suggestionFor(action, errorCode, rejectedEvent == null));
+        return summary;
+    }
+
+    private Map<String, Object> roleActionSummary(RoleAction action) {
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("action", actionName(action));
+        putIfNotBlank(summary, "targetNodeId", action == null ? null : action.getTargetNodeId());
+        putIfNotBlank(summary, "resourceType", action == null ? null : action.getResourceType());
+        putIfNotBlank(summary, "contestId", action == null ? null : action.getContestId());
+        putIfNotBlank(summary, "card", action == null ? null : action.getCard());
+        putIfNotBlank(summary, "rushTactic", action == null ? null : action.getRushTactic());
+        putIfNotBlank(summary, "taskId", action == null ? null : action.getTaskId());
+        if (action != null && action.getExtraGoodFruit() > 0) {
+            summary.put("extraGoodFruit", action.getExtraGoodFruit());
+        }
+        if (action != null && action.getGoodFruit() > 0) {
+            summary.put("goodFruit", action.getGoodFruit());
+        }
+        if (action != null && action.getBadFruit() > 0) {
+            summary.put("badFruit", action.getBadFruit());
+        }
+        if (action != null && action.isSystemGenerated()) {
+            summary.put("systemGenerated", true);
+        }
+        return summary;
+    }
+
+    private void putIfNotBlank(Map<String, Object> target, String key, String value) {
+        if (value != null && !value.trim().isEmpty()) {
+            target.put(key, value);
+        }
+    }
+
+    private String actionName(RoleAction action) {
+        if (action == null || action.getAction() == null) {
+            return ActionType.WAIT.name();
+        }
+        return action.getAction().name();
+    }
+
+    private List<Map<String, Object>> importantEventSummaries(List<LycheeReplayEvent> events) {
+        return events.stream()
+                .map(this::importantEventSummary)
+                .collect(Collectors.toList());
+    }
+
+    private Map<String, Object> importantEventSummary(LycheeReplayEvent event) {
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("eventId", event.getEventId());
+        summary.put("type", event.getType());
+        summary.put("round", event.getRound());
+        String[] keys = {
+                "playerId", "teamId", "fromNodeId", "toNodeId", "targetNodeId",
+                "resourceType", "taskId", "contestId", "windowType", "winnerTeamId",
+                "redPoint", "bluePoint", "errorCode", "objectKey", "ownerPlayerId",
+                "processType", "score", "scoreDelta", "reason", "weatherId", "region",
+                "startRound", "durationRound", "remainRound", "routeType", "tactic"
+        };
+        for (String key : keys) {
+            if (event.getPayload().containsKey(key)) {
+                summary.put(key, event.getPayload().get(key));
+            }
+        }
+        return summary;
+    }
+
+    private String suggestionFor(String action, String errorCode, boolean accepted) {
+        if (accepted) {
+            if (ActionType.WAIT.name().equals(action)) {
+                return "本回合等待；如果连续等待，请检查客户端状态机是否卡住。";
+            }
+            if (ActionType.MOVE.name().equals(action)) {
+                return "动作已接收，下一回合查看 NODE_ENTER/MOVE_PROGRESS 确认移动是否推进。";
+            }
+            if (ActionType.CLAIM_TASK.name().equals(action)) {
+                return "动作已接收，继续查看 TASK_COMPLETE、OBJECT_BUSY 或 ACTION_REJECTED。";
+            }
+            if (ActionType.DELIVER.name().equals(action)) {
+                return "动作已接收，继续查看 DELIVER_SUCCESS 与结算结果。";
+            }
+            return "动作已接收，查看本回合 importantEvents 确认实际效果。";
+        }
+        if ("PROCESS_REQUIRED".equals(errorCode)) {
+            return "当前节点需要先 PROCESS 或 dock 完成读条，再继续移动或交互。";
+        }
+        if ("OBJECT_BUSY".equals(errorCode)) {
+            return "目标对象被占用，等待、换目标或切换路线，避免连续撞同一资源/任务。";
+        }
+        if ("RESOURCE_NOT_ENOUGH".equals(errorCode) || "NOT_ENOUGH_GOOD_FRUIT".equals(errorCode)) {
+            return "资源不足，减少消耗动作，或先 CLAIM_RESOURCE/完成任务补充好果。";
+        }
+        if ("INVALID_ACTION_TYPE".equals(errorCode) || "INVALID_ACTION_CONFLICT".equals(errorCode)) {
+            return "动作类型或组合不符合协议，检查是否同回合提交了互斥动作。";
+        }
+        if ("TASK_NOT_AVAILABLE".equals(errorCode)) {
+            return "任务不可接取，检查任务是否过期、已完成、被占用或当前位置不匹配。";
+        }
+        if ("RESOURCE_NOT_AVAILABLE".equals(errorCode)) {
+            return "资源不可领取，检查节点库存、资源类型和当前位置。";
+        }
+        if ("CLIENT_TIMEOUT".equals(errorCode)) {
+            return "客户端动作超时，检查计算耗时、网络连接和 round 字段。";
+        }
+        return "动作被拒绝，查看 errorCode、importantEvents 和 debug_replay.txt 原始 payload。";
+    }
+
     private List<ActionResult> generateActionResults(int round) {
         int settledRound = round - 1;
         if (settledRound <= 0) {
@@ -1488,8 +1746,10 @@ public class Director {
         paths.applyTo(gameConfig.getOutput());
         ReplayMachine.INSTANCE.setReplayFilePath(paths.getReplayFilePath());
         ReplayMachine.INSTANCE.setDebugReplayFilePath(paths.getDebugReplayFilePath());
-        log.info("match output paths configured, replay={}, debugReplay={}, data={}",
-                paths.getReplayFilePath(), paths.getDebugReplayFilePath(), paths.getDataFilePath());
+        ClientDebugSummaryWriter.reset(paths.getClientDebugSummaryFilePath());
+        log.info("match output paths configured, replay={}, debugReplay={}, clientDebugSummary={}, data={}",
+                paths.getReplayFilePath(), paths.getDebugReplayFilePath(),
+                paths.getClientDebugSummaryFilePath(), paths.getDataFilePath());
     }
 
     /** 绑定阵营并创建开局玩家。 */

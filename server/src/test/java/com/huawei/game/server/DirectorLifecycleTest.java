@@ -43,6 +43,8 @@ class DirectorLifecycleTest {
         System.clearProperty("game.output.directory");
         System.clearProperty("game.runtimeSettings.roundMaxTimeout");
         System.clearProperty("game.localOpponent");
+        System.clearProperty("game.startupMode");
+        System.clearProperty("game.debugVisibility");
         System.clearProperty("game.matchId");
         System.clearProperty("game.seed");
         System.clearProperty("game.campPolicy");
@@ -267,7 +269,7 @@ class DirectorLifecycleTest {
     }
 
     @Test
-    void startMatchGeneratesOutputFilesDirectlyUnderOutputDirectory(@TempDir Path tempDir) {
+    void startMatchGeneratesOutputFilesDirectlyUnderOutputDirectory(@TempDir Path tempDir) throws Exception {
         System.setProperty("game.output.directory", tempDir.toString());
 
         Director director = Director.INSTANCE;
@@ -285,6 +287,10 @@ class DirectorLifecycleTest {
                 .getRequiredBean(com.huawei.game.config.GameConfig.class)
                 .getOutput()
                 .getDebugReplayFilePath();
+        String clientDebugSummaryFilePath = director.getGameContext()
+                .getRequiredBean(com.huawei.game.config.GameConfig.class)
+                .getOutput()
+                .getClientDebugSummaryFilePath();
         String dataFilePath = director.getGameContext()
                 .getRequiredBean(com.huawei.game.config.GameConfig.class)
                 .getOutput()
@@ -292,8 +298,87 @@ class DirectorLifecycleTest {
 
         assertThat(replayFilePath).isEqualTo(tempDir.resolve("replay.txt").toString());
         assertThat(debugReplayFilePath).isEqualTo(tempDir.resolve("debug_replay.txt").toString());
+        assertThat(clientDebugSummaryFilePath).isEqualTo(tempDir.resolve("client_debug.txt").toString());
         assertThat(dataFilePath).isEqualTo(tempDir.resolve("data.csv").toString());
         assertThat(Files.exists(Paths.get(replayFilePath))).isTrue();
+        assertThat(Files.exists(Paths.get(clientDebugSummaryFilePath))).isTrue();
+        List<String> summaryLines = Files.readAllLines(Paths.get(clientDebugSummaryFilePath), StandardCharsets.UTF_8);
+        assertThat(summaryLines).isNotEmpty();
+        JSONObject summaryStart = JSON.parseObject(summaryLines.get(0));
+        assertThat(summaryStart.getString("type")).isEqualTo("summary_start");
+        assertThat(summaryStart).doesNotContainKey("seedHash");
+        assertThat(summaryStart).doesNotContainKey("startupMode");
+        assertThat(summaryStart).doesNotContainKey("localOpponent");
+        assertThat(summaryStart.getJSONObject("outputs")).doesNotContainKey("debugReplay");
+    }
+
+    @Test
+    void clientDebugSummaryStartKeepsOnlyNonDefaultRuntimeModeFields(@TempDir Path tempDir) throws Exception {
+        System.setProperty("game.output.directory", tempDir.toString());
+        System.setProperty("game.startupMode", "client-debug");
+        System.setProperty("game.localOpponent", "baseline");
+
+        Director director = Director.INSTANCE;
+        director.reset();
+        List<String> redStart = new ArrayList<>();
+        director.registerPlayer(registration(1001, "red"), redStart::add);
+
+        String clientDebugSummaryFilePath = director.getGameContext()
+                .getRequiredBean(com.huawei.game.config.GameConfig.class)
+                .getOutput()
+                .getClientDebugSummaryFilePath();
+        JSONObject summaryStart = JSON.parseObject(
+                Files.readAllLines(Paths.get(clientDebugSummaryFilePath), StandardCharsets.UTF_8).get(0));
+
+        assertThat(summaryStart.getString("type")).isEqualTo("summary_start");
+        assertThat(summaryStart.getString("startupMode")).isEqualTo("client-debug");
+        assertThat(summaryStart.getString("localOpponent")).isEqualTo("baseline");
+        assertThat(summaryStart).doesNotContainKey("seedHash");
+    }
+
+    @Test
+    void clientDebugSummaryRoundAndOverOmitRuntimeModeFields(@TempDir Path tempDir) throws Exception {
+        System.setProperty("game.output.directory", tempDir.toString());
+        System.setProperty("game.startupMode", "client-debug");
+        System.setProperty("game.localOpponent", "baseline");
+
+        Director director = Director.INSTANCE;
+        director.reset();
+        List<String> redMessages = new ArrayList<>();
+        director.registerPlayer(registration(1001, "red"), redMessages::add);
+        String matchId = frame(redMessages.get(0)).getJSONObject("msg_data").getString("matchId");
+        director.playerReady(ready(1001, matchId, 1), redMessages::add);
+
+        GameActions redWait = waitAction(1001, 1);
+        redWait.setMatchId(matchId);
+        director.playerAction(redWait, redMessages::add);
+        directPlay(director);
+        director.getGameContext().getRequiredBean(GameBattlefield.class).setStatus(GameStatus.OVER);
+        director.gameOverMessage();
+
+        String clientDebugSummaryFilePath = director.getGameContext()
+                .getRequiredBean(com.huawei.game.config.GameConfig.class)
+                .getOutput()
+                .getClientDebugSummaryFilePath();
+        List<JSONObject> records = Files.readAllLines(Paths.get(clientDebugSummaryFilePath), StandardCharsets.UTF_8)
+                .stream()
+                .map(JSON::parseObject)
+                .collect(Collectors.toList());
+        JSONObject summaryRound = records.stream()
+                .filter(record -> "summary_round".equals(record.getString("type")))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("missing summary_round"));
+        JSONObject summaryOver = records.stream()
+                .filter(record -> "summary_over".equals(record.getString("type")))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("missing summary_over"));
+
+        assertThat(summaryRound).doesNotContainKey("startupMode")
+                .doesNotContainKey("localOpponent")
+                .doesNotContainKey("seedHash");
+        assertThat(summaryOver).doesNotContainKey("startupMode")
+                .doesNotContainKey("localOpponent")
+                .doesNotContainKey("seedHash");
     }
 
     @Test

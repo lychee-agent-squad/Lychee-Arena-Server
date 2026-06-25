@@ -3,8 +3,6 @@ game:
   rulesVersion: "4.1"
   seedHash: sha256_dev_seed
   campPolicy: swap-by-seed
-  debugWithViewRange: false
-  debugWithoutPlayers: false
   player:
     number: 2
     heroNumber: 0

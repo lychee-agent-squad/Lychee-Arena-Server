@@ -95,41 +95,34 @@ class ApplicationTest {
     }
 
     @Test
-    void debugVisibilityOptionConfiguresVisibilityLevelAndLegacyViewRangeFlag() throws Exception {
+    void debugVisibilityOptionConfiguresVisibilityLevel() throws Exception {
         String previousVisibility = System.getProperty("game.debugVisibility");
-        String previousViewRange = System.getProperty("game.debugWithViewRange");
         try {
             Application.applyDebugVisibilityOverride(parseRuntimeArgs("--debug-visibility", "full"));
 
             assertThat(System.getProperty("game.debugVisibility")).isEqualTo("full");
-            assertThat(System.getProperty("game.debugWithViewRange")).isEqualTo("true");
         } finally {
             restoreProperty("game.debugVisibility", previousVisibility);
-            restoreProperty("game.debugWithViewRange", previousViewRange);
         }
     }
 
     @Test
-    void legacyDebugViewSelfAndMatchIdOptionsAreAcceptedForClientDebugStartup() throws Exception {
-        String previousVisibility = System.getProperty("game.debugVisibility");
-        String previousViewRange = System.getProperty("game.debugWithViewRange");
-        String previousMatchId = System.getProperty("game.matchId");
-        try {
-            CommandLine cmd = new DefaultParser().parse(Application.buildOptions(),
-                    new String[]{"--mode=client-debug", "--debug-view=self", "--seed=20260618",
-                            "--match-id=debug-001"});
+    void helpOptionIsAvailableAndLegacyDebugOptionsAreRemoved() {
+        Options options = Application.buildOptions();
 
-            Application.applyDebugVisibilityOverride(cmd);
-            Application.applyMatchIdOverride(cmd);
+        assertThat(options.hasOption("?")).isTrue();
+        assertThat(options.hasLongOption("help")).isTrue();
+        assertThat(options.hasLongOption("local-opponent")).isTrue();
+        assertThat(options.hasOption("o")).isFalse();
+        assertThat(options.hasOption("v")).isFalse();
+        assertThat(options.hasLongOption("debug-view")).isFalse();
+    }
 
-            assertThat(System.getProperty("game.debugVisibility")).isEqualTo("summary");
-            assertThat(System.getProperty("game.debugWithViewRange")).isEqualTo("false");
-            assertThat(System.getProperty("game.matchId")).isEqualTo("debug-001");
-        } finally {
-            restoreProperty("game.debugVisibility", previousVisibility);
-            restoreProperty("game.debugWithViewRange", previousViewRange);
-            restoreProperty("game.matchId", previousMatchId);
-        }
+    @Test
+    void legacyDebugViewOptionIsRejected() {
+        assertThatThrownBy(() -> new DefaultParser().parse(Application.buildOptions(),
+                new String[]{"--mode=client-debug", "--debug-view=self"}))
+                .hasMessageContaining("debug-view");
     }
 
     @Test
@@ -179,6 +172,14 @@ class ApplicationTest {
                 .hasMessageContaining("mode");
         assertThatThrownBy(() -> Application.applyDebugVisibilityOverride(
                 parseRuntimeArgs("--debug-visibility", "everything")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("debug-visibility");
+        assertThatThrownBy(() -> Application.applyDebugVisibilityOverride(
+                parseRuntimeArgs("--debug-visibility", "self")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("debug-visibility");
+        assertThatThrownBy(() -> Application.applyDebugVisibilityOverride(
+                parseRuntimeArgs("--debug-visibility", "global")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("debug-visibility");
         assertThatThrownBy(() -> Application.applySeedOverride(parseRuntimeArgs("--seed", "abc")))

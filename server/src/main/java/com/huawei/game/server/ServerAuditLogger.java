@@ -5,6 +5,7 @@ import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import com.alibaba.fastjson.serializer.SerializerFeature;
 import com.huawei.game.Game.LycheeReplayEvent;
+import com.huawei.game.action.RoleAction;
 import com.huawei.game.model.GameActions;
 import lombok.extern.slf4j.Slf4j;
 
@@ -13,10 +14,13 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
  * 服务端审计日志工具。
@@ -55,7 +59,7 @@ final class ServerAuditLogger {
         Map<String, Object> record = baseRecord("RECEIVE", "接收客户端消息", null, round, playerId);
         record.put("remoteAddress", maskRemoteAddress(remoteAddress));
         record.put("messageName", messageName);
-        putPayload(record, payload);
+        putPayloadSummary(record, payload);
         write(record);
     }
 
@@ -64,7 +68,7 @@ final class ServerAuditLogger {
         String payload = framePayload(framedMessage);
         Map<String, Object> record = baseRecord("SEND", "发送服务端消息", matchId, round, playerId);
         record.put("messageName", messageName);
-        putPayload(record, payload);
+        putPayloadSummary(record, payload);
         write(record);
     }
 
@@ -73,7 +77,8 @@ final class ServerAuditLogger {
         Map<String, Object> record = baseRecord("ACTION_ACCEPTED", "玩家动作已接收", matchId,
                 actions == null ? null : actions.getRound(), actions == null ? null : actions.getPlayerId());
         record.put("actionCount", actions == null || actions.getActions() == null ? 0 : actions.getActions().size());
-        putPayload(record, JSON.toJSONString(actions, SerializerFeature.DisableCircularReferenceDetect));
+        record.put("actionTypes", actionTypes(actions));
+        record.put("serverGeneratedMissingAction", actions != null && actions.isServerGeneratedMissingAction());
         write(record);
     }
 
@@ -83,7 +88,8 @@ final class ServerAuditLogger {
                 actions == null ? null : actions.getRound(), actions == null ? null : actions.getPlayerId());
         record.put("errorCode", errorCode);
         record.put("actionCount", actions == null || actions.getActions() == null ? 0 : actions.getActions().size());
-        putPayload(record, JSON.toJSONString(actions, SerializerFeature.DisableCircularReferenceDetect));
+        record.put("actionTypes", actionTypes(actions));
+        record.put("serverGeneratedMissingAction", actions != null && actions.isServerGeneratedMissingAction());
         write(record);
     }
 
@@ -91,7 +97,9 @@ final class ServerAuditLogger {
     static void missingActionFilled(String matchId, int round, int playerId, GameActions actions) {
         Map<String, Object> record = baseRecord("ACTION_AUTO_WAIT", "超时未提交动作，服务端补 WAIT",
                 matchId, round, playerId);
-        putPayload(record, JSON.toJSONString(actions, SerializerFeature.DisableCircularReferenceDetect));
+        record.put("actionCount", actions == null || actions.getActions() == null ? 0 : actions.getActions().size());
+        record.put("actionTypes", actionTypes(actions));
+        record.put("serverGeneratedMissingAction", actions != null && actions.isServerGeneratedMissingAction());
         write(record);
     }
 
@@ -99,7 +107,7 @@ final class ServerAuditLogger {
     static void roundResolveStart(String matchId, int round, Map<Integer, GameActions> actionsByPlayer) {
         Map<String, Object> record = baseRecord("ROUND_RESOLVE_START", "开始回合结算", matchId, round, null);
         record.put("submittedPlayers", actionsByPlayer == null ? 0 : actionsByPlayer.size());
-        putPayload(record, JSON.toJSONString(actionsByPlayer, SerializerFeature.DisableCircularReferenceDetect));
+        record.put("playerIds", actionsByPlayer == null ? Collections.emptyList() : actionsByPlayer.keySet());
         write(record);
     }
 
@@ -107,7 +115,7 @@ final class ServerAuditLogger {
     static void roundResolveEnd(String matchId, int round, List<LycheeReplayEvent> events) {
         Map<String, Object> record = baseRecord("ROUND_RESOLVE_END", "完成回合结算", matchId, round, null);
         record.put("eventCount", events == null ? 0 : events.size());
-        putPayload(record, JSON.toJSONString(events, SerializerFeature.DisableCircularReferenceDetect));
+        record.put("eventTypes", eventTypeCounts(events));
         write(record);
     }
 
@@ -173,6 +181,33 @@ final class ServerAuditLogger {
         String sanitized = sanitizePayload(raw);
         record.put("payloadTruncated", sanitized.contains("<truncated:"));
         record.put("payload", sanitized);
+    }
+
+    private static void putPayloadSummary(Map<String, Object> record, String payload) {
+        String raw = payload == null ? "" : payload;
+        record.put("payloadBytes", raw.getBytes(StandardCharsets.UTF_8).length);
+    }
+
+    private static List<String> actionTypes(GameActions actions) {
+        if (actions == null || actions.getActions() == null) {
+            return Collections.emptyList();
+        }
+        return actions.getActions().stream()
+                .map(RoleAction::getAction)
+                .filter(Objects::nonNull)
+                .map(Enum::name)
+                .collect(Collectors.toList());
+    }
+
+    private static Map<String, Long> eventTypeCounts(List<LycheeReplayEvent> events) {
+        if (events == null || events.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        return events.stream()
+                .filter(Objects::nonNull)
+                .map(LycheeReplayEvent::getType)
+                .filter(Objects::nonNull)
+                .collect(Collectors.groupingBy(type -> type, LinkedHashMap::new, Collectors.counting()));
     }
 
     private static void write(Map<String, Object> record) {

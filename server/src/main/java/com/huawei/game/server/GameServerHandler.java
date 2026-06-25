@@ -113,7 +113,8 @@ class GameServerHandler extends SimpleChannelInboundHandler<String> {
                             receivingMessage);
                     return;
                 }
-                log.info("Player {} do action with {}",playerId, JSON.toJSONString(gameActions));
+                log.debug("Player {} do action, round={}, actionCount={}", playerId, gameActions.getRound(),
+                        gameActions.getActions() == null ? 0 : gameActions.getActions().size());
                 Director.INSTANCE.playerAction(gameActions, ctx::writeAndFlush);
             } else {
                 ServerAuditLogger.protocolError(remoteAddress, auditPlayerId, "UNSUPPORTED_MESSAGE_TYPE",

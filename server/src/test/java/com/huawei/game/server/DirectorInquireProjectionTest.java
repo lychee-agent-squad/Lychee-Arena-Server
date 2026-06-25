@@ -1255,7 +1255,9 @@ class DirectorInquireProjectionTest {
         context.putBean(blueState.getPlayerId(), blueState);
 
         Path replayPath = tempDir.resolve("over.txt");
+        Path debugReplayPath = tempDir.resolve("debug_replay.txt");
         ReplayMachine.INSTANCE.setReplayFilePath(replayPath.toString());
+        ReplayMachine.INSTANCE.setDebugReplayFilePath(debugReplayPath.toString());
         ReplayMachine.INSTANCE.reset();
 
         director.gameOverMessage();
@@ -1274,6 +1276,17 @@ class DirectorInquireProjectionTest {
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("red player missing from replay over frame"));
         assertThat(redFrame.getJSONObject("scoreDetail").getIntValue("total")).isEqualTo(77);
+
+        assertThat(Files.exists(debugReplayPath)).isTrue();
+        JSONObject debugOverFrame = JSON.parseObject(readUtf8(debugReplayPath));
+        assertThat(debugOverFrame.getString("type")).isEqualTo("debug_over");
+        assertThat(debugOverFrame.getString("matchId")).isEqualTo("match_replay_over");
+        assertThat(debugOverFrame.getIntValue("overRound")).isEqualTo(overFrame.getIntValue("overRound"));
+        assertThat(debugOverFrame.getString("resultType")).isEqualTo("NORMAL");
+        assertThat(debugOverFrame.getString("overReason")).isEqualTo("ALL_DELIVERED");
+        assertThat(debugOverFrame.getIntValue("winnerPlayerId")).isEqualTo(1001);
+        assertThat(debugOverFrame.getJSONArray("players")).hasSize(2);
+        assertThat(debugOverFrame.getJSONArray("players").getJSONObject(0).getJSONObject("scoreDetail")).isNotNull();
     }
 
     private String readUtf8(Path path) throws Exception {

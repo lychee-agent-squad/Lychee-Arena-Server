@@ -1,8 +1,8 @@
 {
   "schemaVersion": "1.0",
-  "mapId": "litchi_map_unity_full_coverage_v2",
-  "mapName": "一骑红尘：荔枝争运战 中等难度竞技地图",
-  "designVersion": "V4.2-MEDIUM",
+  "mapId": "litchi_map_full_coverage",
+  "mapName": "一骑红尘：荔枝争运战竞技地图",
+  "designVersion": "V4.18",
   "grid": {
     "width": 80,
     "height": 60,

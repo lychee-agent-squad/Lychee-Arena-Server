@@ -30,14 +30,21 @@ public final class LogFileConfigurer {
      * 在项目根目录下启用 log.txt 文件输出。
      */
     public static Path configureProjectRootLogFile() throws IOException {
-        return configureProjectRootLogFile(OutputDirectoryResolver.resolve(OutputDirectoryResolver.DEFAULT_OUTPUT_DIRECTORY));
+        return configureMatchOutputLogFile(OutputDirectoryResolver.resolve(OutputDirectoryResolver.DEFAULT_OUTPUT_DIRECTORY));
     }
 
     /**
      * 在指定项目根目录下启用 log.txt 文件输出。
      */
     static Path configureProjectRootLogFile(Path projectRoot) throws IOException {
-        Path logFile = projectRoot.resolve(LOG_FILE_NAME).toAbsolutePath().normalize();
+        return configureMatchOutputLogFile(projectRoot);
+    }
+
+    /**
+     * Enables fresh log.txt output under the current match output directory.
+     */
+    static Path configureMatchOutputLogFile(Path matchOutputDirectory) throws IOException {
+        Path logFile = matchOutputDirectory.resolve(LOG_FILE_NAME).toAbsolutePath().normalize();
         Files.createDirectories(logFile.getParent());
 
         LoggerContext context = (LoggerContext) LogManager.getContext(false);
@@ -53,7 +60,7 @@ public final class LogFileConfigurer {
         FileAppender appender = FileAppender.newBuilder()
                 .setName(APPENDER_NAME)
                 .withFileName(logFile.toString())
-                .withAppend(true)
+                .withAppend(false)
                 .withImmediateFlush(true)
                 .setLayout(layout)
                 .setConfiguration(configuration)
@@ -61,7 +68,7 @@ public final class LogFileConfigurer {
         appender.start();
         configuration.addAppender(appender);
         rootLogger.setLevel(Level.INFO);
-        rootLogger.addAppender(appender, Level.INFO, null);
+        rootLogger.addAppender(appender, null, null);
         context.updateLoggers();
         return logFile;
     }

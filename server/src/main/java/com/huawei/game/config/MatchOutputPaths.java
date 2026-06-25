@@ -11,11 +11,15 @@ public class MatchOutputPaths {
 
     private final String debugReplayFilePath;
 
+    private final String clientDebugSummaryFilePath;
+
     private final String dataFilePath;
 
-    private MatchOutputPaths(String replayFilePath, String debugReplayFilePath, String dataFilePath) {
+    private MatchOutputPaths(String replayFilePath, String debugReplayFilePath,
+                             String clientDebugSummaryFilePath, String dataFilePath) {
         this.replayFilePath = replayFilePath;
         this.debugReplayFilePath = debugReplayFilePath;
+        this.clientDebugSummaryFilePath = clientDebugSummaryFilePath;
         this.dataFilePath = dataFilePath;
     }
 
@@ -25,6 +29,7 @@ public class MatchOutputPaths {
         return new MatchOutputPaths(
                 outputDirectory.resolve("replay.txt").toString(),
                 outputDirectory.resolve("debug_replay.txt").toString(),
+                outputDirectory.resolve("client_debug.txt").toString(),
                 outputDirectory.resolve("data.csv").toString());
     }
 
@@ -34,6 +39,7 @@ public class MatchOutputPaths {
         }
         output.setReplayFilePath(replayFilePath);
         output.setDebugReplayFilePath(debugReplayFilePath);
+        output.setClientDebugSummaryFilePath(clientDebugSummaryFilePath);
         output.setDataFilePath(dataFilePath);
     }
 }

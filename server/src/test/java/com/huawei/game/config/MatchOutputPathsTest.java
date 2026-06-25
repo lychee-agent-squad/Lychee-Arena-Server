@@ -20,6 +20,8 @@ class MatchOutputPathsTest {
                 .isEqualTo(outputDirectory.resolve("replay.txt").toString());
         assertThat(paths.getDebugReplayFilePath())
                 .isEqualTo(outputDirectory.resolve("debug_replay.txt").toString());
+        assertThat(paths.getClientDebugSummaryFilePath())
+                .isEqualTo(outputDirectory.resolve("client_debug.txt").toString());
         assertThat(paths.getDataFilePath())
                 .isEqualTo(outputDirectory.resolve("data.csv").toString());
     }
@@ -35,6 +37,8 @@ class MatchOutputPathsTest {
         Path outputDirectory = OutputDirectoryResolver.resolve(OutputDirectoryResolver.DEFAULT_OUTPUT_DIRECTORY);
         assertThat(output.getReplayFilePath()).isEqualTo(outputDirectory.resolve("replay.txt").toString());
         assertThat(output.getDebugReplayFilePath()).isEqualTo(outputDirectory.resolve("debug_replay.txt").toString());
+        assertThat(output.getClientDebugSummaryFilePath())
+                .isEqualTo(outputDirectory.resolve("client_debug.txt").toString());
         assertThat(output.getDataFilePath()).isEqualTo(outputDirectory.resolve("data.csv").toString());
     }
 }
