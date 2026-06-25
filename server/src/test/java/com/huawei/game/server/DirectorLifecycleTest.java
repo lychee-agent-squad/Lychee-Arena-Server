@@ -39,6 +39,7 @@ class DirectorLifecycleTest {
         System.clearProperty("game.player.number");
         System.clearProperty("game.output.replayFilePath");
         System.clearProperty("game.output.debugReplayFilePath");
+        System.clearProperty("game.output.debugReplayEnabled");
         System.clearProperty("game.output.dataFilePath");
         System.clearProperty("game.output.directory");
         System.clearProperty("game.runtimeSettings.roundMaxTimeout");
@@ -297,19 +298,33 @@ class DirectorLifecycleTest {
                 .getDataFilePath();
 
         assertThat(replayFilePath).isEqualTo(tempDir.resolve("replay.txt").toString());
-        assertThat(debugReplayFilePath).isEqualTo(tempDir.resolve("debug_replay.txt").toString());
-        assertThat(clientDebugSummaryFilePath).isEqualTo(tempDir.resolve("client_debug.txt").toString());
+        assertThat(debugReplayFilePath).isEmpty();
+        assertThat(clientDebugSummaryFilePath).isEmpty();
         assertThat(dataFilePath).isEqualTo(tempDir.resolve("data.csv").toString());
         assertThat(Files.exists(Paths.get(replayFilePath))).isTrue();
-        assertThat(Files.exists(Paths.get(clientDebugSummaryFilePath))).isTrue();
-        List<String> summaryLines = Files.readAllLines(Paths.get(clientDebugSummaryFilePath), StandardCharsets.UTF_8);
-        assertThat(summaryLines).isNotEmpty();
-        JSONObject summaryStart = JSON.parseObject(summaryLines.get(0));
-        assertThat(summaryStart.getString("type")).isEqualTo("summary_start");
-        assertThat(summaryStart).doesNotContainKey("seedHash");
-        assertThat(summaryStart).doesNotContainKey("startupMode");
-        assertThat(summaryStart).doesNotContainKey("localOpponent");
-        assertThat(summaryStart.getJSONObject("outputs")).doesNotContainKey("debugReplay");
+        assertThat(Files.exists(tempDir.resolve("debug_replay.txt"))).isFalse();
+        assertThat(Files.exists(tempDir.resolve("client_debug.txt"))).isFalse();
+    }
+
+    @Test
+    void startMatchGeneratesDebugReplayOnlyWhenEnabled(@TempDir Path tempDir) throws Exception {
+        System.setProperty("game.output.directory", tempDir.toString());
+        System.setProperty("game.output.debugReplayEnabled", "true");
+
+        Director director = Director.INSTANCE;
+        director.reset();
+        List<String> redStart = new ArrayList<>();
+        List<String> blueStart = new ArrayList<>();
+        director.registerPlayer(registration(1001, "red"), redStart::add);
+        director.registerPlayer(registration(2002, "blue"), blueStart::add);
+
+        String debugReplayFilePath = director.getGameContext()
+                .getRequiredBean(com.huawei.game.config.GameConfig.class)
+                .getOutput()
+                .getDebugReplayFilePath();
+
+        assertThat(debugReplayFilePath).isEqualTo(tempDir.resolve("debug_replay.txt").toString());
+        assertThat(Files.exists(Paths.get(debugReplayFilePath))).isTrue();
     }
 
     @Test
@@ -327,6 +342,7 @@ class DirectorLifecycleTest {
                 .getRequiredBean(com.huawei.game.config.GameConfig.class)
                 .getOutput()
                 .getClientDebugSummaryFilePath();
+        assertThat(clientDebugSummaryFilePath).isEqualTo(tempDir.resolve("client_debug.txt").toString());
         JSONObject summaryStart = JSON.parseObject(
                 Files.readAllLines(Paths.get(clientDebugSummaryFilePath), StandardCharsets.UTF_8).get(0));
 

@@ -59,6 +59,7 @@ public class Application {
         applyMapPathOverride(cmd);
         applyStartupModeOverride(cmd);
         applyDebugVisibilityOverride(cmd);
+        applyDebugReplayOverride(cmd);
         applySeedOverride(cmd);
         applyCampPolicyOverride(cmd);
         applyCampPlayerOverride(cmd);
@@ -116,6 +117,8 @@ public class Application {
                 .desc("Server startup mode: match, client-debug").build());
         options.addOption(Option.builder().longOpt("debug-visibility").required(false).hasArg(true)
                 .desc("Client debug visibility: normal, summary, full").build());
+        options.addOption(Option.builder().longOpt("debug-replay").required(false).hasArg(true)
+                .desc("Enable server private debug_replay.txt output: true, false. Default false").build());
         options.addOption(Option.builder().longOpt("seed").required(false).hasArg(true)
                 .desc("Fixed match random seed").build());
         options.addOption(Option.builder().longOpt("camp-policy").required(false).hasArg(true)
@@ -181,6 +184,21 @@ public class Application {
         DebugVisibilityLevel level = DebugVisibilityLevel.from(visibility);
         System.setProperty("game.debugVisibility", level.cliValue());
         log.info("game debugVisibility: {}", level.cliValue());
+    }
+
+    /** Applies private server debug replay output switch. */
+    static void applyDebugReplayOverride(CommandLine cmd) {
+        String debugReplay = cmd.getOptionValue("debug-replay");
+        if (debugReplay == null || debugReplay.trim().isEmpty()) {
+            return;
+        }
+        String normalizedDebugReplay = debugReplay.trim().toLowerCase(Locale.ROOT);
+        if (!"true".equals(normalizedDebugReplay) && !"false".equals(normalizedDebugReplay)) {
+            throw new IllegalArgumentException("Invalid debug-replay: " + debugReplay
+                    + ". Allowed values: true, false.");
+        }
+        System.setProperty("game.output.debugReplayEnabled", normalizedDebugReplay);
+        log.info("game debugReplay: {}", normalizedDebugReplay);
     }
 
     /** Applies a fixed deterministic match seed. */

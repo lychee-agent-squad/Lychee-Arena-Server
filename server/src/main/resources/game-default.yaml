@@ -22,6 +22,7 @@ game:
     maxY: 60
   output:
     replayFilePath: ./replay.txt
+    debugReplayEnabled: false
     debugReplayFilePath: ./debug_replay.txt
     dataFilePath: ./data.csv
   lychee:

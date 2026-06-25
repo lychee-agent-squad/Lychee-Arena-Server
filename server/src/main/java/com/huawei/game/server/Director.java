@@ -1741,8 +1741,9 @@ public class Director {
     }
 
     private void configureMatchOutputPaths(GameConfig gameConfig, int redPlayerId, int bluePlayerId) {
+        boolean clientDebugSummaryEnabled = startupMode(gameConfig).clientDebug();
         MatchOutputPaths paths = MatchOutputPaths.create(gameConfig.getOutput(), redPlayerId, bluePlayerId,
-                LocalDateTime.now());
+                clientDebugSummaryEnabled, LocalDateTime.now());
         paths.applyTo(gameConfig.getOutput());
         ReplayMachine.INSTANCE.setReplayFilePath(paths.getReplayFilePath());
         ReplayMachine.INSTANCE.setDebugReplayFilePath(paths.getDebugReplayFilePath());

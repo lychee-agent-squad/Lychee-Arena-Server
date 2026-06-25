@@ -102,9 +102,13 @@ public class ReplayMachine {
 
     /** 写入调试回放数据。 */
     public synchronized void debug(Consumer<Map<String, Object>> debugConsumer) {
+        Path debugReplayPath = getDebugReplayPath();
+        if (debugReplayPath == null) {
+            return;
+        }
         Map<String, Object> frame = new LinkedHashMap<>();
         debugConsumer.accept(frame);
-        appendLineToPath(frame, getDebugReplayPath());
+        appendLineToPath(frame, debugReplayPath);
     }
 
     /** 追加一行回放数据。 */

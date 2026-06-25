@@ -16,6 +16,8 @@ public class GameOutput {
 
     private String debugReplayFilePath = "";
 
+    private boolean debugReplayEnabled = false;
+
     private String clientDebugSummaryFilePath = "";
 
     private String dataFilePath = "";

@@ -107,12 +107,27 @@ class ApplicationTest {
     }
 
     @Test
+    void debugReplayOptionConfiguresOutputFlag() throws Exception {
+        String previousDebugReplay = System.getProperty("game.output.debugReplayEnabled");
+        try {
+            Application.applyDebugReplayOverride(parseRuntimeArgs("--debug-replay", "true"));
+            assertThat(System.getProperty("game.output.debugReplayEnabled")).isEqualTo("true");
+
+            Application.applyDebugReplayOverride(parseRuntimeArgs("--debug-replay", "false"));
+            assertThat(System.getProperty("game.output.debugReplayEnabled")).isEqualTo("false");
+        } finally {
+            restoreProperty("game.output.debugReplayEnabled", previousDebugReplay);
+        }
+    }
+
+    @Test
     void helpOptionIsAvailableAndLegacyDebugOptionsAreRemoved() {
         Options options = Application.buildOptions();
 
         assertThat(options.hasOption("?")).isTrue();
         assertThat(options.hasLongOption("help")).isTrue();
         assertThat(options.hasLongOption("local-opponent")).isTrue();
+        assertThat(options.hasLongOption("debug-replay")).isTrue();
         assertThat(options.hasOption("o")).isFalse();
         assertThat(options.hasOption("v")).isFalse();
         assertThat(options.hasLongOption("debug-view")).isFalse();
@@ -185,6 +200,9 @@ class ApplicationTest {
         assertThatThrownBy(() -> Application.applySeedOverride(parseRuntimeArgs("--seed", "abc")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("seed");
+        assertThatThrownBy(() -> Application.applyDebugReplayOverride(parseRuntimeArgs("--debug-replay", "maybe")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("debug-replay");
         assertThatThrownBy(() -> Application.applyCampPolicyOverride(parseRuntimeArgs("--camp-policy", "red-first")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("camp-policy");
@@ -219,6 +237,7 @@ class ApplicationTest {
         Options options = new Options();
         options.addOption(Option.builder().longOpt("mode").hasArg(true).build());
         options.addOption(Option.builder().longOpt("debug-visibility").hasArg(true).build());
+        options.addOption(Option.builder().longOpt("debug-replay").hasArg(true).build());
         options.addOption(Option.builder().longOpt("seed").hasArg(true).build());
         options.addOption(Option.builder().longOpt("camp-policy").hasArg(true).build());
         options.addOption(Option.builder().longOpt("red-player-id").hasArg(true).build());

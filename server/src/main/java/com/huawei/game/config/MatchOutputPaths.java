@@ -23,13 +23,15 @@ public class MatchOutputPaths {
         this.dataFilePath = dataFilePath;
     }
 
-    public static MatchOutputPaths create(GameOutput output, int redPlayerId, int bluePlayerId, LocalDateTime timestamp) {
+    public static MatchOutputPaths create(GameOutput output, int redPlayerId, int bluePlayerId,
+                                          boolean clientDebugSummaryEnabled, LocalDateTime timestamp) {
         String directory = output == null ? null : output.getDirectory();
         Path outputDirectory = OutputDirectoryResolver.resolve(directory);
+        boolean debugReplayEnabled = output != null && output.isDebugReplayEnabled();
         return new MatchOutputPaths(
                 outputDirectory.resolve("replay.txt").toString(),
-                outputDirectory.resolve("debug_replay.txt").toString(),
-                outputDirectory.resolve("client_debug.txt").toString(),
+                debugReplayEnabled ? outputDirectory.resolve("debug_replay.txt").toString() : "",
+                clientDebugSummaryEnabled ? outputDirectory.resolve("client_debug.txt").toString() : "",
                 outputDirectory.resolve("data.csv").toString());
     }
 
