@@ -27,8 +27,11 @@ class LycheeObjectProcessLockService {
     /** 皇榜任务服务，用于复用 CLAIM_TASK 的有效性校验。 */
     private final LycheeTaskService taskService;
 
-    LycheeObjectProcessLockService(LycheeTaskService taskService) {
+    private final LycheeGuardService guardService;
+
+    LycheeObjectProcessLockService(LycheeTaskService taskService, LycheeGuardService guardService) {
         this.taskService = taskService;
+        this.guardService = guardService;
     }
 
     /**
@@ -305,14 +308,10 @@ class LycheeObjectProcessLockService {
     /** 只有当前位置可设卡且节点未被有效设卡占用时，才参与同帧 GUARD 锁裁决。 */
     private Optional<LycheeObjectProcessLock> setGuardClaimLock(GameContext gameContext, LycheeTeamState state,
                                                                 RoleAction action) {
-        String targetNodeId = action == null ? null : action.getTargetNodeId();
-        if (state == null || !Objects.equals(targetNodeId, state.getCurrentNodeId())) {
+        if (!guardService.canStartSetGuardProcess(gameContext, state, action)) {
             return Optional.empty();
         }
-        LycheeNodeState nodeState = LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(targetNodeId);
-        if (nodeState == null || nodeState.getGuard() != null && nodeState.getGuard().isActive()) {
-            return Optional.empty();
-        }
+        String targetNodeId = action.getTargetNodeId();
         return nodeClaimLock(state, "GUARD", targetNodeId, ActionType.SET_GUARD.name());
     }
 
@@ -322,6 +321,11 @@ class LycheeObjectProcessLockService {
         String targetNodeId = action == null ? null : action.getTargetNodeId();
         LycheeNodeState nodeState = LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(targetNodeId);
         if (state == null || nodeState == null || !canReachNodeTarget(gameContext, state, targetNodeId)) {
+            return Optional.empty();
+        }
+        int goodFruit = action == null ? 0 : action.getGoodFruit();
+        int badFruit = action == null ? 0 : action.getBadFruit();
+        if (goodFruit < 0 || goodFruit > 2 || badFruit < 0 || badFruit > 2) {
             return Optional.empty();
         }
         LycheeGuardState guard = nodeState.getGuard();

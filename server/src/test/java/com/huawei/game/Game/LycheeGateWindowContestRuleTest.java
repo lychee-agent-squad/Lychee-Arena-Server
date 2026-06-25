@@ -174,6 +174,60 @@ class LycheeGateWindowContestRuleTest extends LycheeGameplayRuleTestSupport {
                         .containsEntry("bindAction", "VERIFY_GATE")
                         .containsEntry("costType", "BAD_FRUIT"));
     }
+
+    @Test
+    void gateWindowBreakOrderDoesNotDowngradeToNormalVerifyWhenFrozenGoodFruitTurnsBad() {
+        GameContext context = createContext(defaultConfig(), gateContestMap());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getRush().getTrigger().setMinRound(1);
+        ruleSet.getRush().getTrigger().setForceRound(1);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        red.setCurrentNodeId("S14");
+        blue.setCurrentNodeId("S14");
+        red.setGoodFruit(1);
+        red.setBadFruit(0);
+        red.setFreshness(90.01D);
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.VERIFY_GATE)
+                .targetNodeId("S14")
+                .rushTactic("BREAK_ORDER")
+                .build());
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.VERIFY_GATE)
+                .targetNodeId("S14")
+                .build());
+        playRound(context);
+        LycheeContestState contest = context.getRequiredBean(LycheeMatchState.class).getActiveContests().get(0);
+        assertThat(contest.getBreakOrderCostTypes()).containsEntry(1001, "GOOD_FRUIT");
+        assertThat(red.getGoodFruit()).isZero();
+        assertThat(red.getBadFruit()).isEqualTo(1);
+        assertThat(red.getFrozenGoodFruit()).isZero();
+        nextRound(context);
+
+        for (int round = 2; round <= 4; round++) {
+            appendWindow(context, round, 1001, contest.getContestId(), "BING_ZHENG");
+            appendWindow(context, round, 2002, contest.getContestId(), "QIANG_XING");
+            playRound(context);
+            if (round < 4) {
+                nextRound(context);
+            }
+        }
+
+        assertThat(contest.getWinnerTeamId()).isEqualTo("RED");
+        assertThat(red.getCurrentProcessType()).isNull();
+        assertThat(red.getRushTacticUsedCount()).isZero();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("playerId", 1001)
+                        .containsEntry("errorCode", "RESOURCE_NOT_ENOUGH"));
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .noneSatisfy(event -> assertThat(event.getType()).isEqualTo("GATE_CONTEST_WIN"));
+    }
+
     @Test
     void gateContestWinnerStartsVerifyGateProcessAfterThreeWindowCards() {
         GameContext context = createContext(defaultConfig(), gateContestMap());

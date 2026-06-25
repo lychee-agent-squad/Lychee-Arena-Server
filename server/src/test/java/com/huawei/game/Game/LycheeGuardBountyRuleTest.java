@@ -568,6 +568,47 @@ class LycheeGuardBountyRuleTest extends LycheeGameplayRuleTestSupport {
     }
 
     @Test
+    void invalidSetGuardCostDoesNotOccupyGuardObjectLock() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getProcess().setSetGuardRound(2);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        red.setCurrentNodeId("S02");
+        blue.setCurrentNodeId("S02");
+
+        int firstPlayerId = LycheeGameRoleKeeper.resolveOrderPolicy(context)
+                .playerIdsInFairConflictOrder(context, Arrays.asList(1001, 2002),
+                        ResolvePhase.OBJECT_LOCK, 1, "GUARD:S02")
+                .get(0);
+        int legalPlayerId = firstPlayerId == 1001 ? 2002 : 1001;
+        int invalidPlayerId = firstPlayerId;
+        context.getRequiredBean(LycheeTeamState.class, invalidPlayerId).setGoodFruit(0);
+
+        appendMain(context, 1, invalidPlayerId, RoleAction.builder()
+                .action(ActionType.SET_GUARD)
+                .targetNodeId("S02")
+                .extraGoodFruit(1)
+                .build());
+        appendMain(context, 1, legalPlayerId, RoleAction.builder()
+                .action(ActionType.SET_GUARD)
+                .targetNodeId("S02")
+                .extraGoodFruit(1)
+                .build());
+        playRound(context);
+
+        LycheeTeamState legal = context.getRequiredBean(LycheeTeamState.class, legalPlayerId);
+        assertThat(legal.getCurrentProcessType()).isEqualTo("SET_GUARD");
+        assertThat(legal.getProcessTargetNodeId()).isEqualTo("S02");
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .noneSatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("playerId", legalPlayerId)
+                        .containsEntry("errorCode", "OBJECT_BUSY"));
+    }
+
+    @Test
     void invalidRemoteBreakGuardDoesNotOccupyGuardObjectLock() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         context.putBean(testRuleSet("CLEAR"));

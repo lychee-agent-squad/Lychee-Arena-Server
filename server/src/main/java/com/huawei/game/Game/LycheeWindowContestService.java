@@ -411,6 +411,7 @@ class LycheeWindowContestService {
             contest.setInitiatorPlayerId(attacker.getPlayerId());
             contest.setInitialTimeTaxRound(guardService.activeForcedPassTax(gameContext, attacker, nodeState));
             contest.setInitialBlockType(guardService.activeForcedPassBlockType(gameContext, attacker, nodeState));
+            lockInitialPassBlockers(gameContext, contest, attacker, nodeState);
             addContestPlayer(gameContext, contest, attacker.getPlayerId());
             addContestPlayer(gameContext, contest, defender.getPlayerId());
             LycheeGameRoleKeeper.matchState(gameContext).getActiveContests().add(contest);
@@ -542,9 +543,12 @@ class LycheeWindowContestService {
             LycheeTeamState winner = contestWinnerState(contest, red, blue);
             releaseBreakOrderReservations(gameContext, contest, winner);
             if (winner != null && !winner.isVerified()) {
+                String reservedBreakOrderCostType = contest.getBreakOrderCostTypes().get(winner.getPlayerId());
                 LycheeRuleSet.RushTacticRule breakOrder = keeper.consumeReservedBreakOrder(gameContext, winner,
-                        ActionType.VERIFY_GATE, contest.getBreakOrderCostTypes().get(winner.getPlayerId()),
-                        round, roundEvents);
+                        ActionType.VERIFY_GATE, reservedBreakOrderCostType, round, roundEvents);
+                if (reservedBreakOrderCostType != null && breakOrder == null) {
+                    return;
+                }
                 int verifyRound = guardService.verifyGateRound(gameContext, winner, contest.getTargetNodeId(),
                         breakOrder, round, roundEvents);
                 keeper.queueProcess(winner, "VERIFY_GATE", contest.getTargetNodeId(), verifyRound, round);
@@ -616,7 +620,7 @@ class LycheeWindowContestService {
                             ? guardService.activeForcedPassBlockType(gameContext, attacker, nodeState)
                             : contest.getInitialBlockType();
                     int totalRound = keeper.forcedPassTotalRound(gameContext, attacker, contest.getTargetNodeId(), tax, round);
-                    keeper.queueForcedPassProcess(attacker, contest.getTargetNodeId(), tax, totalRound, round);
+                    keeper.queueForcedPassProcess(attacker, contest.getTargetNodeId(), tax, totalRound, round, contest);
                     addEvent(roundEvents, round, "PASS_CONTEST_WIN")
                             .put("contestId", contest.getContestId())
                             .put("playerId", attacker.getPlayerId())
@@ -673,6 +677,25 @@ class LycheeWindowContestService {
 
     private int passDefendedRestRound(int timeTaxRound) {
         return Math.min(8, Math.max(3, (int) Math.ceil(Math.max(0, timeTaxRound) * 0.25D)));
+    }
+
+    private void lockInitialPassBlockers(GameContext gameContext, LycheeContestState contest,
+                                         LycheeTeamState attacker, LycheeNodeState nodeState) {
+        if (contest == null || attacker == null || nodeState == null) {
+            return;
+        }
+        LycheeGuardState guard = nodeState.getGuard();
+        String teamId = attacker.getCamp() == null ? null : attacker.getCamp().name();
+        if (guard != null && guard.isActive() && !Objects.equals(guard.getOwnerTeamId(), teamId)) {
+            contest.setInitialGuardOwnerTeamId(guard.getOwnerTeamId());
+            contest.setInitialGuardCompleteRound(guard.getCompleteRound());
+            contest.setInitialGuardTaxRound(guardService.activeForcedPassGuardTax(gameContext, attacker, nodeState));
+        }
+        if (nodeState.isHasObstacle()) {
+            contest.setInitialObstacle(true);
+            contest.setInitialObstacleType(nodeState.getObstacleType());
+            contest.setInitialObstacleTaxRound(guardService.forcedPassObstacleTax(gameContext, nodeState));
+        }
     }
 
     private boolean canReachNodeTarget(GameContext gameContext, LycheeTeamState state, String targetNodeId) {

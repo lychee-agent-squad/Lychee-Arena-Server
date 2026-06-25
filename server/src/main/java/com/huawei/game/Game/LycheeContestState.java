@@ -39,6 +39,24 @@ public class LycheeContestState {
     /** PASS 窗口创建时锁定的阻挡类型。 */
     private String initialBlockType;
 
+    /** PASS 窗口创建时锁定的设卡归属队伍。 */
+    private String initialGuardOwnerTeamId;
+
+    /** PASS 窗口创建时锁定的设卡完成回合。 */
+    private int initialGuardCompleteRound;
+
+    /** PASS 窗口创建时锁定设卡对应的时间税。 */
+    private int initialGuardTaxRound;
+
+    /** PASS 窗口创建时是否锁定障碍。 */
+    private boolean initialObstacle;
+
+    /** PASS 窗口创建时锁定的障碍类型。 */
+    private String initialObstacleType;
+
+    /** PASS 窗口创建时锁定障碍对应的时间税。 */
+    private int initialObstacleTaxRound;
+
     private Map<Integer, String> breakOrderCostTypes = new LinkedHashMap<>();
 
     private Map<Integer, String> sourceActionTypes = new LinkedHashMap<>();

@@ -285,7 +285,7 @@ class LycheeForcedPassRuleTest extends LycheeGameplayRuleTestSupport {
     }
 
     @Test
-    void forcedPassKeepsSubmittedTaxWhenGuardChangesDuringProcess() {
+    void forcedPassKeepsSubmittedTaxWhenLockedGuardDefenseChangesDuringProcess() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");
         ruleSet.getForcedPass().getTaxByNodeType().put("KEY_PASS", tax(10, 50));
@@ -321,7 +321,7 @@ class LycheeForcedPassRuleTest extends LycheeGameplayRuleTestSupport {
         assertThat(blue.getCurrentProcessType()).isEqualTo("FORCED_PASS");
         int submittedTotalRound = blue.getProcessTotalRound();
         int submittedTimeTaxRound = blue.getForcedPassTimeTaxRound();
-        target.getGuard().setDefense(0);
+        target.getGuard().setDefense(1);
 
         appendWait(context, 5, 1001);
         appendWait(context, 5, 2002);
@@ -333,6 +333,104 @@ class LycheeForcedPassRuleTest extends LycheeGameplayRuleTestSupport {
         assertThat(blue.getForcedPassTimeTaxRound()).isEqualTo(submittedTimeTaxRound);
         assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
                 .noneSatisfy(event -> assertThat(event.getType()).isEqualTo("FORCED_PASS_RECALCULATE"));
+    }
+
+    @Test
+    void forcedPassRecalculatesRemainingTaxWhenLockedGuardExpiresButObstacleRemains() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getForcedPass().getTaxByNodeType().put("OBSTACLE", tax(8, 28));
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        blue.setCurrentNodeId("S09");
+        blue.getResources().put("FAST_HORSE", 3);
+        LycheeNodeState target = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S10");
+        target.setGuard(LycheeGuardState.of("RED", 4, 7, 1));
+        target.setHasObstacle(true);
+        target.setObstacleType("PASS_CROWD");
+
+        appendWait(context, 1, 1001);
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.FORCED_PASS)
+                .targetNodeId("S10")
+                .build());
+        playRound(context);
+        LycheeContestState contest = context.getRequiredBean(LycheeMatchState.class).getActiveContests().get(0);
+        nextRound(context);
+
+        for (int round = 2; round <= 4; round++) {
+            appendWindow(context, round, 1001, contest.getContestId(), "XIAN_GONG");
+            appendWindow(context, round, 2002, contest.getContestId(), "QIANG_XING");
+            playRound(context);
+            nextRound(context);
+        }
+
+        assertThat(contest.getWinnerTeamId()).isEqualTo("BLUE");
+        assertThat(blue.getCurrentProcessType()).isEqualTo("FORCED_PASS");
+        target.getGuard().setDefense(0);
+
+        appendWait(context, 5, 1001);
+        appendWait(context, 5, 2002);
+        playRound(context);
+
+        assertThat(blue.getCurrentProcessType()).isEqualTo("FORCED_PASS");
+        assertThat(blue.getForcedPassTimeTaxRound()).isEqualTo(8);
+        assertThat(blue.getProcessTotalRound()).isEqualTo(9);
+        assertThat(blue.getProcessRemainingRound()).isEqualTo(8);
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("FORCED_PASS_RECALCULATE");
+                    assertThat(event.getPayload())
+                            .containsEntry("playerId", 2002)
+                            .containsEntry("targetNodeId", "S10")
+                            .containsEntry("timeTax", 8)
+                            .containsEntry("blockType", "OBSTACLE");
+                });
+    }
+
+    @Test
+    void forcedPassCancelsUnpaidTaxWhenLockedObstacleIsCleared() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getForcedPass().getTaxByNodeType().put("OBSTACLE", tax(8, 28));
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.setCurrentNodeId("S09");
+        LycheeNodeState target = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S10");
+        target.setCanWindow(false);
+        target.setHasObstacle(true);
+        target.setObstacleType("PASS_CROWD");
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.FORCED_PASS)
+                .targetNodeId("S10")
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+        assertThat(red.getCurrentProcessType()).isEqualTo("FORCED_PASS");
+        assertThat(red.getForcedPassTimeTaxRound()).isEqualTo(8);
+        target.setHasObstacle(false);
+        target.setObstacleType(null);
+        nextRound(context);
+
+        appendWait(context, 2, 1001);
+        appendWait(context, 2, 2002);
+        playRound(context);
+
+        assertThat(red.getCurrentNodeId()).isEqualTo("S10");
+        assertThat(red.getCurrentProcessType()).isNull();
+        assertThat(red.getForcedPassTimeTaxRound()).isZero();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("FORCED_PASS_RECALCULATE");
+                    assertThat(event.getPayload())
+                            .containsEntry("playerId", 1001)
+                            .containsEntry("targetNodeId", "S10")
+                            .containsEntry("timeTax", 0)
+                            .containsEntry("blockType", "NONE");
+                });
     }
     @Test
     void forcedPassRejectsAnySecondForcedPassBeforeLeavingNode() {

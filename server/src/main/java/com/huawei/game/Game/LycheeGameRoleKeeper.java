@@ -59,7 +59,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
 
     /** 公共对象读条锁服务。 */
     private final LycheeObjectProcessLockService objectProcessLockService =
-            new LycheeObjectProcessLockService(taskService);
+            new LycheeObjectProcessLockService(taskService, guardService);
 
     static {
         Collections.addAll(MAIN_ACTIONS, ActionType.WAIT, ActionType.MOVE, ActionType.DELIVER,
@@ -724,12 +724,20 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
     void startForcedPassProcess(GameContext gameContext, LycheeTeamState state, String targetNodeId,
                                 int timeTaxRound, int totalRound, int round, LycheeRoundEvents roundEvents) {
         configureForcedPassSegments(state, timeTaxRound, totalRound);
+        lockForcedPassBlockers(gameContext, state, targetNodeId);
         startProcess(gameContext, state, "FORCED_PASS", targetNodeId, totalRound, round, roundEvents);
     }
 
     void queueForcedPassProcess(LycheeTeamState state, String targetNodeId, int timeTaxRound,
                                 int totalRound, int round) {
         configureForcedPassSegments(state, timeTaxRound, totalRound);
+        queueProcess(state, "FORCED_PASS", targetNodeId, totalRound, round);
+    }
+
+    void queueForcedPassProcess(LycheeTeamState state, String targetNodeId, int timeTaxRound,
+                                int totalRound, int round, LycheeContestState contest) {
+        configureForcedPassSegments(state, timeTaxRound, totalRound);
+        lockForcedPassBlockers(state, contest);
         queueProcess(state, "FORCED_PASS", targetNodeId, totalRound, round);
     }
 
@@ -749,6 +757,55 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         }
         state.setForcedPassTimeTaxRound(0);
         state.setForcedPassRouteRound(0);
+        clearForcedPassBlockers(state);
+    }
+
+    private void lockForcedPassBlockers(GameContext gameContext, LycheeTeamState state, String targetNodeId) {
+        if (state == null) {
+            return;
+        }
+        clearForcedPassBlockers(state);
+        LycheeNodeState nodeState = matchState(gameContext).getNodes().get(targetNodeId);
+        if (nodeState == null) {
+            return;
+        }
+        LycheeGuardState guard = nodeState.getGuard();
+        String teamId = state.getCamp() == null ? null : state.getCamp().name();
+        if (guard != null && guard.isActive() && !Objects.equals(guard.getOwnerTeamId(), teamId)) {
+            state.setForcedPassLockedGuardOwnerTeamId(guard.getOwnerTeamId());
+            state.setForcedPassLockedGuardCompleteRound(guard.getCompleteRound());
+            state.setForcedPassLockedGuardTaxRound(guardService.activeForcedPassGuardTax(gameContext, state, nodeState));
+        }
+        if (nodeState.isHasObstacle()) {
+            state.setForcedPassLockedObstacle(true);
+            state.setForcedPassLockedObstacleType(nodeState.getObstacleType());
+            state.setForcedPassLockedObstacleTaxRound(guardService.forcedPassObstacleTax(gameContext, nodeState));
+        }
+    }
+
+    private void lockForcedPassBlockers(LycheeTeamState state, LycheeContestState contest) {
+        if (state == null) {
+            return;
+        }
+        clearForcedPassBlockers(state);
+        if (contest == null) {
+            return;
+        }
+        state.setForcedPassLockedGuardOwnerTeamId(contest.getInitialGuardOwnerTeamId());
+        state.setForcedPassLockedGuardCompleteRound(contest.getInitialGuardCompleteRound());
+        state.setForcedPassLockedGuardTaxRound(contest.getInitialGuardTaxRound());
+        state.setForcedPassLockedObstacle(contest.isInitialObstacle());
+        state.setForcedPassLockedObstacleType(contest.getInitialObstacleType());
+        state.setForcedPassLockedObstacleTaxRound(contest.getInitialObstacleTaxRound());
+    }
+
+    private void clearForcedPassBlockers(LycheeTeamState state) {
+        state.setForcedPassLockedGuardOwnerTeamId(null);
+        state.setForcedPassLockedGuardCompleteRound(0);
+        state.setForcedPassLockedGuardTaxRound(0);
+        state.setForcedPassLockedObstacle(false);
+        state.setForcedPassLockedObstacleType(null);
+        state.setForcedPassLockedObstacleTaxRound(0);
     }
 
     /**
@@ -2205,10 +2262,6 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         if (!"FORCED_PASS".equals(state.getCurrentProcessType()) || state.getProcessRemainingRound() <= 0) {
             return;
         }
-        // 强闯成本在提交动作或 PASS 窗口创建时锁定，后续设卡/障碍变化不追溯重算本次读条。
-        if (state.getForcedPassTimeTaxRound() > 0) {
-            return;
-        }
         String targetNodeId = state.getProcessTargetNodeId();
         LycheeNodeState nodeState = matchState(gameContext).getNodes().get(targetNodeId);
         if (nodeState == null) {
@@ -2217,8 +2270,12 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         int oldTotalRound = Math.max(1, state.getProcessTotalRound());
         int oldRemainingRound = Math.max(1, state.getProcessRemainingRound());
         int elapsedRound = Math.max(0, oldTotalRound - oldRemainingRound);
-        int timeTax = guardService.activeForcedPassTax(gameContext, state, nodeState);
-        int newTotalRound = forcedPassTotalRound(gameContext, state, targetNodeId, timeTax, round);
+        int timeTax = lockedForcedPassTax(state, nodeState);
+        int routeRound = Math.max(0, state.getForcedPassRouteRound());
+        if (routeRound <= 0) {
+            routeRound = Math.max(0, oldTotalRound - Math.max(0, state.getForcedPassTimeTaxRound()));
+        }
+        int newTotalRound = Math.max(1, routeRound + Math.max(0, timeTax));
         int newRemainingRound = Math.max(1, newTotalRound - elapsedRound);
         configureForcedPassSegments(state, timeTax, newTotalRound);
         if (newTotalRound == oldTotalRound && newRemainingRound == oldRemainingRound) {
@@ -2230,11 +2287,45 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 .put("playerId", state.getPlayerId())
                 .put("targetNodeId", targetNodeId)
                 .put("timeTax", timeTax)
-                .put("blockType", guardService.activeForcedPassBlockType(gameContext, state, nodeState))
+                .put("blockType", lockedForcedPassBlockType(state, nodeState))
                 .put("oldTotalRound", oldTotalRound)
                 .put("newTotalRound", newTotalRound)
                 .put("oldRemainingRound", oldRemainingRound)
                 .put("newRemainingRound", newRemainingRound);
+    }
+
+    private int lockedForcedPassTax(LycheeTeamState state, LycheeNodeState nodeState) {
+        int guardTax = lockedGuardStillActive(state, nodeState) ? state.getForcedPassLockedGuardTaxRound() : 0;
+        int obstacleTax = lockedObstacleStillActive(state, nodeState) ? state.getForcedPassLockedObstacleTaxRound() : 0;
+        return Math.max(Math.max(0, guardTax), Math.max(0, obstacleTax));
+    }
+
+    private String lockedForcedPassBlockType(LycheeTeamState state, LycheeNodeState nodeState) {
+        int guardTax = lockedGuardStillActive(state, nodeState) ? state.getForcedPassLockedGuardTaxRound() : 0;
+        int obstacleTax = lockedObstacleStillActive(state, nodeState) ? state.getForcedPassLockedObstacleTaxRound() : 0;
+        if (guardTax <= 0 && obstacleTax <= 0) {
+            return "NONE";
+        }
+        return obstacleTax > 0 && obstacleTax >= guardTax ? "OBSTACLE" : "GUARD";
+    }
+
+    private boolean lockedGuardStillActive(LycheeTeamState state, LycheeNodeState nodeState) {
+        LycheeGuardState guard = nodeState == null ? null : nodeState.getGuard();
+        return state != null
+                && state.getForcedPassLockedGuardTaxRound() > 0
+                && guard != null
+                && guard.isActive()
+                && Objects.equals(guard.getOwnerTeamId(), state.getForcedPassLockedGuardOwnerTeamId())
+                && guard.getCompleteRound() == state.getForcedPassLockedGuardCompleteRound();
+    }
+
+    private boolean lockedObstacleStillActive(LycheeTeamState state, LycheeNodeState nodeState) {
+        return state != null
+                && state.isForcedPassLockedObstacle()
+                && state.getForcedPassLockedObstacleTaxRound() > 0
+                && nodeState != null
+                && nodeState.isHasObstacle()
+                && Objects.equals(nodeState.getObstacleType(), state.getForcedPassLockedObstacleType());
     }
 
     void startProcess(GameContext gameContext, LycheeTeamState state, String processType,

@@ -165,9 +165,29 @@ public class LycheeTeamState {
     /** 上次强闯的站点 ID。 */
     private String lastForcedPassNodeId;
 
+    /** 当前强闯锁定的时间税回合数。 */
     private int forcedPassTimeTaxRound;
 
+    /** 当前强闯锁定的基础路程回合数。 */
     private int forcedPassRouteRound;
+
+    /** 当前强闯锁定的设卡归属队伍。 */
+    private String forcedPassLockedGuardOwnerTeamId;
+
+    /** 当前强闯锁定的设卡完成回合，用于识别是否仍是同一张设卡。 */
+    private int forcedPassLockedGuardCompleteRound;
+
+    /** 当前强闯锁定设卡在提交时对应的时间税。 */
+    private int forcedPassLockedGuardTaxRound;
+
+    /** 当前强闯是否锁定了障碍。 */
+    private boolean forcedPassLockedObstacle;
+
+    /** 当前强闯锁定的障碍类型。 */
+    private String forcedPassLockedObstacleType;
+
+    /** 当前强闯锁定障碍在提交时对应的时间税。 */
+    private int forcedPassLockedObstacleTaxRound;
 
     /** 冰鉴保护的好果数量。 */
     private int frozenGoodFruit;
