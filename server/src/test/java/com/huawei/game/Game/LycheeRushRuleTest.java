@@ -57,6 +57,41 @@ class LycheeRushRuleTest extends LycheeGameplayRuleTestSupport {
                 .anySatisfy(event -> assertThat(event.getPayload())
                         .containsEntry("errorCode", "INVALID_ACTION_TYPE"));
     }
+
+    @Test
+    void rushSpeedUsedWhileMovingAppliesToThisRoundProgress() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getRush().getTrigger().setMinRound(1);
+        ruleSet.getRush().getTrigger().setForceRound(1);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.setCurrentNodeId("S01");
+        red.setNextNodeId("S02");
+        red.setRouteEdgeId("E01");
+        red.setRouteType("ROAD");
+        red.setEdgeTotalMs(2000);
+        red.setState("MOVING");
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.RUSH_SPEED)
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        assertThat(red.getGoodFruit()).isEqualTo(98);
+        assertThat(red.getEdgeProgressMs()).isEqualTo(1300);
+        assertThat(red.getBuffs()).anySatisfy(buff -> assertThat(buff.getType()).isEqualTo("RUSH_SPEED"));
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("MOVE_PROGRESS");
+                    assertThat(event.getPayload()).containsEntry("edgeProgressMs", 1300);
+                })
+                .noneSatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "MOVING_ACTION_FORBIDDEN"));
+    }
+
     @Test
     void rushSpeedPreventsHorseResourceUseWithoutConsumingHorse() {
         GameContext context = createContext(defaultConfig(), phase3Map());

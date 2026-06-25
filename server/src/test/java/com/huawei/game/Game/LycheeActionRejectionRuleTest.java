@@ -128,4 +128,41 @@ class LycheeActionRejectionRuleTest extends LycheeGameplayRuleTestSupport {
                 .anySatisfy(event -> assertThat(event.getPayload())
                         .containsEntry("errorCode", "INVALID_ACTION_CONFLICT"));
     }
+
+    @Test
+    void nodeActionsWhileMovingDoNotStartWindowContest() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        red.setCurrentNodeId("S03");
+        red.setNextNodeId("S07");
+        red.setRouteEdgeId("E04");
+        red.setState("MOVING");
+        blue.setCurrentNodeId("S03");
+        blue.setNextNodeId("S07");
+        blue.setRouteEdgeId("E04");
+        blue.setState("MOVING");
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.CLAIM_RESOURCE)
+                .targetNodeId("S03")
+                .resourceType("ICE_BOX")
+                .build());
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.CLAIM_RESOURCE)
+                .targetNodeId("S03")
+                .resourceType("ICE_BOX")
+                .build());
+        playRound(context);
+
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getActiveContests()).isEmpty();
+        assertThat(red.getCurrentProcessType()).isNull();
+        assertThat(blue.getCurrentProcessType()).isNull();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .filteredOn(event -> "ACTION_REJECTED".equals(event.getType()))
+                .hasSize(2)
+                .allSatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "MOVING_ACTION_FORBIDDEN"));
+    }
 }

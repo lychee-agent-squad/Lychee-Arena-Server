@@ -96,14 +96,16 @@ class LycheeGameRoleKeeperTest {
                         "S07:ICE_BOX:1", "S07:SHORT_HORSE:1", "S11:INTEL:1",
                         "S09:FAST_HORSE:1", "S09:OFFICIAL_PERMIT:1", "S10:INTEL:1",
                         "S13:PASS_TOKEN:1", "S13:OFFICIAL_PERMIT:1", "S13:INTEL:1");
-        assertThat(ruleSet.getRouteCost()).containsEntry("OFFICIAL_ROAD", 1.38D)
+        assertThat(ruleSet.getRouteCost()).containsEntry("ROAD", 1.38D)
                 .containsEntry("WATER", 1.25D)
                 .containsEntry("MOUNTAIN", 1.78D)
-                .containsEntry("BRANCH", 1.55D);
-        assertThat(ruleSet.getRouteFreshnessLoss()).containsEntry("OFFICIAL_ROAD", 0.055D)
+                .containsEntry("BRANCH", 1.55D)
+                .doesNotContainKeys("OFFICIAL_ROAD", "PALACE_ROAD");
+        assertThat(ruleSet.getRouteFreshnessLoss()).containsEntry("ROAD", 0.055D)
                 .containsEntry("WATER", 0.045D)
                 .containsEntry("MOUNTAIN", 0.07D)
-                .containsEntry("COST_BANKRUPT", 0.0D);
+                .containsEntry("COST_BANKRUPT", 0.0D)
+                .doesNotContainKeys("OFFICIAL_ROAD", "PALACE_ROAD");
         assertThat(ruleSet.getSquad().getMaxActionsPerRound()).isEqualTo(1);
         assertThat(ruleSet.getSquad().getScoutMarkerProcessTypes())
                 .contains("TRANSFER", "PASS_TRANSFER", "PALACE_TRANSFER");

@@ -389,6 +389,11 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         if ("COST_BANKRUPT".equals(state.getState())) {
             state.setState("IDLE");
         }
+        if (isMovingOnRouteEdge(state) && !isAllowedWhileMoving(gameContext, actionType, action)) {
+            state.setState("WAITING");
+            addActionRejectedEvent(roundEvents, round, state, "MOVING_ACTION_FORBIDDEN");
+            return false;
+        }
         if (objectProcessLockService.rejectIfActionObjectBusy(gameContext, state, action, round, roundEvents, this)) {
             state.setState("WAITING");
             return false;
@@ -411,7 +416,10 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             return false;
         }
         if (actionType == ActionType.USE_RESOURCE) {
-            useResource(gameContext, state, action, round, roundEvents);
+            boolean moveBuffApplied = useResource(gameContext, state, action, round, roundEvents);
+            if (moveBuffApplied && canSystemWaitGlide(state)) {
+                return move(gameContext, state, state.getNextNodeId(), round, roundEvents);
+            }
             return false;
         }
         if (actionType == ActionType.CLAIM_TASK) {
@@ -439,7 +447,10 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             return false;
         }
         if (actionType == ActionType.RUSH_SPEED || actionType == ActionType.RUSH_PROTECT) {
-            useRushTactic(gameContext, state, actionType, round, roundEvents);
+            boolean tacticUsed = useRushTactic(gameContext, state, actionType, round, roundEvents);
+            if (tacticUsed && actionType == ActionType.RUSH_SPEED && canSystemWaitGlide(state)) {
+                return move(gameContext, state, state.getNextNodeId(), round, roundEvents);
+            }
             return false;
         }
         if (actionType == ActionType.BREAK_ORDER) {
@@ -462,6 +473,23 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
     /**
      * 判断当前是否为服务端补动作场景下的等待请求。
      */
+    private boolean isMovingOnRouteEdge(LycheeTeamState state) {
+        return state != null && state.getRouteEdgeId() != null && !state.getRouteEdgeId().trim().isEmpty();
+    }
+
+    private boolean isAllowedWhileMoving(GameContext gameContext, ActionType actionType, RoleAction action) {
+        if (actionType == null || actionType == ActionType.WAIT || actionType == ActionType.MOVE
+                || actionType == ActionType.RUSH_SPEED) {
+            return true;
+        }
+        if (actionType != ActionType.USE_RESOURCE) {
+            return false;
+        }
+        String resourceType = action == null ? null : action.getResourceType();
+        LycheeRuleSet.ResourceEffect effect = ruleSet(gameContext).getResourceEffects().get(resourceType);
+        return effect != null && "MOVE_BUFF".equals(effect.getEffectType());
+    }
+
     private boolean isSystemWait(GameActions gameActions, RoleAction action) {
         if (gameActions == null) {
             return true;
@@ -847,9 +875,6 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         if (normalized.isEmpty()) {
             return null;
         }
-        if ("OFFICIAL_ROAD".equals(normalized) || "PALACE_ROAD".equals(normalized)) {
-            return "ROAD";
-        }
         if ("ROAD".equals(normalized) || "WATER".equals(normalized)
                 || "MOUNTAIN".equals(normalized) || "BRANCH".equals(normalized)) {
             return normalized;
@@ -1014,18 +1039,18 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
     /**
      * 处理手牌资源使用：扣除库存，触发鲜度、位移、侦察等特效并同步事件。
      */
-    private void useResource(GameContext gameContext, LycheeTeamState state, RoleAction action, int round,
-                             LycheeRoundEvents roundEvents) {
+    private boolean useResource(GameContext gameContext, LycheeTeamState state, RoleAction action, int round,
+                                LycheeRoundEvents roundEvents) {
         String resourceType = action == null ? null : action.getResourceType();
         if (resourceType == null || state.getResources().getOrDefault(resourceType, 0) <= 0) {
             addActionRejectedEvent(roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
-            return;
+            return false;
         }
         LycheeRuleSet.ResourceEffect effect = ruleSet(gameContext).getResourceEffects().get(resourceType);
         if (effect != null && "FRESHNESS_ADD".equals(effect.getEffectType())) {
             if (state.getFreshness() <= 0.0D) {
                 addActionRejectedEvent(roundEvents, round, state, "RESOURCE_NOT_USABLE");
-                return;
+                return false;
             }
             LycheeResourceService.decrementResource(state.getResources(), resourceType, 1);
             double before = state.getFreshness();
@@ -1035,12 +1060,12 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                     .put("resourceType", resourceType)
                     .put("before", before)
                     .put("after", state.getFreshness());
-            return;
+            return false;
         }
         if (effect != null && "MOVE_BUFF".equals(effect.getEffectType())) {
             if (state.getBuffs().stream().anyMatch(buff -> "RUSH_SPEED".equals(buff.getType()))) {
                 addActionRejectedEvent(roundEvents, round, state, "HORSE_BUFF_CONFLICT");
-                return;
+                return false;
             }
             LycheeResourceService.decrementResource(state.getResources(), resourceType, 1);
             LycheeBuffState previous = weatherFreshnessService.currentHorseBuff(state);
@@ -1057,20 +1082,20 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                         .put("newBuff", resourceType)
                         .put("newDurationRound", effect.getDurationRound());
             }
-            return;
+            return true;
         }
         if (effect != null && "REVEAL_NODE".equals(effect.getEffectType())) {
             String targetNodeId = action == null ? null : action.getTargetNodeId();
             if (targetNodeId == null || !matchState(gameContext).getNodes().containsKey(targetNodeId)) {
                 addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_FOUND");
-                return;
+                return false;
             }
             int maxTargetDistance = effect.getMaxTargetDistance();
             if (maxTargetDistance >= 0
                     && shortestRouteDistance(getStartMap(gameContext), state.getCurrentNodeId(), targetNodeId)
                     > maxTargetDistance) {
                 addActionRejectedEvent(roundEvents, round, state, "TARGET_NOT_REACHABLE");
-                return;
+                return false;
             }
             LycheeResourceService.decrementResource(state.getResources(), resourceType, 1);
             addScoutMarker(gameContext, state, targetNodeId, round, roundEvents);
@@ -1079,11 +1104,11 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                     .put("resourceType", resourceType)
                     .put("effect", "REVEAL_NODE")
                     .put("targetNodeId", targetNodeId);
-            return;
+            return false;
         }
         if (effect != null && "DOCK_MARKER".equals(effect.getEffectType())) {
             addActionRejectedEvent(roundEvents, round, state, "RESOURCE_NOT_USABLE");
-            return;
+            return false;
         }
         if (effect != null && "NO_OP".equals(effect.getEffectType())) {
             // 情报等占位资源先保留库存，只把“已接受但无主动效果”暴露给 replay/demo。
@@ -1091,13 +1116,14 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                     .put("playerId", state.getPlayerId())
                     .put("resourceType", resourceType)
                     .put("effect", "NO_OP");
-            return;
+            return false;
         }
         LycheeResourceService.decrementResource(state.getResources(), resourceType, 1);
         addEvent(roundEvents, round, "RESOURCE_USE")
                 .put("playerId", state.getPlayerId())
                 .put("resourceType", resourceType)
                 .put("effect", "NO_OP");
+        return false;
     }
 
     /** 更新宫宴冲刺阶段状态。 */
@@ -1213,25 +1239,25 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
      * 使用急策（冲刺/护路）：
      * 校验触发窗口、次数限制、可兼容冲突和成本后，给玩家增加Buff。
      */
-    private void useRushTactic(GameContext gameContext, LycheeTeamState state, ActionType actionType, int round,
-                               LycheeRoundEvents roundEvents) {
+    private boolean useRushTactic(GameContext gameContext, LycheeTeamState state, ActionType actionType, int round,
+                                  LycheeRoundEvents roundEvents) {
         if (!isRushPhase(gameContext, round)
                 || state.getRushTacticUsedCount() >= maxRushTactics(gameContext)) {
             addInvalidEvent(gameContext, roundEvents, round, state, "INVALID_ACTION_TYPE");
-            return;
+            return false;
         }
         LycheeRuleSet.RushTacticRule tactic = ruleSet(gameContext).getRush().getTactics().get(actionType.name());
         if (tactic == null) {
             addInvalidEvent(gameContext, roundEvents, round, state, "INVALID_ACTION_TYPE");
-            return;
+            return false;
         }
         if (tactic.getMoveMultiplier() < 1.0D && weatherFreshnessService.hasHorseBuff(state)) {
             addActionRejectedEvent(roundEvents, round, state, "HORSE_BUFF_CONFLICT");
-            return;
+            return false;
         }
         if (state.getGoodFruit() < tactic.getGoodFruitCost()) {
             addActionRejectedEvent(roundEvents, round, state, "RESOURCE_NOT_ENOUGH");
-            return;
+            return false;
         }
         state.setGoodFruit(state.getGoodFruit() - tactic.getGoodFruitCost());
         state.setRushTacticUsed(true);
@@ -1247,6 +1273,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
                 .put("playerId", state.getPlayerId())
                 .put("rushTactic", actionType.name())
                 .put("durationRound", tactic.getDurationRound());
+        return true;
     }
 
     /**

@@ -45,15 +45,15 @@ class LycheeRouteBalanceConfigTest {
         GameStartMap map = GameMapLoader.load("classpath:maps/map_config.json");
 
         assertThat(ruleSet.getRouteCost()).containsEntry("ROAD", 1.38D)
-                .containsEntry("OFFICIAL_ROAD", 1.38D)
                 .containsEntry("WATER", 1.25D)
                 .containsEntry("MOUNTAIN", 1.78D)
                 .containsEntry("BRANCH", 1.55D)
-                .containsEntry("PALACE_ROAD", 1.38D);
+                .doesNotContainKeys("OFFICIAL_ROAD", "PALACE_ROAD");
         assertThat(ruleSet.getRouteFreshnessLoss()).containsEntry("ROAD", 0.055D)
                 .containsEntry("WATER", 0.045D)
                 .containsEntry("MOUNTAIN", 0.07D)
-                .containsEntry("BRANCH", 0.065D);
+                .containsEntry("BRANCH", 0.065D)
+                .doesNotContainKeys("OFFICIAL_ROAD", "PALACE_ROAD");
         assertThat(ruleSet.getWeatherEvents())
                 .filteredOn(weather -> "HEAVY_RAIN".equals(weather.getType()))
                 .singleElement()

@@ -1077,6 +1077,7 @@ class LycheeWindowContestService {
         return state != null
                 && !state.isDelivered()
                 && !state.isRetired()
+                && (state.getRouteEdgeId() == null || state.getRouteEdgeId().trim().isEmpty())
                 && state.getProcessRemainingRound() <= 0
                 && state.getCurrentProcessType() == null;
     }
@@ -1310,11 +1311,9 @@ class LycheeWindowContestService {
         if (nodeState == null) {
             return;
         }
-        // 有效窗口定义为双方都非弃权且都实际付出成本；KEY_PASS 要纳入破关悬赏交火计数。
+        // 有效窗口定义为双方都非弃权且都实际付出成本；只有 PASS 窗口计入关隘交火信号。
         if ("PASS".equals(contest.getContestType())) {
             bountyService.recordEffectiveCombat(gameContext, nodeState);
-        } else {
-            bountyService.recordKeyPassCombat(gameContext, nodeState, round, roundEvents);
         }
         addEvent(roundEvents, round, "WINDOW_EFFECTIVE_COMBAT")
                 .put("contestId", contest.getContestId())

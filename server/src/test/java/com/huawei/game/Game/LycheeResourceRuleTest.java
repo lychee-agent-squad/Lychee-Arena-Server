@@ -348,6 +348,41 @@ class LycheeResourceRuleTest extends LycheeGameplayRuleTestSupport {
                 .noneSatisfy(event -> assertThat(event.getPayload())
                         .containsEntry("errorCode", "HORSE_BUFF_CONFLICT"));
     }
+
+    @Test
+    void horseResourceUsedWhileMovingAppliesToThisRoundProgress() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.setCurrentNodeId("S01");
+        red.setNextNodeId("S02");
+        red.setRouteEdgeId("E01");
+        red.setRouteType("ROAD");
+        red.setEdgeTotalMs(2000);
+        red.setState("MOVING");
+        red.getResources().put("FAST_HORSE", 1);
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.USE_RESOURCE)
+                .resourceType("FAST_HORSE")
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        assertThat(red.getResources()).containsEntry("FAST_HORSE", 0);
+        assertThat(red.getEdgeProgressMs()).isEqualTo(1200);
+        assertThat(red.getBuffs()).anySatisfy(buff -> assertThat(buff.getType()).isEqualTo("FAST_HORSE"));
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("MOVE_PROGRESS");
+                    assertThat(event.getPayload()).containsEntry("edgeProgressMs", 1200);
+                })
+                .noneSatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "MOVING_ACTION_FORBIDDEN"));
+    }
+
     @Test
     void publicResourceProbeUsesSpecificNotEnoughError() {
         GameContext context = createContext(defaultConfig(), phase3Map());

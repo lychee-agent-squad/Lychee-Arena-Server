@@ -24,7 +24,7 @@ import java.util.Set;
 public class GenericGameMap implements GameMap {
     /** 服务端对外地图协议允许的路线类型。 */
     private static final Set<String> ROUTE_TYPES = new HashSet<>(Arrays.asList(
-            "ROAD", "OFFICIAL_ROAD", "WATER", "MOUNTAIN", "BRANCH", "PALACE_ROAD"));
+            "ROAD", "WATER", "MOUNTAIN", "BRANCH"));
 
     /** 游戏开局地图。 */
     @Getter

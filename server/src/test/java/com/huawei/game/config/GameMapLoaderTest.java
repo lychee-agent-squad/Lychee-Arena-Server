@@ -234,12 +234,38 @@ class GameMapLoaderTest {
             assertThat(node.getNodeId()).isEqualTo("S15");
             assertThat(node.isTerminal()).isTrue();
         });
-        assertThat(map.getEdges())
-                .filteredOn(edge -> "ROAD".equals(edge.getRouteType()) || "OFFICIAL_ROAD".equals(edge.getRouteType()))
-                .hasSize(11);
+        assertThat(map.getEdges()).filteredOn(edge -> "ROAD".equals(edge.getRouteType())).hasSize(11);
         assertThat(map.getEdges()).filteredOn(edge -> "WATER".equals(edge.getRouteType())).hasSize(2);
         assertThat(map.getEdges()).filteredOn(edge -> "MOUNTAIN".equals(edge.getRouteType())).hasSize(3);
         new GenericGameMap().loadMap(map);
+    }
+
+    @Test
+    void genericMapRejectsLegacyRouteTypeAliases() {
+        for (String routeType : java.util.Arrays.asList("OFFICIAL_ROAD", "PALACE_ROAD")) {
+            GameStartMap map = new GameStartMap();
+            map.setMaxX(2);
+            map.setMaxY(1);
+            map.setData("101,115");
+            GameMapNode start = new GameMapNode();
+            start.setNodeId("S01");
+            start.setStart(true);
+            GameMapNode terminal = new GameMapNode();
+            terminal.setNodeId("S02");
+            terminal.setTerminal(true);
+            GameMapEdge edge = new GameMapEdge();
+            edge.setEdgeId("E01");
+            edge.setFromNode("S01");
+            edge.setToNode("S02");
+            edge.setDistance(1);
+            edge.setRouteType(routeType);
+            map.setNodes(java.util.Arrays.asList(start, terminal));
+            map.setEdges(java.util.Collections.singletonList(edge));
+
+            assertThatThrownBy(() -> new GenericGameMap().loadMap(map))
+                    .isInstanceOf(GameException.class)
+                    .hasMessageContaining("routeType unsupported");
+        }
     }
 
 }

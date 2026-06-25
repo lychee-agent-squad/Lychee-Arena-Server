@@ -376,6 +376,34 @@ class LycheeGuardBountyRuleTest extends LycheeGameplayRuleTestSupport {
         assertThat(context.getRequiredBean(LycheeMatchState.class).getBounties())
                 .anySatisfy(bounty -> assertThat(bounty.getTriggerReason()).isEqualTo("KEY_PASS_COMBAT"));
     }
+
+    @Test
+    void nonPassWindowOnKeyPassDoesNotCountKeyPassCombat() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getBounty().setKeyPassCombatTriggerCount(1);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeNodeState node = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S10");
+        node.setGuard(LycheeGuardState.of("RED", 4, 7, 1));
+        LycheeContestState contest = activeContest("C_RESOURCE_KEY_PASS", "RESOURCE", "S10");
+        contest.setResourceType("ICE_BOX");
+        contest.setTotalRounds(1);
+        contest.setDeadlineRound(1);
+        context.getRequiredBean(LycheeMatchState.class).getActiveContests().add(contest);
+
+        appendWindow(context, 1, 1001, contest.getContestId(), "XIAN_GONG");
+        appendWindow(context, 1, 2002, contest.getContestId(), "XIAN_GONG");
+        playRound(context);
+
+        assertThat(contest.isResolved()).isTrue();
+        assertThat(contest.getRedCostCount()).isEqualTo(1);
+        assertThat(contest.getBlueCostCount()).isEqualTo(1);
+        assertThat(node.getKeyPassCombatCount()).isZero();
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getBounties())
+                .noneSatisfy(bounty -> assertThat(bounty.getTriggerReason()).isEqualTo("KEY_PASS_COMBAT"));
+    }
+
     @Test
     void bountyExpiresWhenGuardDefenseDropsToZeroAndStartsCooldown() {
         GameContext context = createContext(defaultConfig(), phase3Map());

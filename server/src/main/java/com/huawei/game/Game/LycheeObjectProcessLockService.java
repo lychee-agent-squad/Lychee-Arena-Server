@@ -129,6 +129,7 @@ class LycheeObjectProcessLockService {
         return state != null
                 && !state.isDelivered()
                 && !state.isRetired()
+                && (state.getRouteEdgeId() == null || state.getRouteEdgeId().trim().isEmpty())
                 && state.getProcessRemainingRound() <= 0
                 && state.getCurrentProcessType() == null;
     }
@@ -167,7 +168,7 @@ class LycheeObjectProcessLockService {
             return obstacleClaimLock(gameContext, state, action);
         }
         if (action.getAction() == ActionType.FORCED_PASS) {
-            return nodeClaimLock(state, "PASS", action.getTargetNodeId(), "FORCED_PASS");
+            return forcedPassClaimLock(gameContext, state, action.getTargetNodeId());
         }
         if (action.getAction() == ActionType.SET_GUARD || action.getAction() == ActionType.BREAK_GUARD) {
             return nodeClaimLock(state, "GUARD", action.getTargetNodeId(), action.getAction().name());
@@ -284,6 +285,20 @@ class LycheeObjectProcessLockService {
     }
 
     /** 构造按节点独占的公共对象锁候选。 */
+    private Optional<LycheeObjectProcessLock> forcedPassClaimLock(GameContext gameContext, LycheeTeamState state,
+                                                                  String targetNodeId) {
+        String objectKey = forcedPassObjectKey(gameContext, state, targetNodeId);
+        if (objectKey == null) {
+            return Optional.empty();
+        }
+        LycheeObjectProcessLock lock = new LycheeObjectProcessLock();
+        lock.setObjectKey(objectKey);
+        lock.setOwnerPlayerId(state.getPlayerId());
+        lock.setOwnerProcessType("FORCED_PASS");
+        lock.setTargetNodeId(targetNodeId);
+        return Optional.of(lock);
+    }
+
     private Optional<LycheeObjectProcessLock> nodeClaimLock(LycheeTeamState state, String objectType,
                                                             String targetNodeId, String processType) {
         if (state == null || targetNodeId == null || targetNodeId.trim().isEmpty()) {
@@ -353,7 +368,7 @@ class LycheeObjectProcessLockService {
         } else if ("CLEAR_OBSTACLE".equals(state.getCurrentProcessType())) {
             objectKey = nodeObjectKey("OBSTACLE", state.getProcessTargetNodeId());
         } else if ("FORCED_PASS".equals(state.getCurrentProcessType())) {
-            objectKey = nodeObjectKey("PASS", state.getProcessTargetNodeId());
+            objectKey = forcedPassObjectKey(gameContext, state, state.getProcessTargetNodeId());
         } else if ("SET_GUARD".equals(state.getCurrentProcessType())
                 || "BREAK_GUARD".equals(state.getCurrentProcessType())) {
             objectKey = nodeObjectKey("GUARD", state.getProcessTargetNodeId());
@@ -442,6 +457,22 @@ class LycheeObjectProcessLockService {
     }
 
     /** 生成节点型公共对象锁 key。 */
+    private String forcedPassObjectKey(GameContext gameContext, LycheeTeamState state, String targetNodeId) {
+        if (state == null || targetNodeId == null || targetNodeId.trim().isEmpty()) {
+            return null;
+        }
+        LycheeNodeState nodeState = LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(targetNodeId);
+        String teamId = state.getCamp() == null ? null : state.getCamp().name();
+        LycheeGuardState guard = nodeState == null ? null : nodeState.getGuard();
+        if (guard != null && guard.isActive() && !Objects.equals(guard.getOwnerTeamId(), teamId)) {
+            return "PASS:" + targetNodeId + ":" + guard.getOwnerTeamId();
+        }
+        if (nodeState != null && nodeState.isHasObstacle()) {
+            return "PASS:" + targetNodeId + ":OBSTACLE:" + teamId;
+        }
+        return nodeObjectKey("PASS", targetNodeId);
+    }
+
     private String nodeObjectKey(String objectType, String targetNodeId) {
         if (objectType == null || objectType.trim().isEmpty()
                 || targetNodeId == null || targetNodeId.trim().isEmpty()) {

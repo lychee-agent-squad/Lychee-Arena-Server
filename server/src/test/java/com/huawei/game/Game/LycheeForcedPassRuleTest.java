@@ -311,6 +311,35 @@ class LycheeForcedPassRuleTest extends LycheeGameplayRuleTestSupport {
                 .allSatisfy(event -> assertThat(event.getPayload())
                         .containsEntry("errorCode", "FORCED_PASS_REPEAT"));
     }
+
+    @Test
+    void forcedPassRejectsCurrentNodeTarget() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getForcedPass().getTaxByNodeType().put("OBSTACLE", tax(8, 28));
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.setCurrentNodeId("S10");
+        LycheeNodeState current = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S10");
+        current.setHasObstacle(true);
+        current.setObstacleType("PASS_CROWD");
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.FORCED_PASS)
+                .targetNodeId("S10")
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        assertThat(red.getCurrentProcessType()).isNull();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .filteredOn(event -> "ACTION_REJECTED".equals(event.getType()))
+                .hasSize(1)
+                .allSatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "TARGET_NOT_REACHABLE"));
+    }
+
     @Test
     void forcedPassAgainstObstaclePaysTaxWithoutClearingObstacle() {
         GameContext context = createContext(defaultConfig(), phase3Map());
@@ -355,6 +384,40 @@ class LycheeForcedPassRuleTest extends LycheeGameplayRuleTestSupport {
         assertThat(red.getForcedPassReadyNodeId()).isNull();
         assertThat(target.isHasObstacle()).isTrue();
     }
+
+    @Test
+    void obstacleForcedPassLocksAreScopedPerTeam() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getForcedPass().getTaxByNodeType().put("OBSTACLE", tax(8, 28));
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        red.setCurrentNodeId("S09");
+        blue.setCurrentNodeId("S09");
+        LycheeNodeState target = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S10");
+        target.setHasObstacle(true);
+        target.setObstacleType("PASS_CROWD");
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.FORCED_PASS)
+                .targetNodeId("S10")
+                .build());
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.FORCED_PASS)
+                .targetNodeId("S10")
+                .build());
+        playRound(context);
+
+        assertThat(red.getCurrentProcessType()).isEqualTo("FORCED_PASS");
+        assertThat(blue.getCurrentProcessType()).isEqualTo("FORCED_PASS");
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .filteredOn(event -> "ACTION_REJECTED".equals(event.getType()))
+                .noneSatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "OBJECT_BUSY"));
+    }
+
     @Test
     void passWindowDrawGrantsNoPassRightAndRestsBothTeams() {
         GameContext context = createContext(defaultConfig(), phase3Map());

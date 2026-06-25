@@ -150,9 +150,9 @@ abstract class LycheeGameplayRuleTestSupport {
     }
     protected LycheeRuleSet testRuleSet(String weatherType) {
         LycheeRuleSet ruleSet = new LycheeRuleSet();
-        ruleSet.getRouteCost().put("OFFICIAL_ROAD", 1.0D);
+        ruleSet.getRouteCost().put("ROAD", 1.0D);
         ruleSet.getRouteCost().put("WATER", 1.2D);
-        ruleSet.getRouteFreshnessLoss().put("OFFICIAL_ROAD", 0.06D);
+        ruleSet.getRouteFreshnessLoss().put("ROAD", 0.06D);
         ruleSet.getRouteFreshnessLoss().put("WATER", 0.04D);
         ruleSet.getRouteFreshnessLoss().put("WAITING", 0.05D);
         ruleSet.getRouteFreshnessLoss().put("PROCESSING", 0.05D);
@@ -289,12 +289,12 @@ abstract class LycheeGameplayRuleTestSupport {
         map.setNodes(Arrays.asList(s01, s02, s03, s04, s07, s09, s10));
 
         map.setEdges(Arrays.asList(
-                edge("E01", "S01", "S02", 2, "OFFICIAL_ROAD"),
+                edge("E01", "S01", "S02", 2, "ROAD"),
                 edge("E02", "S01", "S04", 10, "WATER"),
-                edge("E03", "S02", "S03", 1, "OFFICIAL_ROAD"),
-                edge("E04", "S03", "S07", 1, "OFFICIAL_ROAD"),
-                edge("E05", "S07", "S09", 1, "OFFICIAL_ROAD"),
-                edge("E06", "S09", "S10", 1, "OFFICIAL_ROAD")
+                edge("E03", "S02", "S03", 1, "ROAD"),
+                edge("E04", "S03", "S07", 1, "ROAD"),
+                edge("E05", "S07", "S09", 1, "ROAD"),
+                edge("E06", "S09", "S10", 1, "ROAD")
         ));
         return map;
     }
@@ -323,15 +323,15 @@ abstract class LycheeGameplayRuleTestSupport {
         GameMapNode s15 = node("S15", "palace", 7, false, true, "PALACE");
         map.setNodes(Arrays.asList(s01, s03, s04, s05, s06, s07, s08, s15));
         map.setEdges(Arrays.asList(
-                edge("ER1", "S01", "S03", 2, "OFFICIAL_ROAD"),
-                edge("ER2", "S03", "S07", 2, "OFFICIAL_ROAD"),
+                edge("ER1", "S01", "S03", 2, "ROAD"),
+                edge("ER2", "S03", "S07", 2, "ROAD"),
                 edge("EW1", "S01", "S04", 2, "WATER"),
                 edge("EW2", "S04", "S05", 2, "WATER"),
                 edge("EM1", "S01", "S06", 2, "MOUNTAIN"),
                 edge("EM2", "S06", "S08", 2, "MOUNTAIN"),
-                edge("EF1", "S07", "S15", 2, "PALACE_ROAD"),
-                edge("EF2", "S05", "S15", 2, "PALACE_ROAD"),
-                edge("EF3", "S08", "S15", 2, "PALACE_ROAD")
+                edge("EF1", "S07", "S15", 2, "ROAD"),
+                edge("EF2", "S05", "S15", 2, "ROAD"),
+                edge("EF3", "S08", "S15", 2, "ROAD")
         ));
         return map;
     }
@@ -348,9 +348,9 @@ abstract class LycheeGameplayRuleTestSupport {
         GameMapNode s07 = node("S07", "middle", 4, false, false, "STATION");
         map.setNodes(Arrays.asList(s01, s14, s10, s15, s03, s07));
         map.setEdges(Arrays.asList(
-                edge("E01", "S01", "S14", 1, "OFFICIAL_ROAD"),
-                edge("E02", "S14", "S10", 1, "OFFICIAL_ROAD"),
-                edge("E03", "S14", "S15", 1, "PALACE_ROAD")
+                edge("E01", "S01", "S14", 1, "ROAD"),
+                edge("E02", "S14", "S10", 1, "ROAD"),
+                edge("E03", "S14", "S15", 1, "ROAD")
         ));
         return map;
     }
@@ -369,13 +369,13 @@ abstract class LycheeGameplayRuleTestSupport {
         GameMapNode s15 = node("S15", "palace", 7, false, true, "PALACE");
         map.setNodes(Arrays.asList(s01, s02, s03, s04, s07, s09, s14, s15));
         map.setEdges(Arrays.asList(
-                edge("E01", "S01", "S02", 1, "OFFICIAL_ROAD"),
-                edge("E02", "S02", "S03", 1, "OFFICIAL_ROAD"),
-                edge("E03", "S03", "S04", 1, "OFFICIAL_ROAD"),
-                edge("E04", "S04", "S07", 1, "OFFICIAL_ROAD"),
-                edge("E05", "S07", "S09", 1, "OFFICIAL_ROAD"),
-                edge("E06", "S09", "S14", 1, "OFFICIAL_ROAD"),
-                edge("E07", "S14", "S15", 1, "OFFICIAL_ROAD")
+                edge("E01", "S01", "S02", 1, "ROAD"),
+                edge("E02", "S02", "S03", 1, "ROAD"),
+                edge("E03", "S03", "S04", 1, "ROAD"),
+                edge("E04", "S04", "S07", 1, "ROAD"),
+                edge("E05", "S07", "S09", 1, "ROAD"),
+                edge("E06", "S09", "S14", 1, "ROAD"),
+                edge("E07", "S14", "S15", 1, "ROAD")
         ));
         return map;
     }
@@ -389,8 +389,8 @@ abstract class LycheeGameplayRuleTestSupport {
         GameMapNode s15 = node("S15", "palace", 2, false, true, "PALACE");
         map.setNodes(Arrays.asList(s01, s14, s15));
         map.setEdges(Arrays.asList(
-                edge("E01", "S01", "S14", 100, "OFFICIAL_ROAD"),
-                edge("E02", "S14", "S15", 1, "OFFICIAL_ROAD")
+                edge("E01", "S01", "S14", 100, "ROAD"),
+                edge("E02", "S14", "S15", 1, "ROAD")
         ));
         return map;
     }
@@ -404,8 +404,8 @@ abstract class LycheeGameplayRuleTestSupport {
         GameMapNode s03 = node("S03", "terminal", 2, false, true, "PALACE");
         map.setNodes(Arrays.asList(s01, s02, s03));
         map.setEdges(Arrays.asList(
-                edge("E01", "S01", "S02", 20, "OFFICIAL_ROAD"),
-                edge("E02", "S02", "S03", 1, "OFFICIAL_ROAD")
+                edge("E01", "S01", "S02", 20, "ROAD"),
+                edge("E02", "S02", "S03", 1, "ROAD")
         ));
         return map;
     }

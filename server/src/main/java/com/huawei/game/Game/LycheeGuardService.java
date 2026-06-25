@@ -258,7 +258,7 @@ class LycheeGuardService {
     /** 判断障碍强闯目标是否为当前位置或相邻可达节点，避免远程强闯障碍。 */
     private boolean canReachNodeTarget(GameContext gameContext, LycheeTeamState state, String targetNodeId) {
         if (Objects.equals(state.getCurrentNodeId(), targetNodeId)) {
-            return true;
+            return false;
         }
         return LycheeGameRoleKeeper.findEdge(LycheeGameRoleKeeper.getStartMap(gameContext),
                 state.getCurrentNodeId(), targetNodeId).isPresent();
