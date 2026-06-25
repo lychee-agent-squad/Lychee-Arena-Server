@@ -4,8 +4,16 @@ import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import com.alibaba.fastjson.serializer.SerializerFeature;
+import com.huawei.game.Game.GameOver;
+import com.huawei.game.Game.GameOverPlayer;
+import com.huawei.game.Game.GameStart;
+import com.huawei.game.Game.GameStartMap;
+import com.huawei.game.Game.GameStartPlayer;
 import com.huawei.game.Game.LycheeReplayEvent;
+import com.huawei.game.Game.LycheeTeamState;
 import com.huawei.game.action.RoleAction;
+import com.huawei.game.config.GameConfig;
+import com.huawei.game.config.GameOutput;
 import com.huawei.game.model.GameActions;
 import lombok.extern.slf4j.Slf4j;
 
@@ -42,6 +50,11 @@ final class ServerAuditLogger {
     /** 字段名包含以下片段时，日志中统一脱敏。 */
     private static final List<String> SENSITIVE_KEY_PARTS = Arrays.asList(
             "token", "password", "secret", "credential", "authorization");
+
+    private static final List<String> IMPORTANT_EVENT_KEYWORDS = Arrays.asList(
+            "WEATHER", "TASK", "RESOURCE", "WINDOW", "CONTEST", "DELIVER", "VERIFY", "GATE",
+            "FORCED_PASS", "ACTION_REJECTED", "OBJECT_BUSY", "RETIRE", "GUARD", "BOUNTY",
+            "PROCESS", "DOCK", "SQUAD_CLEAR", "SQUAD_FAILED", "PASS_RIGHT");
 
     private ServerAuditLogger() {
     }
@@ -129,6 +142,70 @@ final class ServerAuditLogger {
     }
 
     /** 把带五位长度头的协议帧还原成 JSON 消息体。 */
+    static void matchStartSummary(GameConfig config, GameStart gameStart) {
+        if (config == null) {
+            return;
+        }
+        Map<String, Object> record = baseRecord("MATCH_START_SUMMARY", "对局启动摘要",
+                config.getMatchId(), 0, null);
+        record.put("startupMode", config.getStartupMode());
+        record.put("debugVisibility", config.getDebugVisibility());
+        record.put("localOpponent", config.getLocalOpponent());
+        record.put("campPolicy", config.getCampPolicy());
+        record.put("rulesVersion", config.getRulesVersion());
+        record.put("seed", config.getSeed());
+        record.put("seedHash", config.getSeedHash());
+        GameStartMap map = gameStart == null ? null : gameStart.getMap();
+        if (map != null) {
+            record.put("mapId", map.getMapId());
+            record.put("mapConfigFile", map.getMapConfigFile());
+        }
+        record.put("players", gameStart == null ? Collections.emptyList() : startPlayers(gameStart.getPlayers()));
+        record.put("outputs", outputPaths(config.getOutput()));
+        write(record);
+    }
+
+    static void importantEventSummary(String matchId, int round, List<LycheeReplayEvent> events,
+                                      List<LycheeTeamState> teamStates) {
+        List<LycheeReplayEvent> importantEvents = events == null ? Collections.emptyList() : events.stream()
+                .filter(ServerAuditLogger::isImportantEvent)
+                .collect(Collectors.toList());
+        if (importantEvents.isEmpty()) {
+            return;
+        }
+        Map<String, Object> record = baseRecord("IMPORTANT_EVENT_SUMMARY", "关键事件摘要", matchId, round, null);
+        record.put("importantTypes", importantEvents.stream()
+                .map(LycheeReplayEvent::getType)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toList()));
+        record.put("importantEvents", importantEvents.stream()
+                .map(ServerAuditLogger::eventSummary)
+                .collect(Collectors.toList()));
+        record.put("players", teamStates == null ? Collections.emptyList() : teamStates.stream()
+                .filter(Objects::nonNull)
+                .map(ServerAuditLogger::teamSummary)
+                .collect(Collectors.toList()));
+        write(record);
+    }
+
+    static void matchResultSummary(GameOver gameOver) {
+        if (gameOver == null) {
+            return;
+        }
+        Map<String, Object> record = baseRecord("MATCH_RESULT_SUMMARY", "对局结算摘要",
+                gameOver.getMatchId(), gameOver.getOverRound(), null);
+        record.put("overRound", gameOver.getOverRound());
+        record.put("resultType", gameOver.getResultType());
+        record.put("overReason", gameOver.getOverReason());
+        record.put("winnerPlayerId", gameOver.getWinnerPlayerId());
+        record.put("players", gameOver.getPlayers() == null ? Collections.emptyList() : gameOver.getPlayers()
+                .stream()
+                .filter(Objects::nonNull)
+                .map(ServerAuditLogger::gameOverPlayerSummary)
+                .collect(Collectors.toList()));
+        write(record);
+    }
+
     static String framePayload(String framedMessage) {
         if (framedMessage == null || framedMessage.length() < 5) {
             return framedMessage;
@@ -208,6 +285,85 @@ final class ServerAuditLogger {
                 .map(LycheeReplayEvent::getType)
                 .filter(Objects::nonNull)
                 .collect(Collectors.groupingBy(type -> type, LinkedHashMap::new, Collectors.counting()));
+    }
+
+    private static List<Map<String, Object>> startPlayers(List<GameStartPlayer> players) {
+        if (players == null || players.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return players.stream()
+                .filter(Objects::nonNull)
+                .map(player -> {
+                    Map<String, Object> summary = new LinkedHashMap<>();
+                    summary.put("playerId", player.getPlayerId());
+                    summary.put("teamId", player.getTeamId());
+                    summary.put("camp", player.getCamp());
+                    summary.put("name", player.getName());
+                    return summary;
+                })
+                .collect(Collectors.toList());
+    }
+
+    private static Map<String, Object> outputPaths(GameOutput output) {
+        Map<String, Object> paths = new LinkedHashMap<>();
+        if (output == null) {
+            return paths;
+        }
+        paths.put("replay", output.getReplayFilePath());
+        paths.put("debugReplay", output.getDebugReplayFilePath());
+        paths.put("clientDebugSummary", output.getClientDebugSummaryFilePath());
+        paths.put("data", output.getDataFilePath());
+        return paths;
+    }
+
+    private static boolean isImportantEvent(LycheeReplayEvent event) {
+        if (event == null || event.getType() == null) {
+            return false;
+        }
+        String type = event.getType().toUpperCase(Locale.ROOT);
+        return IMPORTANT_EVENT_KEYWORDS.stream().anyMatch(type::contains);
+    }
+
+    private static Map<String, Object> eventSummary(LycheeReplayEvent event) {
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("eventId", event.getEventId());
+        summary.put("type", event.getType());
+        summary.put("round", event.getRound());
+        summary.put("payload", event.getPayload());
+        return summary;
+    }
+
+    private static Map<String, Object> teamSummary(LycheeTeamState state) {
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("playerId", state.getPlayerId());
+        summary.put("teamId", state.getCamp() == null ? "" : state.getCamp().name());
+        summary.put("state", state.getState());
+        summary.put("node", state.getCurrentNodeId());
+        summary.put("nextNode", state.getNextNodeId());
+        summary.put("totalScore", state.getTotalScore());
+        summary.put("freshness", state.getFreshness());
+        summary.put("goodFruit", state.getGoodFruit());
+        summary.put("badFruit", state.getBadFruit());
+        summary.put("delivered", state.isDelivered());
+        summary.put("retired", state.isRetired());
+        return summary;
+    }
+
+    private static Map<String, Object> gameOverPlayerSummary(GameOverPlayer player) {
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("playerId", player.getPlayerId());
+        summary.put("playerName", player.getPlayerName());
+        summary.put("camp", player.getCamp());
+        summary.put("delivered", player.isDelivered());
+        summary.put("retired", player.isRetired());
+        summary.put("deliverRound", player.getDeliverRound());
+        summary.put("totalScore", player.getTotalScore());
+        summary.put("taskScore", player.getTaskScore());
+        summary.put("bountyScore", player.getBountyScore());
+        summary.put("penaltyScore", player.getPenaltyScore());
+        summary.put("goodFruit", player.getGoodFruit());
+        summary.put("freshness", player.getFreshness());
+        return summary;
     }
 
     private static void write(Map<String, Object> record) {

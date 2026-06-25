@@ -288,6 +288,7 @@ public class Director {
                 gameConfig.getMatchId(), gameStart.getPlayers().get(0).getPlayerId(),
                 gameStart.getPlayers().get(1).getPlayerId(), gameConfig.getOutput().getReplayFilePath(),
                 gameConfig.getOutput().getDebugReplayFilePath(), gameConfig.getOutput().getDataFilePath());
+        ServerAuditLogger.matchStartSummary(gameConfig, gameStart);
 
         GameStartMessage startMessage = new GameStartMessage(gameStart);
         sendToPlayersInResolveOrder(startMessage, 0);
@@ -627,10 +628,12 @@ public class Director {
         replayRound();
         log.debug("round resolve finished, matchId={}, round={}",
                 gameContext.getRequiredBean(GameConfig.class).getMatchId(), round);
-        ServerAuditLogger.roundResolveEnd(gameContext.getRequiredBean(GameConfig.class).getMatchId(), round,
-                gameContext.getBean(LycheeRoundEvents.class)
-                        .map(LycheeRoundEvents::getEvents)
-                        .orElse(Collections.emptyList()));
+        String matchId = gameContext.getRequiredBean(GameConfig.class).getMatchId();
+        List<LycheeReplayEvent> roundEvents = gameContext.getBean(LycheeRoundEvents.class)
+                .map(LycheeRoundEvents::getEvents)
+                .orElse(Collections.emptyList());
+        ServerAuditLogger.roundResolveEnd(matchId, round, roundEvents);
+        ServerAuditLogger.importantEventSummary(matchId, round, roundEvents, currentTeamStates());
 
         RuntimeSettings runtimeSettings = gameContext.getRequiredBean(GameConfig.class).getRuntimeSettings();
         GameBattlefield battlefield = gameContext.getRequiredBean(GameBattlefield.class);
@@ -694,6 +697,14 @@ public class Director {
     }
 
     /** 判断双方是否已经全部完成交付。 */
+    private List<LycheeTeamState> currentTeamStates() {
+        return gameContext.getBeansOfType(LycheeTeamState.class)
+                .values()
+                .stream()
+                .sorted(Comparator.comparingInt(LycheeTeamState::getPlayerId))
+                .collect(Collectors.toList());
+    }
+
     private boolean allTeamsDelivered() {
         List<LycheeTeamState> states = new ArrayList<>(gameContext.getBeansOfType(LycheeTeamState.class).values());
         return !states.isEmpty() && states.stream().allMatch(LycheeTeamState::isDelivered);
@@ -810,6 +821,7 @@ public class Director {
                 gameOver.getPlayers().stream()
                         .map(player -> player.getPlayerId() + ":" + player.getTotalScore())
                         .collect(Collectors.toList()));
+        ServerAuditLogger.matchResultSummary(gameOver);
         BattleRecorder.outputResultFile(gameContext, gameOver);
         replayFinish(gameOver);
         return new GameOverMessage(gameOver);
