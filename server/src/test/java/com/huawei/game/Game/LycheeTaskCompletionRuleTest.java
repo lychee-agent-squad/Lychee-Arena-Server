@@ -231,6 +231,8 @@ class LycheeTaskCompletionRuleTest extends LycheeGameplayRuleTestSupport {
         assertThat(task.isCompleted()).isTrue();
         assertThat(target.isHasObstacle()).isFalse();
         assertThat(target.getObstacleType()).isNull();
+        assertThat(target.getResidualPassTaxRound()).isZero();
+        assertThat(target.getObstacleResidue()).isNull();
     }
     @Test
     void clearObstacleTaskFailsWhenObstacleIsClearedOutsideTask() {

@@ -170,8 +170,11 @@ class LycheeObjectProcessLockService {
         if (action.getAction() == ActionType.FORCED_PASS) {
             return forcedPassClaimLock(gameContext, state, action.getTargetNodeId());
         }
-        if (action.getAction() == ActionType.SET_GUARD || action.getAction() == ActionType.BREAK_GUARD) {
-            return nodeClaimLock(state, "GUARD", action.getTargetNodeId(), action.getAction().name());
+        if (action.getAction() == ActionType.SET_GUARD) {
+            return setGuardClaimLock(gameContext, state, action);
+        }
+        if (action.getAction() == ActionType.BREAK_GUARD) {
+            return breakGuardClaimLock(gameContext, state, action);
         }
         return Optional.empty();
     }
@@ -297,6 +300,44 @@ class LycheeObjectProcessLockService {
         lock.setOwnerProcessType("FORCED_PASS");
         lock.setTargetNodeId(targetNodeId);
         return Optional.of(lock);
+    }
+
+    /** 只有当前位置可设卡且节点未被有效设卡占用时，才参与同帧 GUARD 锁裁决。 */
+    private Optional<LycheeObjectProcessLock> setGuardClaimLock(GameContext gameContext, LycheeTeamState state,
+                                                                RoleAction action) {
+        String targetNodeId = action == null ? null : action.getTargetNodeId();
+        if (state == null || !Objects.equals(targetNodeId, state.getCurrentNodeId())) {
+            return Optional.empty();
+        }
+        LycheeNodeState nodeState = LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(targetNodeId);
+        if (nodeState == null || nodeState.getGuard() != null && nodeState.getGuard().isActive()) {
+            return Optional.empty();
+        }
+        return nodeClaimLock(state, "GUARD", targetNodeId, ActionType.SET_GUARD.name());
+    }
+
+    /** 只有相邻敌方有效设卡才参与同帧 GUARD 锁裁决，避免非法远程攻坚先占锁。 */
+    private Optional<LycheeObjectProcessLock> breakGuardClaimLock(GameContext gameContext, LycheeTeamState state,
+                                                                  RoleAction action) {
+        String targetNodeId = action == null ? null : action.getTargetNodeId();
+        LycheeNodeState nodeState = LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(targetNodeId);
+        if (state == null || nodeState == null || !canReachNodeTarget(gameContext, state, targetNodeId)) {
+            return Optional.empty();
+        }
+        LycheeGuardState guard = nodeState.getGuard();
+        String teamId = state.getCamp() == null ? null : state.getCamp().name();
+        if (guard == null || !guard.isActive() || Objects.equals(guard.getOwnerTeamId(), teamId)) {
+            return Optional.empty();
+        }
+        return nodeClaimLock(state, "GUARD", targetNodeId, ActionType.BREAK_GUARD.name());
+    }
+
+    private boolean canReachNodeTarget(GameContext gameContext, LycheeTeamState state, String targetNodeId) {
+        if (state == null || targetNodeId == null || Objects.equals(state.getCurrentNodeId(), targetNodeId)) {
+            return false;
+        }
+        return LycheeGameRoleKeeper.findEdge(LycheeGameRoleKeeper.getStartMap(gameContext),
+                state.getCurrentNodeId(), targetNodeId).isPresent();
     }
 
     private Optional<LycheeObjectProcessLock> nodeClaimLock(LycheeTeamState state, String objectType,

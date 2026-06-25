@@ -422,6 +422,38 @@ class LycheeResourceWindowContestRuleTest extends LycheeGameplayRuleTestSupport 
     }
 
     @Test
+    void xianGongCannotSpendFrozenGoodFruitReservedByBreakOrder() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        red.getResources().put("PASS_TOKEN", 1);
+        blue.setGoodFruit(1);
+        blue.setFreshness(100.0D);
+        blue.setFrozenGoodFruit(1);
+        LycheeContestState contest = activeContest("C_GATE", "GATE", "S10");
+        context.getRequiredBean(LycheeMatchState.class).getActiveContests().add(contest);
+
+        appendWindow(context, 1, 1001, contest.getContestId(), "YAN_DIE");
+        appendWindow(context, 1, 2002, contest.getContestId(), "XIAN_GONG");
+        playRound(context);
+
+        assertThat(blue.getGoodFruit()).isEqualTo(1);
+        assertThat(blue.getFrozenGoodFruit()).isEqualTo(1);
+        assertThat(contest.getBlueCostCount()).isZero();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("ACTION_REJECTED");
+                    assertThat(event.getPayload()).containsEntry("playerId", 2002)
+                            .containsEntry("errorCode", "RESOURCE_NOT_ENOUGH");
+                })
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("WINDOW_CARD_REVEAL");
+                    assertThat(event.getPayload()).containsEntry("blueCard", "ABSTAIN");
+                });
+    }
+
+    @Test
     void multipleWindowCardsForDifferentContestsConflictAndAbstainAllWindows() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         keeper.init(context);

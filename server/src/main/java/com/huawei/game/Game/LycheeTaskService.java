@@ -278,7 +278,6 @@ class LycheeTaskService {
             if (nodeState != null) {
                 nodeState.setHasObstacle(false);
                 nodeState.setObstacleType(null);
-                keeper.markObstacleResidue(gameContext, nodeState, state, round);
             }
         }
         completeTask(gameContext, state, task, round, roundEvents);

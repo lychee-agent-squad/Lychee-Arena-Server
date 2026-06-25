@@ -388,6 +388,7 @@ class LycheeWindowContestService {
             String targetNodeId = action.getTargetNodeId();
             LycheeNodeState nodeState = LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(targetNodeId);
             if (attacker == null || targetNodeId == null || !guardService.isBlockedByEnemyGuard(attacker, nodeState, roundEvents)
+                    || !canReachNodeTarget(gameContext, attacker, targetNodeId)
                     || guardService.isForcedPassRepeat(attacker, targetNodeId) || !canWindowAt(gameContext, targetNodeId)) {
                 continue;
             }
@@ -409,6 +410,7 @@ class LycheeWindowContestService {
             LycheeContestState contest = createContest(gameContext, round, "PASS", targetNodeId, null);
             contest.setInitiatorPlayerId(attacker.getPlayerId());
             contest.setInitialTimeTaxRound(guardService.activeForcedPassTax(gameContext, attacker, nodeState));
+            contest.setInitialBlockType(guardService.activeForcedPassBlockType(gameContext, attacker, nodeState));
             addContestPlayer(gameContext, contest, attacker.getPlayerId());
             addContestPlayer(gameContext, contest, defender.getPlayerId());
             LycheeGameRoleKeeper.matchState(gameContext).getActiveContests().add(contest);
@@ -601,13 +603,18 @@ class LycheeWindowContestService {
                         .put("targetNodeId", contest.getTargetNodeId())
                         .put("processType", processType);
             }
-        } else if ("PASS".equals(contest.getContestType())) {
+        } else if (!"DRAW".equals(contest.getWinnerTeamId()) && "PASS".equals(contest.getContestType())) {
             releaseBreakOrderReservations(gameContext, contest, null);
             LycheeTeamState attacker = gameContext.getBean(LycheeTeamState.class, contest.getInitiatorPlayerId()).orElse(null);
             if (attacker != null && Objects.equals(attacker.getCamp().name(), contest.getWinnerTeamId())) {
                 LycheeNodeState nodeState = LycheeGameRoleKeeper.matchState(gameContext).getNodes().get(contest.getTargetNodeId());
                 if (nodeState != null) {
-                    int tax = guardService.activeForcedPassTax(gameContext, attacker, nodeState);
+                    int tax = contest.getInitialTimeTaxRound() > 0
+                            ? contest.getInitialTimeTaxRound()
+                            : guardService.activeForcedPassTax(gameContext, attacker, nodeState);
+                    String blockType = contest.getInitialBlockType() == null
+                            ? guardService.activeForcedPassBlockType(gameContext, attacker, nodeState)
+                            : contest.getInitialBlockType();
                     int totalRound = keeper.forcedPassTotalRound(gameContext, attacker, contest.getTargetNodeId(), tax, round);
                     keeper.queueForcedPassProcess(attacker, contest.getTargetNodeId(), tax, totalRound, round);
                     addEvent(roundEvents, round, "PASS_CONTEST_WIN")
@@ -615,7 +622,7 @@ class LycheeWindowContestService {
                             .put("playerId", attacker.getPlayerId())
                             .put("targetNodeId", contest.getTargetNodeId())
                             .put("timeTax", tax)
-                            .put("blockType", guardService.activeForcedPassBlockType(gameContext, attacker, nodeState))
+                            .put("blockType", blockType)
                             .put("totalRound", totalRound);
                 }
             } else if (attacker != null) {
@@ -666,6 +673,14 @@ class LycheeWindowContestService {
 
     private int passDefendedRestRound(int timeTaxRound) {
         return Math.min(8, Math.max(3, (int) Math.ceil(Math.max(0, timeTaxRound) * 0.25D)));
+    }
+
+    private boolean canReachNodeTarget(GameContext gameContext, LycheeTeamState state, String targetNodeId) {
+        if (state == null || targetNodeId == null || Objects.equals(state.getCurrentNodeId(), targetNodeId)) {
+            return false;
+        }
+        return LycheeGameRoleKeeper.findEdge(LycheeGameRoleKeeper.getStartMap(gameContext),
+                state.getCurrentNodeId(), targetNodeId).isPresent();
     }
 
     private void applyWindowDrawRest(LycheeContestState contest, LycheeTeamState red, LycheeTeamState blue,
@@ -1253,7 +1268,8 @@ class LycheeWindowContestService {
             return -1;
         }
         if ("XIAN_GONG".equals(card)) {
-            if (state.getFreshness() < 80 || state.getGoodFruit() <= 0) {
+            int availableGoodFruit = Math.max(0, state.getGoodFruit() - state.getFrozenGoodFruit());
+            if (state.getFreshness() < 80 || availableGoodFruit <= 0) {
                 return -1;
             }
             state.setGoodFruit(state.getGoodFruit() - 1);

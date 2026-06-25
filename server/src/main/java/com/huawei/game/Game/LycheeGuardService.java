@@ -222,7 +222,7 @@ class LycheeGuardService {
         int guardTax = hasActiveGuard(nodeState) ? forcedPassTaxByNodeType(gameContext,
                 forcedPassGuardNodeType(gameContext, nodeState), nodeState.getGuard().getDefense()) : 0;
         int obstacleTax = nodeState.isHasObstacle() ? forcedPassTaxByNodeType(gameContext, "OBSTACLE", 0) : 0;
-        return obstacleTax > guardTax ? "OBSTACLE" : "GUARD";
+        return obstacleTax > 0 && obstacleTax >= guardTax ? "OBSTACLE" : "GUARD";
     }
 
     String activeForcedPassBlockType(GameContext gameContext, LycheeTeamState state, LycheeNodeState nodeState) {
@@ -235,7 +235,7 @@ class LycheeGuardService {
         if (guardTax <= 0 && obstacleTax <= 0) {
             return "NONE";
         }
-        return obstacleTax > guardTax ? "OBSTACLE" : "GUARD";
+        return obstacleTax > 0 && obstacleTax >= guardTax ? "OBSTACLE" : "GUARD";
     }
 
     private boolean isActiveEnemyGuard(LycheeTeamState state, LycheeNodeState nodeState) {
@@ -379,9 +379,12 @@ class LycheeGuardService {
         if (nodeState == null) {
             return "NORMAL";
         }
-        String nodeType = Objects.toString(nodeState.getNodeType(), "");
         Map<String, LycheeRuleSet.TaxRule> taxByNodeType =
                 LycheeGameRoleKeeper.ruleSet(gameContext).getForcedPass().getTaxByNodeType();
+        if (nodeState.isHasObstacle() && taxByNodeType != null && taxByNodeType.containsKey("OBSTACLE")) {
+            return "OBSTACLE";
+        }
+        String nodeType = Objects.toString(nodeState.getNodeType(), "");
         return taxByNodeType != null && taxByNodeType.containsKey(nodeType) ? nodeType : "NORMAL";
     }
 

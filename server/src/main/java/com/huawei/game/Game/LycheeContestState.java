@@ -33,7 +33,11 @@ public class LycheeContestState {
     /** 发起玩家 ID。 */
     private int initiatorPlayerId;
 
+    /** PASS 窗口创建时锁定的强闯时间税。 */
     private int initialTimeTaxRound;
+
+    /** PASS 窗口创建时锁定的阻挡类型。 */
+    private String initialBlockType;
 
     private Map<Integer, String> breakOrderCostTypes = new LinkedHashMap<>();
 

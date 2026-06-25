@@ -209,6 +209,13 @@ public class LycheeTeamState {
     /** 已完成本次停留所需处理的站点集合，离开后重新进入会清除。 */
     private Set<String> processedNodeIds = new HashSet<>();
 
+    public void setGoodFruit(int goodFruit) {
+        this.goodFruit = Math.max(0, goodFruit);
+        if (this.goodFruit == 0) {
+            setFreshness(0.0D);
+        }
+    }
+
     public void setFreshness(double freshness) {
         this.freshness = BigDecimal.valueOf(freshness).setScale(2, RoundingMode.HALF_UP).doubleValue();
     }

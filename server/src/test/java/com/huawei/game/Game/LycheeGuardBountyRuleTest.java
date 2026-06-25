@@ -531,6 +531,75 @@ class LycheeGuardBountyRuleTest extends LycheeGameplayRuleTestSupport {
         assertThat(red.getGoodFruit()).isEqualTo(99);
         assertThat(red.getFrozenGoodFruit()).isZero();
     }
+
+    @Test
+    void invalidRemoteSetGuardDoesNotOccupyGuardObjectLock() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getProcess().setSetGuardRound(1);
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        red.setCurrentNodeId("S02");
+        blue.setCurrentNodeId("S09");
+        LycheeNodeState node = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S02");
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.SET_GUARD)
+                .targetNodeId("S02")
+                .extraGoodFruit(1)
+                .build());
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.SET_GUARD)
+                .targetNodeId("S02")
+                .extraGoodFruit(1)
+                .build());
+        playRound(context);
+
+        assertThat(node.getGuard()).isNotNull();
+        assertThat(node.getGuard().getOwnerTeamId()).isEqualTo("RED");
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .filteredOn(event -> "ACTION_REJECTED".equals(event.getType()))
+                .singleElement()
+                .satisfies(event -> assertThat(event.getPayload())
+                        .containsEntry("playerId", 2002)
+                        .containsEntry("errorCode", "NOT_AT_TARGET_NODE"));
+    }
+
+    @Test
+    void invalidRemoteBreakGuardDoesNotOccupyGuardObjectLock() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        context.putBean(testRuleSet("CLEAR"));
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        red.setCurrentNodeId("S09");
+        blue.setCurrentNodeId("S01");
+        LycheeNodeState target = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S10");
+        target.setGuard(LycheeGuardState.of("BLUE", 2, 7, 1));
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.BREAK_GUARD)
+                .targetNodeId("S10")
+                .goodFruit(1)
+                .build());
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.BREAK_GUARD)
+                .targetNodeId("S10")
+                .goodFruit(1)
+                .build());
+        playRound(context);
+
+        assertThat(target.getGuard().getDefense()).isZero();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .filteredOn(event -> "ACTION_REJECTED".equals(event.getType()))
+                .singleElement()
+                .satisfies(event -> assertThat(event.getPayload())
+                        .containsEntry("playerId", 2002)
+                        .containsEntry("errorCode", "TARGET_NOT_REACHABLE"));
+    }
+
     @Test
     void setGuardRejectsExistingEffectiveGuardInsteadOfOverwriting() {
         GameContext context = createContext(defaultConfig(), phase3Map());

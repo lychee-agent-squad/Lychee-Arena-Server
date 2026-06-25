@@ -2205,6 +2205,10 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         if (!"FORCED_PASS".equals(state.getCurrentProcessType()) || state.getProcessRemainingRound() <= 0) {
             return;
         }
+        // 强闯成本在提交动作或 PASS 窗口创建时锁定，后续设卡/障碍变化不追溯重算本次读条。
+        if (state.getForcedPassTimeTaxRound() > 0) {
+            return;
+        }
         String targetNodeId = state.getProcessTargetNodeId();
         LycheeNodeState nodeState = matchState(gameContext).getNodes().get(targetNodeId);
         if (nodeState == null) {
