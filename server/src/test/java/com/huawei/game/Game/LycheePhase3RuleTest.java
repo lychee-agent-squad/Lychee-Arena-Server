@@ -1242,6 +1242,20 @@ class LycheePhase3RuleTest {
     }
 
     @Test
+    void roleKeeperDoesNotSetBattlefieldOverWhenBothTeamsDelivered() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        keeper.init(context);
+        GameBattlefield battlefield = context.getRequiredBean(GameBattlefield.class);
+        battlefield.setStatus(GameStatus.RUNNING);
+        context.getRequiredBean(LycheeTeamState.class, 1001).setDelivered(true);
+        context.getRequiredBean(LycheeTeamState.class, 2002).setDelivered(true);
+
+        keeper.afterAction(context);
+
+        assertThat(battlefield.getStatus()).isEqualTo(GameStatus.RUNNING);
+    }
+
+    @Test
     void postDeliverMoveActionAppliesPenaltyAndDoesNotMove() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         LycheeRuleSet ruleSet = testRuleSet("CLEAR");

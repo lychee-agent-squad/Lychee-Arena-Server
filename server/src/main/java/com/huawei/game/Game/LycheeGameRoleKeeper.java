@@ -205,15 +205,13 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
     }
 
     /**
-     * 对局后处理：若双方全部交付，直接判定比赛结束。
+     * 对局后处理钩子。
+     *
+     * <p>比赛结束由 Director 统一编排，确保 over 消息、replay 结束帧和 data.csv
+     * 都完成写出后，才把全局状态切换为 OVER。</p>
      */
     @Override
     public void afterAction(GameContext gameContext) {
-        List<LycheeTeamState> states = getTeamStates(gameContext);
-        if (!states.isEmpty() && states.stream().allMatch(LycheeTeamState::isDelivered)) {
-            log.info("红蓝双方均已交付，比赛结束。");
-            gameContext.getRequiredBean(GameBattlefield.class).setStatus(GameStatus.OVER);
-        }
     }
 
     /** 获取顺序。 */

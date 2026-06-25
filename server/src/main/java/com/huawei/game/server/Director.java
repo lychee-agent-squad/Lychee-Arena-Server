@@ -634,6 +634,13 @@ public class Director {
 
         RuntimeSettings runtimeSettings = gameContext.getRequiredBean(GameConfig.class).getRuntimeSettings();
         GameBattlefield battlefield = gameContext.getRequiredBean(GameBattlefield.class);
+        if (allTeamsDelivered()) {
+            GameOverMessage overMessage = gameOverMessage();
+            broadcastToPlayers(overMessage, round);
+            battlefield.setStatus(GameStatus.OVER);
+            log.info("红蓝双方均已交付，比赛结束。round={}", round);
+            return;
+        }
         if (hasRetiredTeam()) {
             gameOver();
             log.info("存在退赛队伍，比赛结束。round={}", round);
@@ -684,6 +691,12 @@ public class Director {
                 .values()
                 .stream()
                 .anyMatch(LycheeTeamState::isRetired);
+    }
+
+    /** 判断双方是否已经全部完成交付。 */
+    private boolean allTeamsDelivered() {
+        List<LycheeTeamState> states = new ArrayList<>(gameContext.getBeansOfType(LycheeTeamState.class).values());
+        return !states.isEmpty() && states.stream().allMatch(LycheeTeamState::isDelivered);
     }
 
     /** 写入当前回合回放数据。 */
