@@ -1,8 +1,11 @@
 package com.huawei.game.Game;
 
+import com.alibaba.fastjson.JSON;
 import lombok.extern.slf4j.Slf4j;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
 
@@ -168,11 +171,16 @@ class LycheeWeatherFreshnessService {
         String freshnessRouteType = forcedPassRouteType != null ? forcedPassRouteType : state.getFreshnessRouteTypeThisRound() == null
                 ? state.getRouteType() : state.getFreshnessRouteTypeThisRound();
         boolean routeFreshnessThisRound = movingThisRound || forcedPassEdge != null;
-        double loss = routeFreshnessThisRound ? routeFreshnessLoss(gameContext, freshnessRouteType)
+        List<LycheeWeatherEvent> activeWeather = activeWeather(gameContext, round);
+        double baseLoss = routeFreshnessThisRound ? routeFreshnessLoss(gameContext, freshnessRouteType)
                 : stateFreshnessLoss(gameContext, state);
         state.setFreshnessRouteTypeThisRound(null);
-        loss = loss * weatherFreshnessMultiplier(gameContext, state, routeFreshnessThisRound, round, forcedPassEdge)
-                * buffFreshnessMultiplier(state);
+        double weatherMultiplier = weatherFreshnessMultiplier(gameContext, state, routeFreshnessThisRound,
+                forcedPassEdge, activeWeather);
+        double buffMultiplier = buffFreshnessMultiplier(state);
+        double loss = baseLoss * weatherMultiplier * buffMultiplier;
+        recordWeatherEffectLogs(gameContext, state, activeWeather, routeFreshnessThisRound, movingThisRound,
+                round, forcedPassEdge, freshnessRouteType, baseLoss, weatherMultiplier, buffMultiplier, loss);
         state.setFreshness(Math.max(0.0D, before - loss));
         addEvent(roundEvents, round, "FRESHNESS_DROP")
                 .put("playerId", state.getPlayerId())
@@ -295,11 +303,126 @@ class LycheeWeatherFreshnessService {
 
     private double weatherFreshnessMultiplier(GameContext gameContext, LycheeTeamState state,
                                               boolean movingThisRound, int round, GameMapEdge forcedEdge) {
-        return activeWeather(gameContext, round)
-                .stream()
+        return weatherFreshnessMultiplier(gameContext, state, movingThisRound, forcedEdge,
+                activeWeather(gameContext, round));
+    }
+
+    private double weatherFreshnessMultiplier(GameContext gameContext, LycheeTeamState state,
+                                              boolean movingThisRound, GameMapEdge forcedEdge,
+                                              List<LycheeWeatherEvent> activeWeather) {
+        return activeWeather.stream()
                 .filter(weather -> weatherAppliesToState(gameContext, state, movingThisRound, weather, forcedEdge))
                 .mapToDouble(LycheeWeatherEvent::getFreshnessMultiplier)
                 .reduce(1.0D, (left, right) -> left * right);
+    }
+
+    /** 记录当前生效天气是否真正命中队伍；只写入 log.txt，不进入 replay 事件。 */
+    private void recordWeatherEffectLogs(GameContext gameContext, LycheeTeamState state,
+                                         List<LycheeWeatherEvent> activeWeather,
+                                         boolean routeFreshnessThisRound, boolean movingThisRound, int round,
+                                         GameMapEdge forcedEdge, String routeType, double baseFreshnessLoss,
+                                         double weatherMultiplier, double buffMultiplier,
+                                         double finalFreshnessLoss) {
+        if (activeWeather == null || activeWeather.isEmpty()) {
+            return;
+        }
+        for (LycheeWeatherEvent weather : activeWeather) {
+            boolean freshnessHit = weatherAppliesToState(gameContext, state, routeFreshnessThisRound,
+                    weather, forcedEdge);
+            double freshnessMultiplier = freshnessHit ? weather.getFreshnessMultiplier() : 1.0D;
+            double routeCostMultiplier = weatherRouteCostMultiplier(gameContext, state, weather, forcedEdge,
+                    routeFreshnessThisRound, routeType);
+            int processRoundAdd = weatherProcessRoundAdd(gameContext, state, weather);
+            boolean hit = freshnessHit || routeCostMultiplier != 1.0D || processRoundAdd > 0;
+            Map<String, Object> record = new LinkedHashMap<>();
+            record.put("event", "WEATHER_EFFECT_EVAL");
+            record.put("eventName", "天气实际命中评估");
+            record.put("round", round);
+            record.put("playerId", state.getPlayerId());
+            record.put("weatherId", weather.getWeatherId());
+            record.put("weatherType", weather.getType());
+            record.put("weatherRegion", weather.getRegion());
+            record.put("hit", hit);
+            record.put("hitReason", weatherHitReason(freshnessHit, routeCostMultiplier, processRoundAdd,
+                    routeFreshnessThisRound));
+            record.put("currentNodeId", state.getCurrentNodeId());
+            record.put("nextNodeId", state.getNextNodeId());
+            record.put("routeEdgeId", state.getRouteEdgeId());
+            record.put("routeType", Objects.toString(routeType, ""));
+            record.put("movingThisRound", movingThisRound);
+            record.put("currentProcessType", state.getCurrentProcessType());
+            record.put("processTargetNodeId", state.getProcessTargetNodeId());
+            record.put("baseFreshnessLoss", baseFreshnessLoss);
+            record.put("freshnessMultiplier", freshnessMultiplier);
+            record.put("routeCostMultiplier", routeCostMultiplier);
+            record.put("processRoundAdd", processRoundAdd);
+            record.put("weatherFreshnessMultiplier", weatherMultiplier);
+            record.put("buffFreshnessMultiplier", buffMultiplier);
+            record.put("finalFreshnessLoss", finalFreshnessLoss);
+            log.info("天气命中审计 {}", JSON.toJSONString(record));
+        }
+    }
+
+    private double weatherRouteCostMultiplier(GameContext gameContext, LycheeTeamState state,
+                                              LycheeWeatherEvent weather, GameMapEdge forcedEdge,
+                                              boolean routeFreshnessThisRound, String routeType) {
+        if (!routeFreshnessThisRound || weather == null) {
+            return 1.0D;
+        }
+        GameMapEdge edge = movementEdge(gameContext, state, forcedEdge);
+        if (!weatherRegionService.appliesToMovement(gameContext, state, edge, weather)) {
+            return 1.0D;
+        }
+        return weather.getRouteCostMultiplier().getOrDefault(Objects.toString(routeType, ""), 1.0D);
+    }
+
+    private int weatherProcessRoundAdd(GameContext gameContext, LycheeTeamState state, LycheeWeatherEvent weather) {
+        if (state == null || weather == null || state.getCurrentProcessType() == null) {
+            return 0;
+        }
+        String processNodeId = state.getProcessTargetNodeId() == null
+                ? state.getCurrentNodeId() : state.getProcessTargetNodeId();
+        if (!weatherRegionService.appliesToProcess(gameContext, weather, state.getCurrentProcessType(),
+                processNodeId)) {
+            return 0;
+        }
+        return weather.getProcessRoundAdd().getOrDefault(state.getCurrentProcessType(), 0);
+    }
+
+    private GameMapEdge movementEdge(GameContext gameContext, LycheeTeamState state, GameMapEdge forcedEdge) {
+        if (forcedEdge != null || state == null) {
+            return forcedEdge;
+        }
+        GameStartMap map = LycheeGameRoleKeeper.getStartMap(gameContext);
+        if (state.getRouteEdgeId() != null) {
+            for (GameMapEdge edge : map.getEdges()) {
+                if (Objects.equals(edge.getEdgeId(), state.getRouteEdgeId())) {
+                    return edge;
+                }
+            }
+        }
+        if (state.getCurrentNodeId() != null && state.getNextNodeId() != null) {
+            return LycheeGameRoleKeeper.findEdge(map, state.getCurrentNodeId(), state.getNextNodeId())
+                    .orElse(null);
+        }
+        return null;
+    }
+
+    private String weatherHitReason(boolean freshnessHit, double routeCostMultiplier,
+                                    int processRoundAdd, boolean routeFreshnessThisRound) {
+        if (routeCostMultiplier != 1.0D) {
+            return "MOVE_ROUTE_COST";
+        }
+        if (freshnessHit && routeFreshnessThisRound) {
+            return "MOVE_FRESHNESS";
+        }
+        if (freshnessHit) {
+            return "STATE_FRESHNESS";
+        }
+        if (processRoundAdd > 0) {
+            return "PROCESS_TIME";
+        }
+        return "OUT_OF_REGION";
     }
 
     private boolean weatherAppliesToState(GameContext gameContext, LycheeTeamState state,

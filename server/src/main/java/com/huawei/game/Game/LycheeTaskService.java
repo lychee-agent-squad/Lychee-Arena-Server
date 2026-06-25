@@ -32,6 +32,9 @@ class LycheeTaskService {
     /** 理论到达差超过配置阈值后的软惩罚，避免唯一可达任务被硬过滤。 */
     private static final int ARRIVAL_DIFF_SOFT_PENALTY = 10;
 
+    /** 任务候选点正被读条处理时的每回合降权，避免任务反复刷到当前卡住的处理点。 */
+    private static final int PROCESS_TARGET_BUSY_PENALTY_PER_ROUND = 200;
+
     /** 执行器。 */
     private final LycheeGameRoleKeeper keeper;
 
@@ -699,6 +702,8 @@ class LycheeTaskService {
         if (maxDiffRound > 0 && diffRound > maxDiffRound) {
             score -= (diffRound - maxDiffRound) * ARRIVAL_DIFF_SOFT_PENALTY;
         }
+        score -= activeProcessTargetDelayRound(gameContext, nodeId, template)
+                * PROCESS_TARGET_BUSY_PENALTY_PER_ROUND;
         score -= recentTaskCountAtNode(gameContext, nodeId) * 20;
         return score;
     }
@@ -716,13 +721,13 @@ class LycheeTaskService {
                         .anyMatch(resourceType -> state.getResources().getOrDefault(resourceType, 0) > 0));
     }
 
-    /** 计算双方到同一任务启动点的理论到达差，用作软评分，不再作为唯一硬拒绝条件。 */
+    /** 计算双方到同一任务启动点的当前估算到达差，用作软评分，不再作为唯一硬拒绝条件。 */
     private int arrivalDiffRound(GameContext gameContext, String targetNodeId,
                                  LycheeRuleSet.TaskTemplateRule template) {
         Set<String> startNodeIds = taskStartNodeIds(gameContext, targetNodeId, template);
         List<Integer> arrivalRounds = LycheeGameRoleKeeper.getTeamStates(gameContext)
                 .stream()
-                .map(state -> theoreticalArrivalRound(gameContext, state, startNodeIds))
+                .map(state -> estimatedArrivalRound(gameContext, state, startNodeIds))
                 .filter(round -> round != Integer.MAX_VALUE)
                 .collect(Collectors.toList());
         if (arrivalRounds.isEmpty()) {
@@ -731,6 +736,20 @@ class LycheeTaskService {
         int min = arrivalRounds.stream().min(Integer::compareTo).orElse(0);
         int max = arrivalRounds.stream().max(Integer::compareTo).orElse(0);
         return max - min;
+    }
+
+    /** 当前候选启动点若正被任一队伍读条处理，则按剩余读条回合降权。 */
+    private int activeProcessTargetDelayRound(GameContext gameContext, String targetNodeId,
+                                              LycheeRuleSet.TaskTemplateRule template) {
+        Set<String> startNodeIds = taskStartNodeIds(gameContext, targetNodeId, template);
+        return LycheeGameRoleKeeper.getTeamStates(gameContext)
+                .stream()
+                .filter(state -> state.getProcessRemainingRound() > 0)
+                .filter(state -> state.getCurrentProcessType() != null)
+                .filter(state -> state.getProcessTargetNodeId() != null)
+                .filter(state -> startNodeIds.contains(state.getProcessTargetNodeId()))
+                .mapToInt(state -> Math.max(1, state.getProcessRemainingRound()))
+                .sum();
     }
 
     /** 轻微降低近期同节点重复刷新的优先级，让任务供给更分散。 */
@@ -1133,6 +1152,23 @@ class LycheeTaskService {
         int backward = safeAdd(completedEdgeRound(state),
                 theoreticalArrivalRound(gameContext, state.getCurrentNodeId(), targetNodeIds));
         return Math.min(forward, backward);
+    }
+
+    // 当前局面估算会在理论到达时间上叠加读条/休整等剩余等待，供候选排序使用。
+    private int estimatedArrivalRound(GameContext gameContext, LycheeTeamState state, Set<String> targetNodeIds) {
+        int theoreticalRound = theoreticalArrivalRound(gameContext, state, targetNodeIds);
+        if (theoreticalRound == Integer.MAX_VALUE) {
+            return Integer.MAX_VALUE;
+        }
+        return safeAdd(theoreticalRound, dynamicActionDelayRound(state));
+    }
+
+    // 已进入处理、验签、休整或强闯等流程时，任务刷新排序要看到这段不可行动时间。
+    private int dynamicActionDelayRound(LycheeTeamState state) {
+        if (state == null || state.getCurrentProcessType() == null) {
+            return 0;
+        }
+        return Math.max(0, state.getProcessRemainingRound());
     }
 
     private int theoreticalArrivalRound(GameContext gameContext, String fromNodeId, Set<String> targetNodeIds) {

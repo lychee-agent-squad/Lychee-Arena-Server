@@ -689,6 +689,41 @@ class LycheeTaskRefreshRuleTest extends LycheeGameplayRuleTestSupport {
         assertThat(context.getRequiredBean(LycheeMatchState.class).getTasks()).hasSize(1);
         assertThat(context.getRequiredBean(LycheeMatchState.class).getTasks().get(0).getNodeId()).isEqualTo("S07");
     }
+
+    @Test
+    void taskRefreshPrefersCandidateAwayFromCurrentProcessTarget() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getTasks().setMaxActive(1);
+        ruleSet.getTasks().setMaxInstances(1);
+        ruleSet.getTasks().setMinTheoreticalArrivalRound(0);
+        ruleSet.getTasks().setMaxTheoreticalArrivalDiffRound(0);
+        ruleSet.getTasks().getRefreshes().clear();
+        LycheeRuleSet.TaskRefreshRule refresh = new LycheeRuleSet.TaskRefreshRule();
+        refresh.setRound(1);
+        refresh.setCount(1);
+        refresh.setExpireRound(60);
+        ruleSet.getTasks().getRefreshes().add(refresh);
+        ruleSet.getTasks().getTemplates().clear();
+        ruleSet.getTasks().getTemplates().add(taskTemplate("T_DYNAMIC", "STATION_PROCESS",
+                Arrays.asList("S03", "S07"), 2, 15));
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.setCurrentNodeId("S02");
+        red.setState("PROCESSING");
+        red.setCurrentProcessType("CLAIM_TASK");
+        red.setProcessTargetNodeId("S03");
+        red.setProcessRemainingRound(6);
+        context.getRequiredBean(LycheeTeamState.class, 2002).setCurrentNodeId("S01");
+
+        appendWait(context, 1, 1001);
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getTasks()).hasSize(1);
+        assertThat(context.getRequiredBean(LycheeMatchState.class).getTasks().get(0).getNodeId()).isEqualTo("S07");
+    }
     @Test
     void taskRefreshSkipsTargetsWithConfiguredArrivalTimeDiff() {
         GameContext context = createContext(defaultConfig(), phase3Map());

@@ -182,6 +182,30 @@ class LycheeWeatherRuleTest extends LycheeGameplayRuleTestSupport {
         assertThat(rainWaterContext.getRequiredBean(LycheeTeamState.class, 1001).getFreshness())
                 .isEqualTo(99.95D);
     }
+
+    @Test
+    void weatherEffectEvaluationIsLoggedOnlyAndNotWrittenToReplayEvents() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("HEAVY_RAIN");
+        ruleSet.getWeatherEvents().get(0).setRegion("WATER");
+        context.putBean(ruleSet);
+        keeper.init(context);
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.MOVE)
+                .targetNodeId("S02")
+                .build());
+        appendMain(context, 1, 2002, RoleAction.builder()
+                .action(ActionType.MOVE)
+                .targetNodeId("S04")
+                .build());
+        playRound(context);
+
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .extracting(LycheeReplayEvent::getType)
+                .contains("FRESHNESS_DROP")
+                .doesNotContain("WEATHER_EFFECT_EVAL");
+    }
     @Test
     void weatherPolicyGeneratesSeededScheduleFromWindowsAndTemplates() {
         GameConfig config = defaultConfig();
