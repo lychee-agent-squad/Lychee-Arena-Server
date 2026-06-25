@@ -754,6 +754,44 @@ class LycheeGuardBountyRuleTest extends LycheeGameplayRuleTestSupport {
                     assertThat(event.getPayload()).containsEntry("scoreGranted", false);
                 });
     }
+
+    @Test
+    void bountyTrailingCheckUsesRoundStartScorePreviewEvenIfScoreChangesThisRound() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        context.putBean(testRuleSet("CLEAR"));
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        red.setTaskScore(30);
+        red.setTotalScore(30);
+        blue.setTaskScore(20);
+        blue.setTotalScore(20);
+        LycheeNodeState node = context.getRequiredBean(LycheeMatchState.class).getNodes().get("S10");
+        node.setGuard(LycheeGuardState.of("RED", 1, 7, 1));
+        LycheeBountyState bounty = new LycheeBountyState();
+        bounty.setBountyId("B_ROUND_START_SCORE");
+        bounty.setBountyType("KEY_BOUNTY");
+        bounty.setNodeId("S10");
+        bounty.setOwnerTeamId("RED");
+        bounty.setRewardScore(15);
+        context.getRequiredBean(LycheeMatchState.class).getBounties().add(bounty);
+
+        keeper.beforeAction(context);
+        blue.setTaskScore(50);
+        blue.setTotalScore(50);
+        new LycheeBountyService().claimBountyReward(context, blue, node, 1,
+                context.getRequiredBean(LycheeRoundEvents.class));
+
+        assertThat(blue.getBountyScore()).isEqualTo(15);
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("BOUNTY_CLAIM");
+                    assertThat(event.getPayload()).containsEntry("scoreGranted", true);
+                    assertThat(event.getPayload()).containsEntry("attackerStartScore", 20);
+                    assertThat(event.getPayload()).containsEntry("defenderStartScore", 30);
+                });
+    }
+
     @Test
     void bountyTrailingCheckUsesUnfinishedComparableScore() {
         GameContext context = createContext(defaultConfig(), phase3Map());

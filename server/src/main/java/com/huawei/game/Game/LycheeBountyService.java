@@ -145,7 +145,9 @@ class LycheeBountyService {
         bounty.setWinnerPlayerId(state.getPlayerId());
         resetBountyPressure(nodeState);
         LycheeTeamState defender = findTeamByCamp(gameContext, bounty.getOwnerTeamId()).orElse(null);
-        boolean scoreGranted = defender != null && bountyComparableScore(state) < bountyComparableScore(defender);
+        int attackerStartScore = roundStartScore(gameContext, state);
+        int defenderStartScore = roundStartScore(gameContext, defender);
+        boolean scoreGranted = defender != null && attackerStartScore < defenderStartScore;
         if (scoreGranted) {
             int cap = Math.max(0, LycheeGameRoleKeeper.ruleSet(gameContext).getScoring().getBountyScoreCap());
             state.setBountyScore(Math.min(cap, state.getBountyScore() + Math.max(0, bounty.getRewardScore())));
@@ -159,6 +161,8 @@ class LycheeBountyService {
                 .put("nodeId", bounty.getNodeId())
                 .put("rewardScore", bounty.getRewardScore())
                 .put("scoreGranted", scoreGranted)
+                .put("attackerStartScore", attackerStartScore)
+                .put("defenderStartScore", defenderStartScore)
                 .put("bountyScore", state.getBountyScore());
     }
 
@@ -248,19 +252,17 @@ class LycheeBountyService {
         return "KEY_PASS".equals(nodeState.getNodeType()) ? "KEY_BOUNTY" : "NORMAL_BOUNTY";
     }
 
-    /**
-     * 返回一个可用于胜负比较的分数基准。
-     *
-     * 未交付时用任务+悬赏-罚分，交付后直接用总分，避免中间过程波动误判。
-     */
-    private int bountyComparableScore(LycheeTeamState state) {
+    /** 读取本帧开始时的公开分数预览；缺失快照时退回当前状态，兼容直接调用场景。 */
+    private int roundStartScore(GameContext gameContext, LycheeTeamState state) {
         if (state == null) {
             return 0;
         }
-        if (state.isDelivered()) {
-            return Math.max(0, state.getTotalScore());
+        LycheeMatchState matchState = LycheeGameRoleKeeper.matchState(gameContext);
+        if (state.getCamp() != null && matchState.getRoundStartScorePreview() != null
+                && matchState.getRoundStartScorePreview().containsKey(state.getCamp().name())) {
+            return Math.max(0, matchState.getRoundStartScorePreview().get(state.getCamp().name()));
         }
-        return Math.max(0, state.getTaskScore() + state.getBountyScore() - state.getPenaltyScore());
+        return LycheeGameRoleKeeper.scorePreviewScore(state);
     }
 
     /**

@@ -395,6 +395,33 @@ class LycheeResourceWindowContestRuleTest extends LycheeGameplayRuleTestSupport 
     }
 
     @Test
+    void xianGongBeatsYanDieAccordingToDesignTable() {
+        GameContext context = createContext(defaultConfig(), phase3Map());
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        LycheeTeamState blue = context.getRequiredBean(LycheeTeamState.class, 2002);
+        red.getResources().put("PASS_TOKEN", 1);
+        blue.setGoodFruit(1);
+        blue.setFreshness(100.0D);
+        LycheeContestState contest = activeContest("C_RESOURCE", "RESOURCE", "S07");
+        context.getRequiredBean(LycheeMatchState.class).getActiveContests().add(contest);
+
+        appendWindow(context, 1, 1001, contest.getContestId(), "YAN_DIE");
+        appendWindow(context, 1, 2002, contest.getContestId(), "XIAN_GONG");
+        playRound(context);
+
+        assertThat(contest.getRedPoint()).isZero();
+        assertThat(contest.getBluePoint()).isEqualTo(1);
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> {
+                    assertThat(event.getType()).isEqualTo("WINDOW_CARD_REVEAL");
+                    assertThat(event.getPayload()).containsEntry("redCard", "YAN_DIE")
+                            .containsEntry("blueCard", "XIAN_GONG")
+                            .containsEntry("winner", "BLUE");
+                });
+    }
+
+    @Test
     void multipleWindowCardsForDifferentContestsConflictAndAbstainAllWindows() {
         GameContext context = createContext(defaultConfig(), phase3Map());
         keeper.init(context);

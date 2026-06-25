@@ -35,6 +35,9 @@ public class LycheeMatchState {
     /** 独占冲突公平账本，包含全局玩家对、阶段玩家对和对象玩家对三层 key。 */
     private Map<String, LycheeFairResolveRecord> fairResolveRecords = new LinkedHashMap<>();
 
+    /** 本结算帧开始时的公开分数预览，key 为阵营名。 */
+    private Map<String, Integer> roundStartScorePreview = new LinkedHashMap<>();
+
     /** 小分队指令列表。 */
     private List<LycheeSquadOrder> squadOrders = new ArrayList<>();
 

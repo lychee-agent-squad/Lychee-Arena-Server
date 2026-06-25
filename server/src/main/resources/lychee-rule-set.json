@@ -140,10 +140,10 @@
     "gateDrawRepeatSuppressRound": 6,
     "dockProcessTypes": ["TRANSFER", "BOARD", "WATER_TRANSFER", "PASS_TRANSFER", "PALACE_TRANSFER"],
     "beats": {
-      "YAN_DIE": ["QIANG_XING", "XIAN_GONG"],
+      "YAN_DIE": ["QIANG_XING"],
       "QIANG_XING": ["XIAN_GONG"],
       "BING_ZHENG": ["YAN_DIE", "QIANG_XING"],
-      "XIAN_GONG": ["BING_ZHENG"]
+      "XIAN_GONG": ["YAN_DIE", "BING_ZHENG"]
     }
   },
   "resourceEffects": {

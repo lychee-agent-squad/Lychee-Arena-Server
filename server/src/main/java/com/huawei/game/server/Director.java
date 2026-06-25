@@ -1309,7 +1309,7 @@ public class Director {
     private Map<String, Object> generateScorePreview() {
         Map<String, Object> scorePreview = new LinkedHashMap<>();
         for (LycheeTeamState state : LycheeGameRoleKeeper.getTeamStates(gameContext)) {
-            scorePreview.put(state.getCamp().name(), state.getTotalScore());
+            scorePreview.put(state.getCamp().name(), LycheeGameRoleKeeper.scorePreviewScore(state));
         }
         return scorePreview;
     }

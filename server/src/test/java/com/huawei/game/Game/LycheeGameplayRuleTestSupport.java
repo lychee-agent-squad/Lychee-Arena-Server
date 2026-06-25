@@ -181,8 +181,8 @@ abstract class LycheeGameplayRuleTestSupport {
         ruleSet.getForcedPass().getTaxByNodeType().put("NORMAL", tax(10, 40));
         ruleSet.getWindow().getBeats().put("BING_ZHENG", Arrays.asList("YAN_DIE", "QIANG_XING"));
         ruleSet.getWindow().getBeats().put("QIANG_XING", Arrays.asList("XIAN_GONG"));
-        ruleSet.getWindow().getBeats().put("YAN_DIE", Arrays.asList("QIANG_XING", "XIAN_GONG"));
-        ruleSet.getWindow().getBeats().put("XIAN_GONG", Arrays.asList("BING_ZHENG"));
+        ruleSet.getWindow().getBeats().put("YAN_DIE", Arrays.asList("QIANG_XING"));
+        ruleSet.getWindow().getBeats().put("XIAN_GONG", Arrays.asList("YAN_DIE", "BING_ZHENG"));
         LycheeRuleSet.ResourceEffect iceBox = new LycheeRuleSet.ResourceEffect();
         iceBox.setEffectType("FRESHNESS_ADD");
         iceBox.setFreshnessAdd(8);

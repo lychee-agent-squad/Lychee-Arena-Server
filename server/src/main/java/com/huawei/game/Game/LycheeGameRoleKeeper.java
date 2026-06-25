@@ -109,6 +109,33 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
     @Override
     public void beforeAction(GameContext gameContext) {
         gameContext.putBean(new LycheeRoundEvents());
+        captureRoundStartScorePreview(gameContext);
+    }
+
+    /** 记录本帧开始时双方公开分数，供悬赏等同帧敏感规则使用。 */
+    private void captureRoundStartScorePreview(GameContext gameContext) {
+        LycheeMatchState matchState = gameContext.getBean(LycheeMatchState.class).orElse(null);
+        if (matchState == null) {
+            return;
+        }
+        Map<String, Integer> scorePreview = new LinkedHashMap<>();
+        for (LycheeTeamState state : getTeamStates(gameContext)) {
+            if (state.getCamp() != null) {
+                scorePreview.put(state.getCamp().name(), scorePreviewScore(state));
+            }
+        }
+        matchState.setRoundStartScorePreview(scorePreview);
+    }
+
+    /** 计算公开分数预览：已交付取总分，未交付取任务、悬赏和罚分的当前可见合计。 */
+    public static int scorePreviewScore(LycheeTeamState state) {
+        if (state == null) {
+            return 0;
+        }
+        if (state.isDelivered()) {
+            return Math.max(0, state.getTotalScore());
+        }
+        return Math.max(0, state.getTaskScore() + state.getBountyScore() - state.getPenaltyScore());
     }
 
     /**
