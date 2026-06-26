@@ -164,7 +164,7 @@ class LycheeObjectProcessLockService {
             }
             return gateClaimLock(gameContext, state, action);
         }
-        if (action.getAction() == ActionType.PROCESS || action.getAction() == ActionType.dock) {
+        if (action.getAction() != null && action.getAction().isProcessAction()) {
             return processClaimLock(gameContext, state, action);
         }
         if (action.getAction() == ActionType.CLEAR) {
@@ -260,7 +260,8 @@ class LycheeObjectProcessLockService {
         if ("VERIFY".equals(nodeState.getProcessType())) {
             return Optional.empty();
         }
-        if (action.getAction() == ActionType.dock && !"BOARD".equals(nodeState.getProcessType())) {
+        if (action.getAction() != null && action.getAction().isDockAction()
+                && !"BOARD".equals(nodeState.getProcessType())) {
             return Optional.empty();
         }
         LycheeObjectProcessLock lock = new LycheeObjectProcessLock();

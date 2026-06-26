@@ -818,7 +818,7 @@ class LycheeWindowContestService {
     }
 
     private boolean isProcessAction(ActionType actionType) {
-        return actionType == ActionType.PROCESS || actionType == ActionType.dock;
+        return actionType != null && actionType.isProcessAction();
     }
 
     // 处理动作的争夺目标标准化：默认当前点，且不允许偏移。

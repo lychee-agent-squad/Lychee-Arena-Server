@@ -1,6 +1,7 @@
 package com.huawei.game.server;
 
 import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import com.huawei.game.utils.MessageUtils;
 import io.netty.channel.embedded.EmbeddedChannel;
@@ -59,6 +60,42 @@ class GameServerHandlerTest {
         JSONObject error = outboundPayload(channel);
         assertThat(error.getString("msg_name")).isEqualTo("error");
         assertThat(error.getJSONObject("msg_data").getString("errorCode")).isEqualTo("ACTION_REJECTED");
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void unknownActionTypeReturnsActionTypeErrorMessage() {
+        EmbeddedChannel channel = new EmbeddedChannel(new GameServerHandler());
+        JSONObject data = dataWithPlayerId(1001);
+        data.put("round", 1);
+        JSONArray actions = new JSONArray();
+        JSONObject action = new JSONObject(true);
+        action.put("action", "BOGUS_ACTION");
+        actions.add(action);
+        data.put("actions", actions);
+
+        channel.writeInbound(frame("action", data));
+
+        JSONObject error = outboundPayload(channel);
+        assertThat(error.getString("msg_name")).isEqualTo("error");
+        assertThat(error.getJSONObject("msg_data").getString("errorCode")).isEqualTo("INVALID_ACTION_TYPE");
+        assertThat(error.getJSONObject("msg_data").getString("message")).isEqualTo("Unknown action.");
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void stickyInboundFramesAreAllHandledFromSameRead() {
+        EmbeddedChannel channel = new EmbeddedChannel(new GameServerHandler());
+
+        channel.writeInbound(frame("unknown", dataWithPlayerId(1001))
+                + frame("unknown", dataWithPlayerId(2002)));
+
+        JSONObject first = outboundPayload(channel);
+        JSONObject second = outboundPayload(channel);
+        assertThat(first.getJSONObject("msg_data").getString("errorCode")).isEqualTo("ACTION_REJECTED");
+        assertThat(second.getJSONObject("msg_data").getString("errorCode")).isEqualTo("ACTION_REJECTED");
+        Object extraOutbound = channel.readOutbound();
+        assertThat(extraOutbound).isNull();
         channel.finishAndReleaseAll();
     }
 

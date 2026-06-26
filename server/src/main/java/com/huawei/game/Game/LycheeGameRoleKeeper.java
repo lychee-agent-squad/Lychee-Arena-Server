@@ -65,7 +65,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         Collections.addAll(MAIN_ACTIONS, ActionType.WAIT, ActionType.MOVE, ActionType.DELIVER,
                 ActionType.VERIFY_GATE, ActionType.SET_GUARD, ActionType.BREAK_GUARD,
                 ActionType.FORCED_PASS, ActionType.CLAIM_RESOURCE, ActionType.USE_RESOURCE,
-                ActionType.CLAIM_TASK, ActionType.CLEAR, ActionType.PROCESS, ActionType.dock,
+                ActionType.CLAIM_TASK, ActionType.CLEAR, ActionType.PROCESS, ActionType.DOCK, ActionType.dock,
                 ActionType.RUSH_SPEED, ActionType.RUSH_PROTECT, ActionType.BREAK_ORDER);
         Collections.addAll(SQUAD_ACTIONS, ActionType.SQUAD_SCOUT, ActionType.SQUAD_CLEAR,
                 ActionType.SQUAD_REINFORCE, ActionType.SQUAD_WEAKEN);
@@ -536,16 +536,28 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
         if (!safety.getSafeZoneNodeIds().contains(state.getCurrentNodeId())) {
             return false;
         }
-        String actionName = actionType.name();
-        if (safety.getSafeZoneForbiddenActions().contains(actionName)) {
+        if (containsConfiguredAction(safety.getSafeZoneForbiddenActions(), actionType)) {
             return true;
         }
         // 白名单为空时沿用黑名单模式；一旦配置白名单，安全区内只允许这些动作。
         return !safety.getSafeZoneAllowedActions().isEmpty()
-                && !safety.getSafeZoneAllowedActions().contains(actionName);
+                && !containsConfiguredAction(safety.getSafeZoneAllowedActions(), actionType);
     }
 
     /** 判断安全区移动目标是否禁止。 */
+    private boolean containsConfiguredAction(List<String> configuredActions, ActionType actionType) {
+        if (configuredActions == null || actionType == null) {
+            return false;
+        }
+        String actionName = actionType.name();
+        if (configuredActions.contains(actionName)) {
+            return true;
+        }
+        return actionType.isDockAction()
+                && (configuredActions.contains(ActionType.DOCK.name())
+                || configuredActions.contains(ActionType.dock.name()));
+    }
+
     private boolean isSafeZoneMoveTargetForbidden(GameContext gameContext, LycheeTeamState state,
                                                   String targetNodeId) {
         LycheeRuleSet.SafetyRules safety = ruleSet(gameContext).getSafety();
@@ -1254,7 +1266,8 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
             addActionRejectedEvent(roundEvents, round, state, "PROCESS_NOT_AVAILABLE");
             return;
         }
-        if (action != null && action.getAction() == ActionType.dock && !"BOARD".equals(processType)) {
+        if (action != null && action.getAction() != null && action.getAction().isDockAction()
+                && !"BOARD".equals(processType)) {
             addActionRejectedEvent(roundEvents, round, state, "PROCESS_NOT_AVAILABLE");
             return;
         }
@@ -1272,7 +1285,7 @@ public class LycheeGameRoleKeeper implements GameRoleKeeper {
      * 仅 PROCESS、dock 被视为“加工类”动作。
      */
     private boolean isProcessAction(ActionType actionType) {
-        return actionType == ActionType.PROCESS || actionType == ActionType.dock;
+        return actionType != null && actionType.isProcessAction();
     }
 
     /**

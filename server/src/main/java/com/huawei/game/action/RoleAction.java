@@ -1,5 +1,6 @@
 package com.huawei.game.action;
 
+import com.alibaba.fastjson.annotation.JSONField;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -14,6 +15,7 @@ import lombok.Setter;
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 public class RoleAction {
     /** 动作类型。 */
+    @JSONField(deserializeUsing = ActionTypeDeserializer.class)
     private ActionType action;
 
     /** 目标站点 ID。 */

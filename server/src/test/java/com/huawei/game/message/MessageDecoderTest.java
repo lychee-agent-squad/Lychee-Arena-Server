@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class MessageDecoderTest {
     @Test
@@ -72,6 +73,27 @@ class MessageDecoderTest {
         assertThat(Integer.parseInt(framed.substring(0, 5)))
                 .isEqualTo(body.getBytes(StandardCharsets.UTF_8).length);
         assertThat(body).contains("中文错误").doesNotContain("\\u4e2d");
+    }
+
+    @Test
+    void messageFormatRejectsBodyLargerThanFiveDigitPrefixLimit() {
+        Map<String, Object> message = new LinkedHashMap<>();
+        message.put("msg_name", "error");
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("message", repeat("x", 100000));
+        message.put("msg_data", data);
+
+        assertThatThrownBy(() -> MessageUtils.format(message))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("99999");
+    }
+
+    private String repeat(String value, int count) {
+        StringBuilder builder = new StringBuilder(value.length() * count);
+        for (int index = 0; index < count; index++) {
+            builder.append(value);
+        }
+        return builder.toString();
     }
 
     private String frame(String body) {

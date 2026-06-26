@@ -21,5 +21,14 @@ public enum ActionType {
     RUSH_SPEED,
     RUSH_PROTECT,
     BREAK_ORDER,
+    DOCK,
     dock;
+
+    public boolean isDockAction() {
+        return this == DOCK || this == dock;
+    }
+
+    public boolean isProcessAction() {
+        return this == PROCESS || isDockAction();
+    }
 }

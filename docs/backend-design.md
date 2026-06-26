@@ -371,7 +371,7 @@ MVP Tick：
 - `PASS`
 - `OBSTACLE`
 
-TASK 窗口胜方会启动任务处理；若窗口结束时任务已经超过原 `expireRound`，胜方获得一次保护处理机会，保护期内任务不自然过期且对手不能再抢该任务。窗口结束当 Tick 只写入读条/休整状态，读条进度从下一 Tick 开始推进。TASK 窗口平局时，双方休整；若任务已经超过原 `expireRound`，任务立即过期并记录失败原因。RESOURCE 当前没有自然过期字段，窗口只冻结该次库存分配。DOCK 窗口按配置 `window.dockProcessTypes` 识别 `BOARD`、`WATER_TRANSFER` 等码头处理类型；暴雨可通过天气配置增加这些处理的读条时间。
+TASK 窗口胜方会启动任务处理；若窗口结束时任务已经超过原 `expireRound`，胜方获得一次保护处理机会，保护期内任务不自然过期且对手不能再抢该任务。窗口结束当 Tick 只写入读条/休整状态，读条进度从下一 Tick 开始推进。TASK 窗口平局时，双方休整；若任务已经超过原 `expireRound`，任务立即过期并记录失败原因。RESOURCE 当前没有自然过期字段，窗口只冻结该次库存分配。DOCK 窗口按配置 `window.dockProcessTypes` 识别 `BOARD`、`WATER_TRANSFER` 等码头处理类型；客户端码头登船动作推荐使用大写 `DOCK`，服务端仍兼容旧版小写 `dock`，两者仅作为 `BOARD` 登船处理别名；其他公开处理点仍使用 `PROCESS`；暴雨可通过天气配置增加这些处理的读条时间。
 
 `BOAT_RIGHT` 通过 `resourceEffects.BOAT_RIGHT.effectType=DOCK_MARKER` 作为水路换运任务资源标记，不提供窗口点数加成，也不作为主动 `USE_RESOURCE` 生效。
 
@@ -433,6 +433,7 @@ TASK 窗口胜方会启动任务处理；若窗口结束时任务已经超过原
 错误分两类：
 
 - 协议错误：JSON、长度、玩家身份、回合号、消息类型。当前已对非法长度前缀和非法 JSON 返回 `error`。
+- 动作名解析错误：`action` 字段不是服务端支持的动作枚举时，返回协议级 `error`，`errorCode=INVALID_ACTION_TYPE`、`message=Unknown action.`，不再归类为 `INVALID_JSON`。
 - 动作错误：目标不可达、资源不足、状态不允许、重复提交、动作冲突。
 
 动作错误不一定断开连接，应该进入下一帧 `actionResults`。

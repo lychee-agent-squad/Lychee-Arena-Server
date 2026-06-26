@@ -75,6 +75,32 @@ class LycheeSafetyPenaltyRetirementRuleTest extends LycheeGameplayRuleTestSuppor
                 .anySatisfy(event -> assertThat(event.getPayload())
                         .containsEntry("errorCode", "SAFE_ZONE_FORBIDDEN"));
     }
+
+    @Test
+    void safeZoneTreatsUppercaseDockAsConfiguredDockAction() {
+        GameContext context = createContext(defaultConfig(), gateContestMap());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getSafety().getSafeZoneNodeIds().add("S15");
+        ruleSet.getSafety().getSafeZoneForbiddenActions().clear();
+        ruleSet.getSafety().getSafeZoneForbiddenActions().add("dock");
+        context.putBean(ruleSet);
+        keeper.init(context);
+        LycheeTeamState red = context.getRequiredBean(LycheeTeamState.class, 1001);
+        red.setCurrentNodeId("S15");
+
+        appendMain(context, 1, 1001, RoleAction.builder()
+                .action(ActionType.DOCK)
+                .targetNodeId("S15")
+                .build());
+        appendWait(context, 1, 2002);
+        playRound(context);
+
+        assertThat(red.getCurrentProcessType()).isNull();
+        assertThat(context.getRequiredBean(LycheeRoundEvents.class).getEvents())
+                .anySatisfy(event -> assertThat(event.getPayload())
+                        .containsEntry("errorCode", "SAFE_ZONE_FORBIDDEN"));
+    }
+
     @Test
     void safeZoneAllowedActionsRejectActionsOutsideWhitelist() {
         GameContext context = createContext(defaultConfig(), gateContestMap());

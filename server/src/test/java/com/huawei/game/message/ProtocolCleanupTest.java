@@ -55,6 +55,16 @@ class ProtocolCleanupTest {
     }
 
     @Test
+    void roleActionAcceptsUppercaseDockAliasForClientCompatibility() {
+        RoleAction action = JSON.parseObject("{\"action\":\"DOCK\",\"targetNodeId\":\"S04\"}", RoleAction.class);
+        RoleAction legacyAction = JSON.parseObject("{\"action\":\"dock\",\"targetNodeId\":\"S04\"}", RoleAction.class);
+
+        assertThat(action.getAction().name()).isEqualTo("DOCK");
+        assertThat(legacyAction.getAction().name()).isEqualTo("dock");
+        assertThat(action.getTargetNodeId()).isEqualTo("S04");
+    }
+
+    @Test
     void taskModelDoesNotExposeLegacyRushTaskCompatibility() throws Exception {
         assertThat(fieldNames(LycheeRuleSet.TaskRefreshRule.class))
                 .doesNotContain("rush");

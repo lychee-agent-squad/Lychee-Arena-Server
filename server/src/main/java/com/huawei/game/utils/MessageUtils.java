@@ -13,6 +13,8 @@ import java.util.Locale;
  * @date 2026-06-08
  **/
 public abstract class MessageUtils {
+    private static final int MAX_MESSAGE_BODY_BYTES = 99999;
+
     /**
      * 格式化数据为交互消息
      * <p>
@@ -23,7 +25,13 @@ public abstract class MessageUtils {
      */
     public static String format(Object data) {
         String msg = JSON.toJSONString(data, SerializerFeature.DisableCircularReferenceDetect);
-        return String.format(Locale.ENGLISH, "%05d%s", msg.getBytes(StandardCharsets.UTF_8).length, msg);
+        int bodyBytes = msg.getBytes(StandardCharsets.UTF_8).length;
+        if (bodyBytes > MAX_MESSAGE_BODY_BYTES) {
+            throw new IllegalArgumentException(String.format(Locale.ENGLISH,
+                    "Message body exceeds 5-digit length prefix limit: %d > %d", bodyBytes,
+                    MAX_MESSAGE_BODY_BYTES));
+        }
+        return String.format(Locale.ENGLISH, "%05d%s", bodyBytes, msg);
     }
 
     /**
