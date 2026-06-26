@@ -1626,8 +1626,6 @@ public class Director {
         inquire.setTaskScore(state.getTaskScore());
         inquire.setBountyScore(state.getBountyScore());
         inquire.setScoreDetail(state.getScoreDetail());
-        inquire.setSupplies(state.getTotalScore());
-        inquire.setMorale(state.getGoodFruit());
         return inquire;
     }
 

@@ -137,10 +137,4 @@ public class PlayerInquire {
 
     /** 得分明细。 */
     private Object scoreDetail;
-
-    /** 补给数量。 */
-    private int supplies;
-
-    /** 士气。 */
-    private int morale;
 }

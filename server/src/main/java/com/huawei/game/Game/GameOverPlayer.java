@@ -92,12 +92,4 @@ public class GameOverPlayer {
      * 兼容旧字段，等同于 totalScore。
      */
     private int totalGold;
-
-    /**
-     * 交付耗时。
-     */
-    private int timeRound;
-
-    /** 结束回合。 */
-    private int overRound;
 }
