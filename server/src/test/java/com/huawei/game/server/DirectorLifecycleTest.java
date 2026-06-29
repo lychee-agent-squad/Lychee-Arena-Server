@@ -141,6 +141,47 @@ class DirectorLifecycleTest {
     }
 
     @Test
+    void registrationOutsideWhitelistReturnsError(@TempDir Path tempDir) {
+        System.setProperty("game.output.directory", tempDir.toString());
+        System.setProperty("game.player.joinIds", "1001,2002");
+
+        Director director = Director.INSTANCE;
+        director.reset();
+        List<String> messages = new ArrayList<>();
+
+        director.registerPlayer(registration(3003, "outsider"), messages::add);
+
+        assertThat(messages).hasSize(1);
+        JSONObject error = frame(messages.get(0));
+        assertThat(error.getString("msg_name")).isEqualTo("error");
+        assertThat(error.getJSONObject("msg_data").getString("errorCode")).isEqualTo("PLAYER_NOT_ALLOWED");
+        assertThat(director.getGameContext().getBeansOfType(com.huawei.game.Game.GamePlayerMetadata.class))
+                .doesNotContainKey("3003");
+    }
+
+    @Test
+    void registrationAfterMatchStartReturnsError(@TempDir Path tempDir) {
+        System.setProperty("game.output.directory", tempDir.toString());
+
+        Director director = Director.INSTANCE;
+        director.reset();
+        List<String> redStart = new ArrayList<>();
+        List<String> blueStart = new ArrayList<>();
+        List<String> lateMessages = new ArrayList<>();
+
+        director.registerPlayer(registration(1001, "red"), redStart::add);
+        director.registerPlayer(registration(2002, "blue"), blueStart::add);
+        director.registerPlayer(registration(3003, "late"), lateMessages::add);
+
+        assertThat(lateMessages).hasSize(1);
+        JSONObject error = frame(lateMessages.get(0));
+        assertThat(error.getString("msg_name")).isEqualTo("error");
+        assertThat(error.getJSONObject("msg_data").getString("errorCode")).isEqualTo("MATCH_ALREADY_STARTED");
+        assertThat(director.getGameContext().getBeansOfType(com.huawei.game.Game.GamePlayerMetadata.class))
+                .doesNotContainKey("3003");
+    }
+
+    @Test
     void explicitCampPlayerIdsCanFixMirrorAuditAssignment(@TempDir Path tempDir) {
         System.setProperty("game.output.directory", tempDir.toString());
         System.setProperty("game.campPolicy", "fixed");

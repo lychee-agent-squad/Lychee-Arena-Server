@@ -226,14 +226,28 @@ public class Director {
     /** 注册玩家配置。 */
     public synchronized void registerPlayer(GameRegistration registration, Consumer<String> startMessageConsumer) {
         int playerId = registration.getPlayerId();
+        GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
+        int playerNumber = gameConfig.getPlayer().getNumber();
         if (!joinPlayerIds.isEmpty() && !joinPlayerIds.contains(playerId)) {
             log.error("玩家 {} 不在预设参赛白名单 {} 中。", playerId, joinPlayerIds);
+            sendRegistrationError(playerId, startMessageConsumer, "PLAYER_NOT_ALLOWED",
+                    "Player is not allowed for this match.");
             return;
         }
 
         GameBattlefield battlefield = gameContext.getRequiredBean(GameBattlefield.class);
         if (battlefield.getStatus() != GameStatus.IDLE) {
             log.error("比赛已开始，不允许玩家 {} 重新注册。", playerId);
+            sendRegistrationError(playerId, startMessageConsumer, "MATCH_ALREADY_STARTED",
+                    "Match already started.");
+            return;
+        }
+        Map<String, GamePlayerMetadata> registeredPlayers = gameContext.getBeansOfType(GamePlayerMetadata.class);
+        if (!registeredPlayers.containsKey(String.valueOf(playerId)) && registeredPlayers.size() >= playerNumber) {
+            log.error("注册人数已满，不允许玩家 {} 加入。need={}, current={}", playerId, playerNumber,
+                    registeredPlayers.size());
+            sendRegistrationError(playerId, startMessageConsumer, "PLAYER_LIMIT_EXCEEDED",
+                    "Player limit exceeded.");
             return;
         }
 
@@ -245,8 +259,6 @@ public class Director {
         registerLocalOpponentIfNeeded(playerId);
         log.info("玩家注册：playerId={}, name={}, version={}", playerId, metadata.getPlayerName(), metadata.getVersion());
 
-        GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
-        int playerNumber = gameConfig.getPlayer().getNumber();
         if (gameContext.getBeansOfType(GamePlayerMetadata.class).size() < playerNumber) {
             log.info("当前注册人数不足，等待剩余玩家。need={}, current={}",
                     playerNumber, gameContext.getBeansOfType(GamePlayerMetadata.class).size());
@@ -256,6 +268,13 @@ public class Director {
             throw new GameException(String.format(Locale.ENGLISH, "Only support %d players.", playerNumber));
         }
         startMatch();
+    }
+
+    private void sendRegistrationError(int playerId, Consumer<String> messageConsumer,
+                                       String errorCode, String message) {
+        GameError error = GameError.of(errorCode, message);
+        error.setPlayerId(playerId);
+        sendToPlayer(playerId, messageConsumer, new GameErrorMessage(error), 0);
     }
 
     /** 校验服务端只允许两名玩家对战。 */

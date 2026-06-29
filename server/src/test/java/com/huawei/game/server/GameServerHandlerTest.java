@@ -3,9 +3,13 @@ package com.huawei.game.server;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
+import com.huawei.game.message.MessageFrameDecoder;
 import com.huawei.game.utils.MessageUtils;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.junit.jupiter.api.Test;
+
+import java.nio.charset.StandardCharsets;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -64,6 +68,18 @@ class GameServerHandlerTest {
     }
 
     @Test
+    void frameDecoderLengthPrefixErrorReturnsProtocolErrorMessage() {
+        EmbeddedChannel channel = new EmbeddedChannel(new MessageFrameDecoder(), new GameServerHandler());
+
+        channel.writeInbound(Unpooled.wrappedBuffer("abcde{}".getBytes(StandardCharsets.UTF_8)));
+
+        JSONObject error = outboundPayload(channel);
+        assertThat(error.getString("msg_name")).isEqualTo("error");
+        assertThat(error.getJSONObject("msg_data").getString("errorCode")).isEqualTo("INVALID_LENGTH_PREFIX");
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
     void unknownActionTypeReturnsActionTypeErrorMessage() {
         EmbeddedChannel channel = new EmbeddedChannel(new GameServerHandler());
         JSONObject data = dataWithPlayerId(1001);
@@ -80,6 +96,34 @@ class GameServerHandlerTest {
         assertThat(error.getString("msg_name")).isEqualTo("error");
         assertThat(error.getJSONObject("msg_data").getString("errorCode")).isEqualTo("INVALID_ACTION_TYPE");
         assertThat(error.getJSONObject("msg_data").getString("message")).isEqualTo("Unknown action.");
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void readyFromUnregisteredAddressReturnsAddressMismatchError() {
+        EmbeddedChannel channel = new EmbeddedChannel(new GameServerHandler());
+        JSONObject data = dataWithPlayerId(1001);
+
+        channel.writeInbound(frame("ready", data));
+
+        JSONObject error = outboundPayload(channel);
+        assertThat(error.getString("msg_name")).isEqualTo("error");
+        assertThat(error.getJSONObject("msg_data").getString("errorCode")).isEqualTo("PLAYER_ADDRESS_MISMATCH");
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void actionFromUnregisteredAddressReturnsAddressMismatchError() {
+        EmbeddedChannel channel = new EmbeddedChannel(new GameServerHandler());
+        JSONObject data = dataWithPlayerId(1001);
+        data.put("round", 1);
+        data.put("actions", new JSONArray());
+
+        channel.writeInbound(frame("action", data));
+
+        JSONObject error = outboundPayload(channel);
+        assertThat(error.getString("msg_name")).isEqualTo("error");
+        assertThat(error.getJSONObject("msg_data").getString("errorCode")).isEqualTo("PLAYER_ADDRESS_MISMATCH");
         channel.finishAndReleaseAll();
     }
 

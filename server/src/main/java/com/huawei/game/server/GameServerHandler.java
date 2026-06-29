@@ -9,9 +9,12 @@ import com.huawei.game.model.GameActions;
 import com.huawei.game.model.GameReady;
 import com.huawei.game.model.GameRegistration;
 import com.huawei.game.utils.MessageUtils;
+import io.netty.channel.ChannelFuture;
+import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.SimpleChannelInboundHandler;
+import io.netty.handler.codec.CorruptedFrameException;
 import lombok.extern.slf4j.Slf4j;
 
 import org.apache.commons.lang3.exception.ExceptionUtils;
@@ -97,6 +100,7 @@ class GameServerHandler extends SimpleChannelInboundHandler<String> {
                         log.error("The game ready for player {} must from registered remote address.", playerId);
                         ServerAuditLogger.protocolError(remoteAddress, playerId, "PLAYER_ADDRESS_MISMATCH",
                                 receivingMessage);
+                        writeError(ctx, "PLAYER_ADDRESS_MISMATCH", "Player id does not match registered connection.");
                         return;
                     }
                     Director.INSTANCE.playerReady(gameReady, ctx::writeAndFlush);
@@ -109,6 +113,7 @@ class GameServerHandler extends SimpleChannelInboundHandler<String> {
                         log.error("The game action for player {} must from registered remote address.", playerId);
                         ServerAuditLogger.protocolError(remoteAddress, playerId, "PLAYER_ADDRESS_MISMATCH",
                                 receivingMessage);
+                        writeError(ctx, "PLAYER_ADDRESS_MISMATCH", "Player id does not match registered connection.");
                         return;
                     }
                     log.debug("Player {} do action, round={}, actionCount={}", playerId, gameActions.getRound(),
@@ -150,10 +155,10 @@ class GameServerHandler extends SimpleChannelInboundHandler<String> {
     }
 
     /** 写回错误消息。 */
-    private void writeError(ChannelHandlerContext ctx, String errorCode, String message) {
+    private ChannelFuture writeError(ChannelHandlerContext ctx, String errorCode, String message) {
         String frame = MessageUtils.format(new GameErrorMessage(GameError.of(errorCode, message)));
         ServerAuditLogger.sent(null, null, PLAYER_ADDRESSES.get(ctx.channel().remoteAddress()), "error", frame);
-        ctx.writeAndFlush(frame);
+        return ctx.writeAndFlush(frame);
     }
 
     /** 从协议 msg_data 中提取整数审计字段。 */
@@ -172,6 +177,14 @@ class GameServerHandler extends SimpleChannelInboundHandler<String> {
     /** 处理 Netty 通道异常。 */
     @Override
     public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) {
+        if (cause instanceof CorruptedFrameException) {
+            log.warn("Invalid protocol frame: {}", cause.getMessage());
+            ServerAuditLogger.protocolError(ctx.channel().remoteAddress(),
+                    PLAYER_ADDRESSES.get(ctx.channel().remoteAddress()), "INVALID_LENGTH_PREFIX", "");
+            writeError(ctx, "INVALID_LENGTH_PREFIX", "Invalid message length prefix.")
+                    .addListener(ChannelFutureListener.CLOSE);
+            return;
+        }
         log.error("Failed to connect cause by {}", ExceptionUtils.getStackTrace(cause));
         // 释放资源
         ctx.close();
