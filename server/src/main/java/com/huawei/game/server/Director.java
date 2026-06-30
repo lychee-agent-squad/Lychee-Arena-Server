@@ -652,6 +652,7 @@ public class Director {
                 .map(LycheeRoundEvents::getEvents)
                 .orElse(Collections.emptyList());
         ServerAuditLogger.roundResolveEnd(matchId, round, roundEvents);
+        ServerAuditLogger.actionEffectSummary(matchId, round, roundManager.getCurrentRoundActions(), roundEvents);
         ServerAuditLogger.importantEventSummary(matchId, round, roundEvents, currentTeamStates());
 
         RuntimeSettings runtimeSettings = gameContext.getRequiredBean(GameConfig.class).getRuntimeSettings();

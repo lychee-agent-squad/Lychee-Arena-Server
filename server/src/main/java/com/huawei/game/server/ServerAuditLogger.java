@@ -23,6 +23,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -133,6 +134,18 @@ final class ServerAuditLogger {
     }
 
     /** 记录服务端协议错误响应。 */
+    static void actionEffectSummary(String matchId, int round, Map<Integer, GameActions> actionsByPlayer,
+                                    List<LycheeReplayEvent> events) {
+        if (actionsByPlayer == null || actionsByPlayer.isEmpty()) {
+            return;
+        }
+        actionsByPlayer.values()
+                .stream()
+                .filter(Objects::nonNull)
+                .sorted(Comparator.comparingInt(GameActions::getPlayerId))
+                .forEach(actions -> writeActionEffect(matchId, round, actions, events));
+    }
+
     static void protocolError(SocketAddress remoteAddress, Integer playerId, String errorCode, String rawMessage) {
         Map<String, Object> record = baseRecord("PROTOCOL_ERROR", "协议错误响应", null, null, playerId);
         record.put("remoteAddress", maskRemoteAddress(remoteAddress));
@@ -287,6 +300,104 @@ final class ServerAuditLogger {
                 .collect(Collectors.groupingBy(type -> type, LinkedHashMap::new, Collectors.counting()));
     }
 
+    private static void writeActionEffect(String matchId, int round, GameActions actions,
+                                          List<LycheeReplayEvent> events) {
+        int playerId = actions.getPlayerId();
+        List<LycheeReplayEvent> playerEvents = eventsForPlayer(events, round, playerId);
+        List<LycheeReplayEvent> rejectedEvents = playerEvents.stream()
+                .filter(ServerAuditLogger::isRejectedActionEvent)
+                .collect(Collectors.toList());
+        List<String> effectTypes = playerEvents.stream()
+                .filter(event -> !isRejectedActionEvent(event))
+                .map(LycheeReplayEvent::getType)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toList());
+
+        boolean accepted = rejectedEvents.isEmpty();
+        Map<String, Object> record = baseRecord("ACTION_EFFECT", "玩家动作生效判定", matchId, round, playerId);
+        record.put("actionCount", actions.getActions() == null ? 0 : actions.getActions().size());
+        record.put("actionTypes", actionTypes(actions));
+        record.put("serverGeneratedMissingAction", actions.isServerGeneratedMissingAction());
+        record.put("accepted", accepted);
+        record.put("effective", accepted && !effectTypes.isEmpty());
+        record.put("effectTypes", effectTypes);
+        if (!accepted) {
+            record.put("rejectedTypes", rejectedEvents.stream()
+                    .map(LycheeReplayEvent::getType)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toList()));
+            record.put("errorCode", firstErrorCode(rejectedEvents));
+        }
+        record.put("result", actionEffectResult(accepted, effectTypes));
+        write(record);
+    }
+
+    private static List<LycheeReplayEvent> eventsForPlayer(List<LycheeReplayEvent> events, int round, int playerId) {
+        if (events == null || events.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return events.stream()
+                .filter(Objects::nonNull)
+                .filter(event -> event.getRound() == round)
+                .filter(event -> eventBelongsToPlayer(event, playerId))
+                .collect(Collectors.toList());
+    }
+
+    private static boolean eventBelongsToPlayer(LycheeReplayEvent event, int playerId) {
+        Map<String, Object> payload = event.getPayload();
+        if (payload == null || payload.isEmpty()) {
+            return false;
+        }
+        return playerId == intPayload(payload, "playerId")
+                || playerId == intPayload(payload, "winnerPlayerId")
+                || playerId == intPayload(payload, "ownerPlayerId")
+                || playerId == intPayload(payload, "redPlayerId")
+                || playerId == intPayload(payload, "bluePlayerId");
+    }
+
+    private static int intPayload(Map<String, Object> payload, String key) {
+        Object value = payload.get(key);
+        if (value instanceof Number) {
+            return ((Number) value).intValue();
+        }
+        if (value instanceof String) {
+            try {
+                return Integer.parseInt((String) value);
+            } catch (NumberFormatException ignored) {
+                return Integer.MIN_VALUE;
+            }
+        }
+        return Integer.MIN_VALUE;
+    }
+
+    private static boolean isRejectedActionEvent(LycheeReplayEvent event) {
+        String type = event == null ? null : event.getType();
+        return "ACTION_REJECTED".equals(type) || "INVALID_ACTION".equals(type);
+    }
+
+    private static String firstErrorCode(List<LycheeReplayEvent> rejectedEvents) {
+        if (rejectedEvents == null) {
+            return "";
+        }
+        return rejectedEvents.stream()
+                .map(LycheeReplayEvent::getPayload)
+                .filter(Objects::nonNull)
+                .map(payload -> Objects.toString(payload.get("errorCode"), ""))
+                .filter(value -> !value.isEmpty())
+                .findFirst()
+                .orElse("");
+    }
+
+    private static String actionEffectResult(boolean accepted, List<String> effectTypes) {
+        if (!accepted) {
+            return "REJECTED";
+        }
+        if (effectTypes == null || effectTypes.isEmpty()) {
+            return "ACCEPTED_NO_EFFECT";
+        }
+        return "EFFECTIVE";
+    }
+
     private static List<Map<String, Object>> startPlayers(List<GameStartPlayer> players) {
         if (players == null || players.isEmpty()) {
             return Collections.emptyList();
@@ -367,7 +478,40 @@ final class ServerAuditLogger {
     }
 
     private static void write(Map<String, Object> record) {
-        log.info("服务端审计 {}", JSON.toJSONString(record, SerializerFeature.DisableCircularReferenceDetect));
+        String line = JSON.toJSONString(record, SerializerFeature.DisableCircularReferenceDetect);
+        if (shouldWriteInfo(record)) {
+            log.info("服务端审计 {}", line);
+        } else {
+            log.debug("服务端审计 {}", line);
+        }
+    }
+
+    private static boolean shouldWriteInfo(Map<String, Object> record) {
+        String event = Objects.toString(record == null ? null : record.get("event"), "");
+        switch (event) {
+            case "RECEIVE":
+                return isVisibleReceivedMessage(record);
+            case "SEND":
+                return isVisibleSentMessage(record);
+            case "ACTION_ACCEPTED":
+            case "ROUND_RESOLVE_START":
+            case "ROUND_RESOLVE_END":
+                return false;
+            case "ACTION_EFFECT":
+                return !"ACCEPTED_NO_EFFECT".equals(Objects.toString(record.get("result"), ""));
+            default:
+                return true;
+        }
+    }
+
+    private static boolean isVisibleReceivedMessage(Map<String, Object> record) {
+        String messageName = Objects.toString(record.get("messageName"), "");
+        return "registration".equals(messageName) || "ready".equals(messageName);
+    }
+
+    private static boolean isVisibleSentMessage(Map<String, Object> record) {
+        String messageName = Objects.toString(record.get("messageName"), "");
+        return "start".equals(messageName) || "error".equals(messageName) || "over".equals(messageName);
     }
 
     private static Object maskJson(Object value) {

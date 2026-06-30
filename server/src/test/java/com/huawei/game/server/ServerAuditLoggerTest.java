@@ -22,6 +22,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -64,7 +66,7 @@ class ServerAuditLoggerTest {
     }
 
     @Test
-    void highFrequencyAuditInfoLogsOmitFullPayloads(@TempDir Path tempDir) throws Exception {
+    void routineAuditFlowStaysOutOfInfoLog(@TempDir Path tempDir) throws Exception {
         Path logFile = LogFileConfigurer.configureMatchOutputLogFile(tempDir);
         try {
             GameActions actions = new GameActions();
@@ -76,7 +78,12 @@ class ServerAuditLoggerTest {
                     .targetNodeId("S99_FULL_PAYLOAD_ONLY")
                     .build());
 
+            ServerAuditLogger.received(new java.net.InetSocketAddress("127.0.0.1", 30101),
+                    "action", 1001, 9,
+                    "{\"msg_name\":\"action\",\"msg_data\":{\"targetNodeId\":\"S99_FULL_PAYLOAD_ONLY\"}}");
             ServerAuditLogger.actionAccepted("match-light-log", actions);
+            ServerAuditLogger.roundResolveStart("match-light-log", 9,
+                    Collections.singletonMap(actions.getPlayerId(), actions));
             ServerAuditLogger.sent("match-light-log", 9, 1001, "inquire",
                     "00100{\"msg_name\":\"inquire\",\"msg_data\":{\"nodes\":[{\"nodeId\":\"S99_FULL_PAYLOAD_ONLY\"}]}}");
             ServerAuditLogger.roundResolveEnd("match-light-log", 9,
@@ -85,15 +92,45 @@ class ServerAuditLoggerTest {
 
             String logText = new String(Files.readAllBytes(logFile), StandardCharsets.UTF_8);
             assertThat(logText)
-                    .contains("\"event\":\"ACTION_ACCEPTED\"")
-                    .contains("\"actionTypes\":[\"MOVE\"]")
-                    .contains("\"event\":\"SEND\"")
-                    .contains("\"messageName\":\"inquire\"")
-                    .contains("\"event\":\"ROUND_RESOLVE_END\"")
-                    .contains("\"eventTypes\":{\"MOVE_PROGRESS\":1}");
-            assertThat(logText)
+                    .doesNotContain("\"event\":\"RECEIVE\"")
+                    .doesNotContain("\"event\":\"ACTION_ACCEPTED\"")
+                    .doesNotContain("\"event\":\"ROUND_RESOLVE_START\"")
+                    .doesNotContain("\"event\":\"SEND\"")
+                    .doesNotContain("\"messageName\":\"inquire\"")
+                    .doesNotContain("\"event\":\"ROUND_RESOLVE_END\"")
                     .doesNotContain("S99_FULL_PAYLOAD_ONLY")
                     .doesNotContain("\"payload\":\"");
+        } finally {
+            LogFileConfigurer.removeProjectRootLogFileAppender();
+        }
+    }
+
+    @Test
+    void keyProtocolMessagesRemainVisibleInInfoLog(@TempDir Path tempDir) throws Exception {
+        Path logFile = LogFileConfigurer.configureMatchOutputLogFile(tempDir);
+        try {
+            ServerAuditLogger.received(new java.net.InetSocketAddress("127.0.0.1", 30101),
+                    "registration", 1001, null,
+                    "{\"msg_name\":\"registration\",\"msg_data\":{\"playerId\":1001}}");
+            ServerAuditLogger.received(new java.net.InetSocketAddress("127.0.0.1", 30101),
+                    "ready", 1001, 1,
+                    "{\"msg_name\":\"ready\",\"msg_data\":{\"playerId\":1001}}");
+            ServerAuditLogger.sent("match-visible-log", 0, 1001, "start",
+                    "00042{\"msg_name\":\"start\",\"msg_data\":{}}");
+            ServerAuditLogger.sent("match-visible-log", 12, 1001, "error",
+                    "00042{\"msg_name\":\"error\",\"msg_data\":{}}");
+            ServerAuditLogger.sent("match-visible-log", 600, 1001, "over",
+                    "00041{\"msg_name\":\"over\",\"msg_data\":{}}");
+
+            String logText = new String(Files.readAllBytes(logFile), StandardCharsets.UTF_8);
+            assertThat(logText)
+                    .contains("\"event\":\"RECEIVE\"")
+                    .contains("\"messageName\":\"registration\"")
+                    .contains("\"messageName\":\"ready\"")
+                    .contains("\"event\":\"SEND\"")
+                    .contains("\"messageName\":\"start\"")
+                    .contains("\"messageName\":\"error\"")
+                    .contains("\"messageName\":\"over\"");
         } finally {
             LogFileConfigurer.removeProjectRootLogFileAppender();
         }
@@ -227,6 +264,71 @@ class ServerAuditLoggerTest {
                     .contains("\"totalScore\":742")
                     .contains("\"taskScore\":60")
                     .contains("\"penaltyScore\":8");
+        } finally {
+            LogFileConfigurer.removeProjectRootLogFileAppender();
+        }
+    }
+
+    @Test
+    void actionEffectSummaryWritesWhetherAcceptedActionActuallyChangedState(@TempDir Path tempDir) throws Exception {
+        Path logFile = LogFileConfigurer.configureMatchOutputLogFile(tempDir);
+        try {
+            GameActions moved = new GameActions();
+            moved.setMatchId("match-action-effect");
+            moved.setPlayerId(1001);
+            moved.setRound(21);
+            moved.getActions().add(RoleAction.builder()
+                    .action(ActionType.MOVE)
+                    .targetNodeId("S03")
+                    .build());
+
+            GameActions rejected = new GameActions();
+            rejected.setMatchId("match-action-effect");
+            rejected.setPlayerId(2002);
+            rejected.setRound(21);
+            rejected.getActions().add(RoleAction.builder()
+                    .action(ActionType.DELIVER)
+                    .build());
+
+            GameActions waiting = new GameActions();
+            waiting.setMatchId("match-action-effect");
+            waiting.setPlayerId(3003);
+            waiting.setRound(21);
+            waiting.getActions().add(RoleAction.builder()
+                    .action(ActionType.WAIT)
+                    .build());
+
+            Map<Integer, GameActions> actions = new LinkedHashMap<>();
+            actions.put(moved.getPlayerId(), moved);
+            actions.put(rejected.getPlayerId(), rejected);
+            actions.put(waiting.getPlayerId(), waiting);
+
+            LycheeReplayEvent moveProgress = LycheeReplayEvent.of(21, "MOVE_PROGRESS", 1)
+                    .put("playerId", 1001)
+                    .put("targetNodeId", "S03");
+            LycheeReplayEvent actionRejected = LycheeReplayEvent.of(21, "ACTION_REJECTED", 2)
+                    .put("playerId", 2002)
+                    .put("action", "DELIVER")
+                    .put("errorCode", "DELIVER_NOT_VERIFIED");
+
+            ServerAuditLogger.actionEffectSummary("match-action-effect", 21, actions,
+                    Arrays.asList(moveProgress, actionRejected));
+
+            String logText = new String(Files.readAllBytes(logFile), StandardCharsets.UTF_8);
+            assertThat(logText)
+                    .contains("\"event\":\"ACTION_EFFECT\"")
+                    .contains("\"playerId\":1001")
+                    .contains("\"actionTypes\":[\"MOVE\"]")
+                    .contains("\"accepted\":true")
+                    .contains("\"effective\":true")
+                    .contains("\"effectTypes\":[\"MOVE_PROGRESS\"]")
+                    .contains("\"playerId\":2002")
+                    .contains("\"actionTypes\":[\"DELIVER\"]")
+                    .contains("\"accepted\":false")
+                    .contains("\"effective\":false")
+                    .contains("\"errorCode\":\"DELIVER_NOT_VERIFIED\"")
+                    .doesNotContain("\"playerId\":3003")
+                    .doesNotContain("\"result\":\"ACCEPTED_NO_EFFECT\"");
         } finally {
             LogFileConfigurer.removeProjectRootLogFileAppender();
         }
