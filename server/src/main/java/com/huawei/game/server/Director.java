@@ -838,8 +838,9 @@ public class Director {
         log.info("game over calculated, matchId={}, overRound={}, winnerPlayerId={}, players={}",
                 gameOver.getMatchId(), gameOver.getOverRound(), gameOver.getWinnerPlayerId(),
                 gameOver.getPlayers().stream()
-                        .map(player -> player.getPlayerId() + ":" + player.getTotalScore())
-                        .collect(Collectors.toList()));
+                        .map(player -> "playerId=" + player.getPlayerId()
+                                + ",totalScore=" + player.getTotalScore())
+                        .collect(Collectors.joining("; ", "[", "]")));
         ServerAuditLogger.matchResultSummary(gameOver);
         BattleRecorder.outputResultFile(gameContext, gameOver);
         replayFinish(gameOver);
