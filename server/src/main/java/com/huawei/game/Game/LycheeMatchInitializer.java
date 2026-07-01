@@ -201,24 +201,73 @@ class LycheeMatchInitializer {
             batch++;
         }
         if (policy.isAvoidConsecutiveSame()) {
-            avoidConsecutiveSame(sequence);
+            sequence = avoidConsecutiveSame(sequence, seed);
         }
         return sequence;
     }
 
-    private void avoidConsecutiveSame(List<String> sequence) {
-        for (int i = 1; i < sequence.size(); i++) {
-            if (!Objects.equals(sequence.get(i - 1), sequence.get(i))) {
-                continue;
+    private List<String> avoidConsecutiveSame(List<String> sequence, long seed) {
+        if (!hasAdjacentSame(sequence)) {
+            return sequence;
+        }
+        Map<String, Integer> remaining = new LinkedHashMap<>();
+        for (String weatherType : sequence) {
+            remaining.put(weatherType, remaining.getOrDefault(weatherType, 0) + 1);
+        }
+        if (!canAvoidAdjacentSame(remaining, sequence.size())) {
+            throw new GameException("Weather policy can't avoid consecutive same weather with pool: " + sequence);
+        }
+        List<String> reordered = new ArrayList<>();
+        String previousType = null;
+        while (reordered.size() < sequence.size()) {
+            String selected = selectNextNonRepeatingWeather(remaining, previousType, seed, reordered.size());
+            if (selected == null) {
+                throw new GameException("Weather policy can't avoid consecutive same weather with pool: " + sequence);
             }
-            for (int j = i + 1; j < sequence.size(); j++) {
-                if (!Objects.equals(sequence.get(i - 1), sequence.get(j))
-                        && (j + 1 >= sequence.size() || !Objects.equals(sequence.get(i), sequence.get(j + 1)))) {
-                    Collections.swap(sequence, i, j);
-                    break;
-                }
+            reordered.add(selected);
+            remaining.put(selected, remaining.get(selected) - 1);
+            previousType = selected;
+        }
+        return reordered;
+    }
+
+    private boolean hasAdjacentSame(List<String> sequence) {
+        for (int i = 1; i < sequence.size(); i++) {
+            if (Objects.equals(sequence.get(i - 1), sequence.get(i))) {
+                return true;
             }
         }
+        return false;
+    }
+
+    private boolean canAvoidAdjacentSame(Map<String, Integer> remaining, int slots) {
+        int maxCount = remaining.values().stream().mapToInt(Integer::intValue).max().orElse(0);
+        return maxCount <= (slots + 1) / 2;
+    }
+
+    private String selectNextNonRepeatingWeather(Map<String, Integer> remaining, String previousType, long seed, int index) {
+        return remaining.entrySet().stream()
+                .filter(entry -> entry.getValue() > 0)
+                .filter(entry -> !Objects.equals(entry.getKey(), previousType))
+                .map(Map.Entry::getKey)
+                .filter(candidate -> canStillFinishAfterSelecting(remaining, candidate))
+                .sorted(Comparator
+                        .<String>comparingInt(weatherType -> remaining.get(weatherType))
+                        .reversed()
+                        .thenComparingLong(weatherType -> stableWeatherTypeRank(seed, index, weatherType)))
+                .findFirst()
+                .orElse(null);
+    }
+
+    private boolean canStillFinishAfterSelecting(Map<String, Integer> remaining, String selected) {
+        remaining.put(selected, remaining.get(selected) - 1);
+        boolean possible = canAvoidAdjacentSame(remaining, remaining.values().stream().mapToInt(Integer::intValue).sum());
+        remaining.put(selected, remaining.get(selected) + 1);
+        return possible;
+    }
+
+    private long stableWeatherTypeRank(long seed, int index, String weatherType) {
+        return Objects.hash(seed, index, weatherType, "weatherNoRepeat");
     }
 
     /**

@@ -228,7 +228,7 @@ class LycheeWeatherRuleTest extends LycheeGameplayRuleTestSupport {
         ruleSet.getWeatherPolicy().getPool().add("HOT");
         ruleSet.getWeatherPolicy().getPool().add("HOT");
         ruleSet.getWeatherPolicy().getPool().add("HEAVY_RAIN");
-        ruleSet.getWeatherPolicy().setAvoidConsecutiveSame(true);
+        ruleSet.getWeatherPolicy().setAvoidConsecutiveSame(false);
         ruleSet.getWeatherPolicy().getWindows().clear();
         ruleSet.getWeatherPolicy().getWindows().add(weatherWindow(1, 10, 10, 5));
         ruleSet.getWeatherPolicy().getWindows().add(weatherWindow(2, 20, 20, 5));
@@ -277,6 +277,72 @@ class LycheeWeatherRuleTest extends LycheeGameplayRuleTestSupport {
                     .containsExactlyInAnyOrder("HOT", "HOT", "HEAVY_RAIN", "MOUNTAIN_FOG");
         }
     }
+
+    @Test
+    void weatherPolicyAvoidsAdjacentSameWeatherAfterSeededShuffle() {
+        GameConfig config = defaultConfig();
+        config.setSeed(3L);
+        GameContext context = createContext(config, phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getWeatherEvents().clear();
+        LycheeRuleSet.WeatherRule hotTemplate = new LycheeRuleSet.WeatherRule();
+        hotTemplate.setWeatherId("HOT_TEMPLATE");
+        hotTemplate.setType("HOT");
+        LycheeRuleSet.WeatherRule rainTemplate = new LycheeRuleSet.WeatherRule();
+        rainTemplate.setWeatherId("RAIN_TEMPLATE");
+        rainTemplate.setType("HEAVY_RAIN");
+        LycheeRuleSet.WeatherRule fogTemplate = new LycheeRuleSet.WeatherRule();
+        fogTemplate.setWeatherId("FOG_TEMPLATE");
+        fogTemplate.setType("MOUNTAIN_FOG");
+        ruleSet.getWeatherEvents().addAll(Arrays.asList(hotTemplate, rainTemplate, fogTemplate));
+        ruleSet.getWeatherPolicy().getPool().clear();
+        ruleSet.getWeatherPolicy().getPool().addAll(Arrays.asList("HOT", "HOT", "HEAVY_RAIN", "MOUNTAIN_FOG"));
+        ruleSet.getWeatherPolicy().setAvoidConsecutiveSame(true);
+        ruleSet.getWeatherPolicy().getWindows().clear();
+        ruleSet.getWeatherPolicy().getWindows().add(weatherWindow(1, 10, 10, 5));
+        ruleSet.getWeatherPolicy().getWindows().add(weatherWindow(2, 20, 20, 5));
+        ruleSet.getWeatherPolicy().getWindows().add(weatherWindow(3, 30, 30, 5));
+        ruleSet.getWeatherPolicy().getWindows().add(weatherWindow(4, 40, 40, 5));
+        context.putBean(ruleSet);
+
+        keeper.init(context);
+
+        List<String> types = context.getRequiredBean(LycheeMatchState.class).getWeatherEvents()
+                .stream()
+                .map(LycheeWeatherEvent::getType)
+                .collect(Collectors.toList());
+        assertThat(types).containsExactlyInAnyOrder("HOT", "HOT", "HEAVY_RAIN", "MOUNTAIN_FOG");
+        for (int i = 1; i < types.size(); i++) {
+            assertThat(types.get(i))
+                    .as("weather type at index %s should differ from previous type in %s", i, types)
+                    .isNotEqualTo(types.get(i - 1));
+        }
+    }
+
+    @Test
+    void weatherPolicyRejectsImpossibleAdjacentSameAvoidance() {
+        GameConfig config = defaultConfig();
+        config.setSeed(7L);
+        GameContext context = createContext(config, phase3Map());
+        LycheeRuleSet ruleSet = testRuleSet("CLEAR");
+        ruleSet.getWeatherEvents().clear();
+        LycheeRuleSet.WeatherRule hotTemplate = new LycheeRuleSet.WeatherRule();
+        hotTemplate.setWeatherId("HOT_TEMPLATE");
+        hotTemplate.setType("HOT");
+        ruleSet.getWeatherEvents().add(hotTemplate);
+        ruleSet.getWeatherPolicy().getPool().clear();
+        ruleSet.getWeatherPolicy().getPool().addAll(Arrays.asList("HOT", "HOT"));
+        ruleSet.getWeatherPolicy().setAvoidConsecutiveSame(true);
+        ruleSet.getWeatherPolicy().getWindows().clear();
+        ruleSet.getWeatherPolicy().getWindows().add(weatherWindow(1, 10, 10, 5));
+        ruleSet.getWeatherPolicy().getWindows().add(weatherWindow(2, 20, 20, 5));
+        context.putBean(ruleSet);
+
+        assertThatThrownBy(() -> keeper.init(context))
+                .isInstanceOf(GameException.class)
+                .hasMessageContaining("Weather policy can't avoid consecutive same weather");
+    }
+
     @Test
     void weatherPolicyRejectsOverlappingGeneratedEvents() {
         GameContext context = createContext(defaultConfig(), phase3Map());

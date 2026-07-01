@@ -462,7 +462,7 @@ class LycheePhase3RuleTest {
         ruleSet.getWeatherPolicy().getPool().add("HOT");
         ruleSet.getWeatherPolicy().getPool().add("HOT");
         ruleSet.getWeatherPolicy().getPool().add("HEAVY_RAIN");
-        ruleSet.getWeatherPolicy().setAvoidConsecutiveSame(true);
+        ruleSet.getWeatherPolicy().setAvoidConsecutiveSame(false);
         ruleSet.getWeatherPolicy().getWindows().clear();
         ruleSet.getWeatherPolicy().getWindows().add(weatherWindow(1, 10, 10, 5));
         ruleSet.getWeatherPolicy().getWindows().add(weatherWindow(2, 20, 20, 5));
