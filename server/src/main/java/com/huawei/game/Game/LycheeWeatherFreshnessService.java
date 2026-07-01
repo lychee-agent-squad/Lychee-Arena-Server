@@ -359,7 +359,7 @@ class LycheeWeatherFreshnessService {
             record.put("weatherFreshnessMultiplier", weatherMultiplier);
             record.put("buffFreshnessMultiplier", buffMultiplier);
             record.put("finalFreshnessLoss", finalFreshnessLoss);
-            log.debug("天气命中审计 {}", JSON.toJSONString(record));
+            log.info("天气命中审计 {}", JSON.toJSONString(record));
         }
     }
 

@@ -66,7 +66,7 @@ class ServerAuditLoggerTest {
     }
 
     @Test
-    void routineAuditFlowStaysOutOfInfoLog(@TempDir Path tempDir) throws Exception {
+    void routineAuditFlowWritesToInfoLog(@TempDir Path tempDir) throws Exception {
         Path logFile = LogFileConfigurer.configureMatchOutputLogFile(tempDir);
         try {
             GameActions actions = new GameActions();
@@ -92,12 +92,15 @@ class ServerAuditLoggerTest {
 
             String logText = new String(Files.readAllBytes(logFile), StandardCharsets.UTF_8);
             assertThat(logText)
-                    .doesNotContain("\"event\":\"RECEIVE\"")
-                    .doesNotContain("\"event\":\"ACTION_ACCEPTED\"")
-                    .doesNotContain("\"event\":\"ROUND_RESOLVE_START\"")
-                    .doesNotContain("\"event\":\"SEND\"")
-                    .doesNotContain("\"messageName\":\"inquire\"")
-                    .doesNotContain("\"event\":\"ROUND_RESOLVE_END\"")
+                    .contains("\"event\":\"RECEIVE\"")
+                    .contains("\"messageName\":\"action\"")
+                    .contains("\"event\":\"ACTION_ACCEPTED\"")
+                    .contains("\"actionTypes\":[\"MOVE\"]")
+                    .contains("\"event\":\"ROUND_RESOLVE_START\"")
+                    .contains("\"event\":\"SEND\"")
+                    .contains("\"messageName\":\"inquire\"")
+                    .contains("\"event\":\"ROUND_RESOLVE_END\"")
+                    .contains("\"eventTypes\":{\"MOVE_PROGRESS\":1}")
                     .doesNotContain("S99_FULL_PAYLOAD_ONLY")
                     .doesNotContain("\"payload\":\"");
         } finally {
@@ -327,8 +330,9 @@ class ServerAuditLoggerTest {
                     .contains("\"accepted\":false")
                     .contains("\"effective\":false")
                     .contains("\"errorCode\":\"DELIVER_NOT_VERIFIED\"")
-                    .doesNotContain("\"playerId\":3003")
-                    .doesNotContain("\"result\":\"ACCEPTED_NO_EFFECT\"");
+                    .contains("\"playerId\":3003")
+                    .contains("\"actionTypes\":[\"WAIT\"]")
+                    .contains("\"result\":\"ACCEPTED_NO_EFFECT\"");
         } finally {
             LogFileConfigurer.removeProjectRootLogFileAppender();
         }

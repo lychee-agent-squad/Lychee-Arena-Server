@@ -479,39 +479,7 @@ final class ServerAuditLogger {
 
     private static void write(Map<String, Object> record) {
         String line = JSON.toJSONString(record, SerializerFeature.DisableCircularReferenceDetect);
-        if (shouldWriteInfo(record)) {
-            log.info("服务端审计 {}", line);
-        } else {
-            log.debug("服务端审计 {}", line);
-        }
-    }
-
-    private static boolean shouldWriteInfo(Map<String, Object> record) {
-        String event = Objects.toString(record == null ? null : record.get("event"), "");
-        switch (event) {
-            case "RECEIVE":
-                return isVisibleReceivedMessage(record);
-            case "SEND":
-                return isVisibleSentMessage(record);
-            case "ACTION_ACCEPTED":
-            case "ROUND_RESOLVE_START":
-            case "ROUND_RESOLVE_END":
-                return false;
-            case "ACTION_EFFECT":
-                return !"ACCEPTED_NO_EFFECT".equals(Objects.toString(record.get("result"), ""));
-            default:
-                return true;
-        }
-    }
-
-    private static boolean isVisibleReceivedMessage(Map<String, Object> record) {
-        String messageName = Objects.toString(record.get("messageName"), "");
-        return "registration".equals(messageName) || "ready".equals(messageName);
-    }
-
-    private static boolean isVisibleSentMessage(Map<String, Object> record) {
-        String messageName = Objects.toString(record.get("messageName"), "");
-        return "start".equals(messageName) || "error".equals(messageName) || "over".equals(messageName);
+        log.info("服务端审计 {}", line);
     }
 
     private static Object maskJson(Object value) {
