@@ -12,7 +12,8 @@ game:
   runtimeSettings:
     maxGameRound: 600
     maxTime: 600
-    roundMaxTimeout: 1000
+    roundMaxTimeout: 500
+    resolveWhenAllActionsSubmitted: true
     maxRegisterTimeout: 30000
     maxReadyTimeout: 30000
   map:

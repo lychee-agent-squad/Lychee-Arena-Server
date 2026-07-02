@@ -186,7 +186,8 @@ class LycheeGameRoleKeeperTest {
         assertThat(config.getPlayer().getNumber()).isEqualTo(2);
         assertThat(config.getRuntimeSettings().getMaxTime()).isEqualTo(600);
         assertThat(config.getRuntimeSettings().getMaxGameRound()).isEqualTo(600);
-        assertThat(config.getRuntimeSettings().getRoundMaxTimeout()).isEqualTo(1000);
+        assertThat(config.getRuntimeSettings().getRoundMaxTimeout()).isEqualTo(500);
+        assertThat(config.getRuntimeSettings().isResolveWhenAllActionsSubmitted()).isTrue();
         assertThat(config.getRuntimeSettings().getMaxRegisterTimeout()).isEqualTo(30000);
         assertThat(config.getRuntimeSettings().getMaxReadyTimeout()).isEqualTo(30000);
         assertThat(config.getSeed()).isZero();

@@ -488,11 +488,11 @@ public class Director {
         roundManager.appendActions(gameActions);
         gameMessageConsumers.putIfAbsent(playerId, actionResultMessageConsumer);
         appendLocalOpponentActionIfNeeded(roundManager, playerId);
-        // 回合窗口是固定时长：即使双方都提前提交，也要等 roundMaxTimeout 到期后统一结算。
         log.debug("action accepted, matchId={}, playerId={}, round={}, actionCount={}",
                 gameContext.getRequiredBean(GameConfig.class).getMatchId(), playerId,
                 gameActions.getRound(), gameActions.getActions().size());
         ServerAuditLogger.actionAccepted(gameContext.getRequiredBean(GameConfig.class).getMatchId(), gameActions);
+        tryResolveRound(false);
     }
 
     private void registerLocalOpponentIfNeeded(int realPlayerId) {
@@ -595,13 +595,35 @@ public class Director {
                 if (battlefield == null || battlefield.getStatus() != GameStatus.RUNNING) {
                     return;
                 }
-                GameRoundManager roundManager = gameContext.getRequiredBean(GameRoundManager.class);
-                if (roundManager.exceedMaxRoundTime(gameContext.getRequiredBean(GameConfig.class))) {
-                    appendWaitActionsForMissingPlayers(roundManager);
-                    directPlay();
-                }
+                tryResolveRound(true);
             }
         }, 1000, 200);
+    }
+
+    /** 尝试推进当前回合：全员提交时提前结算，超时时补 WAIT 后结算。 */
+    private synchronized void tryResolveRound(boolean timeout) {
+        GameBattlefield battlefield = gameContext.getBean(GameBattlefield.class).orElse(null);
+        if (battlefield == null || battlefield.getStatus() != GameStatus.RUNNING) {
+            return;
+        }
+        GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
+        GameRoundManager roundManager = gameContext.getRequiredBean(GameRoundManager.class);
+        if (timeout) {
+            if (!roundManager.exceedMaxRoundTime(gameConfig)) {
+                return;
+            }
+            appendWaitActionsForMissingPlayers(roundManager);
+            directPlay();
+            return;
+        }
+        RuntimeSettings runtimeSettings = gameConfig.getRuntimeSettings();
+        if (runtimeSettings == null || !runtimeSettings.isResolveWhenAllActionsSubmitted()) {
+            return;
+        }
+        if (!roundManager.canAction(gameConfig.getPlayer().getNumber())) {
+            return;
+        }
+        directPlay();
     }
 
     /** 为缺失动作的玩家补充等待动作。 */
@@ -628,7 +650,7 @@ public class Director {
     }
 
     /** 在无玩家调试模式下直接推进对战。 */
-    private void directPlay() {
+    private synchronized void directPlay() {
         GameRoundManager roundManager = gameContext.getRequiredBean(GameRoundManager.class);
         int round = roundManager.getRound();
         if (executedRounds.contains(round)) {

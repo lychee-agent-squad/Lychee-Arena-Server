@@ -15,7 +15,10 @@ public class RuntimeSettings {
     private int maxGameRound = 600;
 
     /** 单回合最大等待时间。 */
-    private long roundMaxTimeout = 1000;
+    private long roundMaxTimeout = 500;
+
+    /** 双方动作均已提交时是否立刻结算当前回合。 */
+    private boolean resolveWhenAllActionsSubmitted = true;
 
     /** 最大注册等待时间。 */
     private long maxRegisterTimeout = 30000;

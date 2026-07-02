@@ -16,6 +16,11 @@ class ApplicationTest {
     }
 
     @Test
+    void defaultRoundMaxTimeoutIsFiveHundredMilliseconds() {
+        assertThat(Application.DEFAULT_ROUND_MAX_TIMEOUT).isEqualTo("500");
+    }
+
+    @Test
     void playerNumberMustBeExactlyTwo() {
         assertThat(Application.requireTwoPlayers("2")).isEqualTo("2");
         assertThatThrownBy(() -> Application.requireTwoPlayers("1"))

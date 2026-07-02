@@ -25,6 +25,9 @@ public class Application {
     /** 常量：默认回放文件路径。 */
     static final String DEFAULT_OUTPUT_DIRECTORY = OutputDirectoryResolver.DEFAULT_OUTPUT_DIRECTORY;
 
+    /** 启动参数未传 -a 时使用的单回合最大等待时间。 */
+    static final String DEFAULT_ROUND_MAX_TIMEOUT = "500";
+
     /** 服务端启动入口。 */
     public static void main(String[] args) throws ParseException, IOException {
         Options options = buildOptions();
@@ -50,7 +53,7 @@ public class Application {
         int port = Integer.parseInt(cmd.getOptionValue("p", "30000"));
         log.info("game port: {}", port);
 
-        String roundMaxTimeout = cmd.getOptionValue("a", "1000");
+        String roundMaxTimeout = cmd.getOptionValue("a", DEFAULT_ROUND_MAX_TIMEOUT);
         System.setProperty("game.runtimeSettings.roundMaxTimeout", roundMaxTimeout);
         log.info("game roundMaxTimeout: {}", roundMaxTimeout);
 

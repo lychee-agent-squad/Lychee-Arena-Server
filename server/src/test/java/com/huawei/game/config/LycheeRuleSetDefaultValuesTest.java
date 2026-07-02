@@ -12,7 +12,7 @@ class LycheeRuleSetDefaultValuesTest {
 
         assertThat(runtimeSettings.getMaxGameRound()).isEqualTo(600);
         assertThat(runtimeSettings.getMaxTime()).isEqualTo(600);
-        assertThat(runtimeSettings.getRoundMaxTimeout()).isEqualTo(1000);
+        assertThat(runtimeSettings.getRoundMaxTimeout()).isEqualTo(500);
         assertThat(runtimeSettings.getMaxRegisterTimeout()).isEqualTo(30000);
         assertThat(runtimeSettings.getMaxReadyTimeout()).isEqualTo(30000);
 

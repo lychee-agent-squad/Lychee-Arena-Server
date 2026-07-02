@@ -43,6 +43,7 @@ class DirectorLifecycleTest {
         System.clearProperty("game.output.dataFilePath");
         System.clearProperty("game.output.directory");
         System.clearProperty("game.runtimeSettings.roundMaxTimeout");
+        System.clearProperty("game.runtimeSettings.resolveWhenAllActionsSubmitted");
         System.clearProperty("game.localOpponent");
         System.clearProperty("game.startupMode");
         System.clearProperty("game.debugVisibility");
@@ -273,7 +274,7 @@ class DirectorLifecycleTest {
         director.playerAction(wait, playerMessages::add);
 
         GameActions localAction = director.getGameContext().getRequiredBean(GameRoundManager.class)
-                .getCurrentRoundActions().get(2002);
+                .getPlayerGameActions().get(1).get(2002);
         assertThat(localAction).isNotNull();
         assertThat(localAction.isServerGeneratedMissingAction()).isFalse();
         assertThat(localAction.getActions()).singleElement()
@@ -300,7 +301,7 @@ class DirectorLifecycleTest {
         director.playerAction(wait, playerMessages::add);
 
         GameActions localAction = director.getGameContext().getRequiredBean(GameRoundManager.class)
-                .getCurrentRoundActions().get(2002);
+                .getPlayerGameActions().get(1).get(2002);
         assertThat(localAction).isNotNull();
         assertThat(localAction.getActions()).singleElement()
                 .satisfies(action -> {
@@ -488,9 +489,9 @@ class DirectorLifecycleTest {
     }
 
     @Test
-    void waitsForRoundWindowBeforeAdvancingEvenWhenAllActionsArrive(@TempDir Path tempDir) {
+    void advancesRoundImmediatelyWhenAllActionsArrive(@TempDir Path tempDir) {
         System.setProperty("game.output.directory", tempDir.toString());
-        System.setProperty("game.runtimeSettings.roundMaxTimeout", "1000");
+        System.setProperty("game.runtimeSettings.roundMaxTimeout", "500");
 
         Director director = Director.INSTANCE;
         director.reset();
@@ -514,11 +515,11 @@ class DirectorLifecycleTest {
         director.playerAction(redWait, redMessages::add);
         director.playerAction(blueWait, blueMessages::add);
 
-        assertThat(director.getGameContext().getRequiredBean(GameRoundManager.class).getRound()).isEqualTo(1);
+        assertThat(director.getGameContext().getRequiredBean(GameRoundManager.class).getRound()).isEqualTo(2);
         assertThat(redMessages).extracting(message -> frame(message).getString("msg_name"))
-                .containsExactly("start", "inquire");
+                .containsExactly("start", "inquire", "inquire");
         assertThat(blueMessages).extracting(message -> frame(message).getString("msg_name"))
-                .containsExactly("start", "inquire");
+                .containsExactly("start", "inquire", "inquire");
     }
 
     @Test
@@ -699,7 +700,6 @@ class DirectorLifecycleTest {
         GameActions blueWait = waitAction(2002, 1);
         blueWait.setMatchId(matchId);
         director.playerAction(blueWait, blueMessages::add);
-        directPlay(director);
         int beforeProgress = director.getGameContext()
                 .getRequiredBean(com.huawei.game.Game.LycheeTeamState.class, 1001)
                 .getEdgeProgressMs();
@@ -712,7 +712,6 @@ class DirectorLifecycleTest {
         GameActions blueWaitRound2 = waitAction(2002, 2);
         blueWaitRound2.setMatchId(matchId);
         director.playerAction(blueWaitRound2, blueMessages::add);
-        directPlay(director);
 
         assertThat(director.getGameContext()
                 .getRequiredBean(com.huawei.game.Game.LycheeTeamState.class, 1001)
