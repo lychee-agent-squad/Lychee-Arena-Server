@@ -117,6 +117,12 @@ public class Director {
     /** 已执行回合列表。 */
     private final List<Integer> executedRounds = new ArrayList<>();
 
+    /** 最终结算消息缓存，避免 OVER 后重复请求覆盖结算文件。 */
+    private GameOverMessage finalGameOverMessage;
+
+    /** 最终结算消息所属对局 ID。 */
+    private String finalGameOverMatchId;
+
     /** 红方玩家 ID。 */
     private int redPlayerId = -1;
 
@@ -135,6 +141,8 @@ public class Director {
         log.info("荔枝争运战服务端初始化。");
         gameMessageConsumers.clear();
         executedRounds.clear();
+        finalGameOverMessage = null;
+        finalGameOverMatchId = null;
         gameContext.clear();
         GameContexts.setGameContext(gameContext);
 
@@ -815,8 +823,11 @@ public class Director {
     }
 
     /** 生成对战结算消息。 */
-    public GameOverMessage gameOverMessage() {
+    public synchronized GameOverMessage gameOverMessage() {
         GameConfig gameConfig = gameContext.getRequiredBean(GameConfig.class);
+        if (finalGameOverMessage != null && Objects.equals(finalGameOverMatchId, gameConfig.getMatchId())) {
+            return finalGameOverMessage;
+        }
         int overRound = gameContext.getRequiredBean(GameRoundManager.class).getRound();
         GameOver gameOver = new GameOver();
         gameOver.setMatchId(gameConfig.getMatchId());
@@ -867,7 +878,9 @@ public class Director {
         ServerAuditLogger.matchResultSummary(gameOver);
         BattleRecorder.outputResultFile(gameContext, gameOver);
         replayFinish(gameOver);
-        return new GameOverMessage(gameOver);
+        finalGameOverMessage = new GameOverMessage(gameOver);
+        finalGameOverMatchId = gameOver.getMatchId();
+        return finalGameOverMessage;
     }
 
     /** 按退赛优先、普通比分其次的顺序确定结束类型和胜方。 */
@@ -1849,8 +1862,7 @@ public class Director {
         if (isGameOver()) {
             return;
         }
-        GameOverMessage overMessage = gameOverMessage();
-        BattleRecorder.outputResultFile(gameContext, overMessage.getMsg_data());
+        gameOverMessage();
         gameContext.getBean(GameBattlefield.class).ifPresent(battlefield -> battlefield.setStatus(GameStatus.OVER));
     }
 

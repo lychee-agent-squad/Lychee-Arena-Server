@@ -489,6 +489,44 @@ class DirectorLifecycleTest {
     }
 
     @Test
+    void postGameOverHeartbeatDoesNotRewriteResultFileWithLaterOfflineState(@TempDir Path tempDir) throws Exception {
+        System.setProperty("game.output.directory", tempDir.toString());
+
+        Director director = Director.INSTANCE;
+        director.reset();
+        List<String> redMessages = new ArrayList<>();
+        List<String> blueMessages = new ArrayList<>();
+        director.registerPlayer(registration(1001, "red"), redMessages::add);
+        director.registerPlayer(registration(2002, "blue"), blueMessages::add);
+        String matchId = frame(redMessages.get(0)).getJSONObject("msg_data").getString("matchId");
+        director.playerReady(ready(1001, matchId, 1), redMessages::add);
+        director.playerReady(ready(2002, matchId, 1), blueMessages::add);
+
+        String dataFilePath = director.getGameContext()
+                .getRequiredBean(com.huawei.game.config.GameConfig.class)
+                .getOutput()
+                .getDataFilePath();
+
+        director.getGameContext().getRequiredBean(GameBattlefield.class).setStatus(GameStatus.OVER);
+        director.gameOverMessage();
+        List<String> firstResult = Files.readAllLines(Paths.get(dataFilePath), StandardCharsets.UTF_8);
+        assertThat(firstResult).anySatisfy(line -> assertThat(line).startsWith("1001,TRUE,"));
+        assertThat(firstResult).anySatisfy(line -> assertThat(line).startsWith("2002,TRUE,"));
+
+        director.breakDown(2002);
+        GameActions heartbeat = new GameActions();
+        heartbeat.setMatchId(matchId);
+        heartbeat.setPlayerId(1001);
+        heartbeat.setRound(1);
+        director.playerAction(heartbeat, redMessages::add);
+
+        assertThat(redMessages).extracting(message -> frame(message).getString("msg_name"))
+                .contains("over");
+        assertThat(Files.readAllLines(Paths.get(dataFilePath), StandardCharsets.UTF_8))
+                .isEqualTo(firstResult);
+    }
+
+    @Test
     void advancesRoundImmediatelyWhenAllActionsArrive(@TempDir Path tempDir) {
         System.setProperty("game.output.directory", tempDir.toString());
         System.setProperty("game.runtimeSettings.roundMaxTimeout", "500");
